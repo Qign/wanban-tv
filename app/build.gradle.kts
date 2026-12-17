@@ -10,8 +10,8 @@ android {
         applicationId = "tv.wanban.arcade"
         minSdk = 23
         targetSdk = 28
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 7
+        versionName = "0.1.6"
     }
 
     splits {
@@ -29,6 +29,10 @@ android {
     }
 
     testOptions { unitTests.isReturnDefaultValues = true }
+
+    // This TV debug APK is installed directly; keep the existing target behavior.
+    // Revisit the target SDK and its behavior changes before any store release.
+    lint { disable += "ExpiredTargetSdkVersion" }
 }
 
 dependencies { testImplementation("junit:junit:4.13.2") }

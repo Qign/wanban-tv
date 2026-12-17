@@ -52,7 +52,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     }
 
     @Override public void onInputDeviceAdded(int id) { }
-    @Override public void onInputDeviceChanged(int id) { arcadeView.resetController(); }
+    @Override public void onInputDeviceChanged(int id) { arcadeView.pauseForBackground(); }
     @Override public void onInputDeviceRemoved(int id) { arcadeView.pauseForBackground(); }
 
     @Override

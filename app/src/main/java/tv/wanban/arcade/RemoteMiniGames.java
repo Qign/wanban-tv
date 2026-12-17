@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.view.KeyEvent;
+import android.os.SystemClock;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,7 +13,7 @@ import java.util.Random;
 /** Small single-player games designed around Android TV D-pad and confirm keys. */
 final class RemoteMiniGames {
     static final int TETRIS = 3, MERGE_2048 = 4, BRICK_BREAKER = 5, GOMOKU = 6, SOKOBAN = 7,
-            LANDLORD = 8, DINO = 9, MAZE_CHASE = 10, CROSSY = 11, PLANE_WARS = 12;
+            LANDLORD = 8, DINO = 9, MAZE_CHASE = 10, CROSSY = 11, PLANE_WARS = 12, GOLD_MINER = 13;
     private static final int BG = 0xff111b16, PANEL = 0xff1b2b22, WHITE = 0xffced8cc;
     private static final int MINT = 0xff9cb69c, GOLD = 0xffbcb08b, MUTED = 0xffafbfaf;
     private static final int[][][] SHAPES = {
@@ -22,17 +23,31 @@ final class RemoteMiniGames {
     private final Paint p = new Paint(3);
     private final Random random = new Random();
     private boolean paused;
+    private long pausedAt, pausedDuration;
+    private float moveX, moveY;
+    private static final float GOMOKU_X=360, GOMOKU_Y=138, GOMOKU_GAP=36;
+    private long gameTime(long now){return (paused?pausedAt:now)-pausedDuration;}
+    boolean isPaused(){return paused;}
+    void setMovement(float x,float y){moveX=x;moveY=y;}
+    void releaseInputs(){moveX=moveY=0;planeWars.releaseInputs();}
+    private void setPaused(boolean value,long now){
+        if(value==paused)return;
+        if(value)pausedAt=now;else pausedDuration+=now-pausedAt;
+        paused=value;releaseInputs();
+    }
     private final LandlordGame landlord = new LandlordGame();
     private final DinosaurGame dinosaur = new DinosaurGame();
     private final MazeChaseGame mazeChase = new MazeChaseGame();
     private final CrossyRoadGame crossy = new CrossyRoadGame();
     private final PlaneWarsGame planeWars = new PlaneWarsGame();
+    private final GoldMinerGame goldMiner = new GoldMinerGame();
     private String clockText = "";
     private long lastClockRefresh;
 
     void setPreferences(android.content.SharedPreferences preferences) {
         crossy.setPreferences(preferences);
         planeWars.setPreferences(preferences);
+        goldMiner.setPreferences(preferences);
     }
 
     // Tetris
@@ -50,6 +65,7 @@ final class RemoteMiniGames {
     private final boolean[][] bricks = new boolean[4][10];
     private float paddleX, ballX, ballY, ballVX, ballVY;
     private int brickScore, lives, brickLevel;
+    private float brickSpeed;
     private boolean ballLaunched, brickOver, brickWon;
     private long lastBrickFrame;
 
@@ -71,7 +87,7 @@ final class RemoteMiniGames {
     private boolean sokobanWon;
 
     void start(int game, long now) {
-        paused = false;
+        paused = false;pausedDuration=0;releaseInputs();
         switch (game) {
             case TETRIS: startTetris(now); break;
             case MERGE_2048: start2048(); break;
@@ -83,11 +99,13 @@ final class RemoteMiniGames {
             case MAZE_CHASE: mazeChase.start(); break;
             case CROSSY: crossy.start(now); break;
             case PLANE_WARS: planeWars.start(now); break;
+            case GOLD_MINER: goldMiner.start(now); break;
         }
     }
 
     void draw(Canvas c, int game, long now) {
-        background(c);
+        now=gameTime(now);
+        if(!GameCatalog.immersive(game))background(c);
         switch (game) {
             case TETRIS: drawTetris(c, now); break;
             case MERGE_2048: draw2048(c); break;
@@ -96,51 +114,78 @@ final class RemoteMiniGames {
                 if (!paused && aiDue > 0 && now >= aiDue) finishAiTurn();
                 drawGomoku(c); break;
             case SOKOBAN: drawSokoban(c); break;
-            case LANDLORD: landlord.draw(c,p,now); break;
-            case DINO: dinosaur.draw(c,p,now); break;
+            case LANDLORD: landlord.draw(c,p,now,!paused); break;
+            case DINO: dinosaur.draw(c,p,now,!paused); break;
             case MAZE_CHASE: mazeChase.draw(c,now); break;
-            case CROSSY: crossy.draw(c,now); break;
-            case PLANE_WARS: planeWars.draw(c,now); break;
+            case CROSSY: crossy.draw(c,now,!paused); break;
+            case PLANE_WARS: planeWars.setMovement(moveX,moveY);planeWars.draw(c,now,!paused); break;
+            case GOLD_MINER: goldMiner.draw(c,now,!paused); break;
         }
-        drawClock(c,now);
+        if(!GameCatalog.immersive(game))drawClock(c,now);
         if (paused) overlay(c, "已暂停", "OK 继续    返回 回大厅");
     }
 
-    void pause() { paused = true; }
+    void pause(long now) { setPaused(true,now); }
 
     boolean onKeyDown(int game, int key, long now) {
-        if (!(isLeft(key) || isRight(key) || isUp(key) || isDown(key) || isConfirm(key) || isCancel(key) || key == KeyEvent.KEYCODE_MENU)) return false;
-        if (key == KeyEvent.KEYCODE_MENU) { paused = !paused; lastDrop = lastBrickFrame = now; return true; }
-        if (paused) { if (isConfirm(key)) { paused = false; lastDrop = lastBrickFrame = now; } return true; }
-        if (isLeft(key) || isRight(key) || isUp(key) || isDown(key) || isConfirm(key) || key == KeyEvent.KEYCODE_MENU) {
-            switch (game) {
-                case TETRIS: return tetrisKey(key, now);
-                case MERGE_2048: return mergeKey(key);
-                case BRICK_BREAKER: return brickKey(key, now);
-                case GOMOKU: return gomokuKey(key,now);
-                case SOKOBAN: return sokobanKey(key);
-                case LANDLORD: return landlord.onKey(key);
-                case DINO: return dinosaur.onKey(key,now);
-                case MAZE_CHASE: return mazeChase.onKey(key);
-                case CROSSY: return crossy.onKey(key,now);
-                case PLANE_WARS: return planeWars.onKeyDown(key,now);
-            }
+        boolean known=isLeft(key)||isRight(key)||isUp(key)||isDown(key)||isConfirm(key)||isCancel(key)||key==KeyEvent.KEYCODE_MENU||key==KeyEvent.KEYCODE_SPACE;
+        if(!known)return false;
+        if(key==KeyEvent.KEYCODE_MENU){setPaused(!paused,now);return true;}
+        if(paused){if(isConfirm(key))setPaused(false,now);return true;}
+        now=gameTime(now);
+        switch(game){
+            case TETRIS:return tetrisKey(key,now);
+            case MERGE_2048:return mergeKey(key);
+            case BRICK_BREAKER:return brickKey(key,now);
+            case GOMOKU:return gomokuKey(key,now);
+            case SOKOBAN:return sokobanKey(key);
+            case LANDLORD:return landlord.onKey(key,now);
+            case DINO:return dinosaur.onKey(key,now);
+            case MAZE_CHASE:return mazeChase.onKey(key);
+            case CROSSY:return crossy.onKey(key,now);
+            case PLANE_WARS:return planeWars.onKeyDown(key,now);
+            case GOLD_MINER:return goldMiner.onKey(key,now);
+            default:return false;
         }
+    }
+    boolean onKeyUp(int game,int key,long now){
+        if(game==PLANE_WARS)return planeWars.onKeyUp(key,gameTime(now));
+        if(game==DINO)return dinosaur.onKeyUp(key,gameTime(now));
         return false;
     }
-
-    boolean onKeyUp(int game,int key,long now) {
-        if(game==PLANE_WARS)return planeWars.onKeyUp(key,now);
-        return false;
+    boolean onPointerMove(int game,float x,float y){
+        if(game!=BRICK_BREAKER||paused||!GameCatalog.inside(x,y,40,88,1200,566))return false;
+        paddleX=Math.max(140,Math.min(1140,x));if(!ballLaunched)ballX=paddleX;
+        return true;
+    }
+    boolean onPointerClick(int game,float x,float y,long now){
+        if(paused)return true;
+        long time=gameTime(now);
+        if(game==BRICK_BREAKER){if(!onPointerMove(game,x,y))return false;return brickKey(KeyEvent.KEYCODE_DPAD_CENTER,time);}
+        if(game==LANDLORD)return landlord.onPointerClick(x,y,time);
+        if(game==DINO)return dinosaur.onKey(KeyEvent.KEYCODE_DPAD_CENTER,time);
+        if(game!=GOMOKU)return false;
+        if(choosingGomokuDifficulty){
+            for(int d=0;d<3;d++)if(GameCatalog.inside(x,y,400+d*160,338,144,48)){gomokuDifficulty=d;return true;}
+            if(GameCatalog.inside(x,y,530,398,220,40)){choosingGomokuDifficulty=false;startGomoku();return true;}
+            return false;
+        }
+        if(gomokuState!=0){if(GameCatalog.inside(x,y,350,270,580,180))return gomokuKey(KeyEvent.KEYCODE_DPAD_CENTER,time);return false;}
+        if(aiDue>0)return true;
+        if(x<GOMOKU_X-GOMOKU_GAP/2||x>GOMOKU_X+14.5f*GOMOKU_GAP||y<GOMOKU_Y-GOMOKU_GAP/2||y>GOMOKU_Y+14.5f*GOMOKU_GAP)return false;
+        cursorX=Math.max(0,Math.min(14,Math.round((x-GOMOKU_X)/GOMOKU_GAP)));
+        cursorY=Math.max(0,Math.min(14,Math.round((y-GOMOKU_Y)/GOMOKU_GAP)));
+        return gomokuKey(KeyEvent.KEYCODE_DPAD_CENTER,time);
     }
 
     private void background(Canvas c) {
         p.setColor(PANEL); c.drawRoundRect(60, 38, 1220, 682, 24, 24, p);
     }
     private void drawClock(Canvas c,long now) {
-        if(now-lastClockRefresh>=1000 || clockText.isEmpty()) {
+        long clockNow=SystemClock.uptimeMillis();
+        if(clockNow-lastClockRefresh>=1000 || clockText.isEmpty()) {
             clockText=new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(new java.util.Date());
-            lastClockRefresh=now;
+            lastClockRefresh=clockNow;
         }
         p.setTextSize(19);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
         text(c,clockText,1210-p.measureText(clockText),82,19,0xff8f9e8d,false);
@@ -205,14 +250,15 @@ final class RemoteMiniGames {
         if(isLeft(key)&&!collides(pieceX-1,pieceY,rotation))pieceX--;
         else if(isRight(key)&&!collides(pieceX+1,pieceY,rotation))pieceX++;
         else if(isDown(key)){if(!collides(pieceX,pieceY+1,rotation))pieceY++;else lockPiece();lastDrop=now;}
+        else if(key==KeyEvent.KEYCODE_SPACE){while(!collides(pieceX,pieceY+1,rotation))pieceY++;lockPiece();lastDrop=now;}
         else if(isConfirm(key)||isUp(key)){int nr=(rotation+1)&3;for(int kick:new int[]{0,-1,1,-2,2})if(!collides(pieceX+kick,pieceY,nr)){pieceX+=kick;rotation=nr;break;}}
         else return false;
         return true;
     }
     private void drawTetris(Canvas c,long now) {
-        heading(c,"俄罗斯方块","方向键移动 / 下键加速    OK 旋转    菜单键暂停","分数  "+tetrisScore);
+        heading(c,"俄罗斯方块","方向键 / WASD · 上 / OK 旋转 · 空格直落 · P 暂停","分数  "+tetrisScore);
         if(!paused&&!tetrisPaused&&!tetrisOver&&now-lastDrop>Math.max(160,620-tetrisScore/8)){if(!collides(pieceX,pieceY+1,rotation))pieceY++;else lockPiece();lastDrop=now;}
-        float x=420,y=140,cell=29;board(c,x-8,y-8,cell*10+16,cell*18+16);
+        float x=485,y=104,cell=31;board(c,x-8,y-8,cell*10+16,cell*18+16);
         for(int r=0;r<18;r++)for(int col=0;col<10;col++)if(well[r][col]>0)drawCell(c,x+col*cell,y+r*cell,cell,colorFor(well[r][col]-1));
         for(int[] q:SHAPES[piece]){int[] r=rotatedCell(q,rotation);int yy=pieceY+r[1];if(yy>=0)drawCell(c,x+(pieceX+r[0])*cell,y+yy*cell,cell,colorFor(piece));}
         if(tetrisOver)overlay(c,"游戏结束","OK 重新开始    返回 回大厅"); else if(tetrisPaused)overlay(c,"已暂停","OK 继续    返回 回大厅");
@@ -231,13 +277,60 @@ final class RemoteMiniGames {
     private boolean isBoardFullAndStuck(){for(int r=0;r<4;r++)for(int c=0;c<4;c++){if(tiles[r][c]==0)return false;if(r<3&&tiles[r][c]==tiles[r+1][c])return false;if(c<3&&tiles[r][c]==tiles[r][c+1])return false;}return true;}
     private void draw2048(Canvas c){heading(c,"2048","方向键合并数字    OK 结束后重开","分数  "+mergeScore);float x=404,y=145,cell=104,gap=8;board(c,x-12,y-12,4*(cell+gap)+8,4*(cell+gap)+8);for(int r=0;r<4;r++)for(int col=0;col<4;col++){int v=tiles[r][col];int color=v==0?0xff293c2f:v==2?0xff314c3b:v==4?0xff385442:v==8?0xff405c48:v==16?0xff49644e:v==32?0xff516d54:v==64?0xff5a755c:v>=128?0xff657d60:0xff6e8668;p.setColor(color);float xx=x+col*(cell+gap),yy=y+r*(cell+gap);c.drawRoundRect(xx,yy,xx+cell,yy+cell,10,10,p);if(v>0){String s=""+v;p.setTextSize(v<100?34:27);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(v<=4?0xffced8cc:WHITE);c.drawText(s,xx+(cell-p.measureText(s))/2,yy+cell*.62f,p);}}if(mergeOver)overlay(c,"没有可移动的位置","OK 再来一局    返回 回大厅");}
 
-    // Breakout
+    // Breakout: shared geometry for drawing, keyboard/remote motion, mouse and collisions.
     private void startBrick(long now){brickLevel=1;brickScore=0;lives=3;startBrickLevel(now);}
-    private void startBrickLevel(long now){for(int r=0;r<4;r++)for(int col=0;col<10;col++)bricks[r][col]=r<Math.min(4,2+(brickLevel+1)/2)&&((brickLevel<3)||((col+r+brickLevel)%4!=0));paddleX=640;ballX=640;ballY=550;ballVX=1.5f+(brickLevel-1)*.12f;ballVY=-(1.9f+(brickLevel-1)*.12f);brickLaunchedReset();brickOver=brickWon=false;lastBrickFrame=now;}
-    private void brickLaunchedReset(){ballLaunched=false;}
-    private boolean brickKey(int key,long now){if(isLeft(key)){paddleX=Math.max(200,paddleX-34);if(!ballLaunched)ballX=paddleX;return true;}if(isRight(key)){paddleX=Math.min(1080,paddleX+34);if(!ballLaunched)ballX=paddleX;return true;}if(isConfirm(key)){if(brickOver){startBrick(now);}else if(brickWon){if(brickLevel<8){brickLevel++;startBrickLevel(now);}else startBrick(now);}else {ballLaunched=true;lastBrickFrame=now;}return true;}return false;}
-    private void drawBrick(Canvas c,long now){heading(c,"打砖块","左右缓慢移动挡板    OK 发射 / 下一关","第 "+brickLevel+" 关    分数 "+brickScore+"     生命 "+lives);float left=140,top=150,bw=94,bh=27,gx=8,gy=8;board(c,120,130,1040,500);if(!paused&&ballLaunched&&!brickOver&&!brickWon)updateBrick(now);for(int r=0;r<4;r++)for(int col=0;col<10;col++)if(bricks[r][col]){p.setColor(colorFor(r+2));float xx=left+col*(bw+gx),yy=top+r*(bh+gy);c.drawRoundRect(xx,yy,xx+bw,yy+bh,6,6,p);}p.setColor(MINT);c.drawRoundRect(paddleX-94,580,paddleX+94,598,8,8,p);p.setColor(GOLD);c.drawCircle(ballX,ballY,10,p);if(brickOver)overlay(c,"游戏结束","OK 重来    返回 回大厅");else if(brickWon)overlay(c,brickLevel<8?"本关完成！":"全部通关！",brickLevel<8?"OK 进入下一关":"OK 再玩一轮");else if(!ballLaunched)centered(c,"OK 发射小球",650,18,MUTED);}
-    private void updateBrick(long now){float dt=Math.min(2.5f,Math.max(.5f,(now-lastBrickFrame)/16f));lastBrickFrame=now;ballX+=ballVX*dt;ballY+=ballVY*dt;if(ballX<132){ballX=132;ballVX=Math.abs(ballVX);}else if(ballX>1148){ballX=1148;ballVX=-Math.abs(ballVX);}if(ballY<140){ballY=140;ballVY=Math.abs(ballVY);}if(ballVY>0&&ballY>568&&ballY<602&&Math.abs(ballX-paddleX)<103){ballVY=-Math.abs(ballVY);ballY=568;ballVX=Math.max(-2.8f,Math.min(2.8f,ballVX+(ballX-paddleX)*.008f));}boolean hit=false;for(int r=0;r<4&&!hit;r++)for(int col=0;col<10&&!hit;col++)if(bricks[r][col]){float xx=140+col*102,yy=150+r*35;if(ballX>xx-10&&ballX<xx+94&&ballY>yy-12&&ballY<yy+39){bricks[r][col]=false;ballVY=-ballVY;brickScore+=10;hit=true;}}if(ballY>630){lives--;ballLaunched=false;ballX=paddleX;ballY=550;if(lives<=0)brickOver=true;}boolean any=false;for(boolean[] row:bricks)for(boolean b:row)any|=b;if(!any)brickWon=true;}
+    private void startBrickLevel(long now){
+        for(int r=0;r<4;r++)for(int col=0;col<10;col++)bricks[r][col]=r<Math.min(4,2+(brickLevel+1)/2)&&(brickLevel<3||(col+r+brickLevel)%4!=0);
+        // The previous 1.5/1.9 px-per-frame ball was too slow on a TV. Keep
+        // the first level comfortable, then increase speed with each level.
+        brickSpeed=1.0f+(brickLevel-1)*.08f;
+        paddleX=ballX=640;ballY=602;ballVX=(3.0f+(brickLevel-1)*.20f)*brickSpeed;ballVY=-(3.2f+(brickLevel-1)*.20f)*brickSpeed;
+        ballLaunched=brickOver=brickWon=false;lastBrickFrame=now;
+    }
+    private boolean brickKey(int key,long now){
+        if(isLeft(key)||isRight(key))return true;
+        if(!isConfirm(key))return false;
+        if(brickOver)startBrick(now);
+        else if(brickWon){if(brickLevel<8){brickLevel++;startBrickLevel(now);}else startBrick(now);}
+        else {ballLaunched=true;lastBrickFrame=now;}
+        return true;
+    }
+    private void drawBrick(Canvas c,long now){
+        p.setColor(0xff14211a);c.drawRect(0,0,1280,720,p);
+        text(c,"打砖块",40,55,28,MINT,true);
+        text(c,"第 "+brickLevel+" / 8 关 · 分数 "+brickScore+" · 生命 "+lives+" · 速度 x"+String.format(java.util.Locale.US,"%.1f",brickSpeed),240,53,20,GOLD,false);
+        text(c,"左右 / A D / 鼠标移动 · OK / 空格 / 左键发射",40,692,17,MUTED,false);
+        p.setColor(0xff24372a);c.drawRect(40,90,1240,648,p);
+        float elapsed=Math.min(.05f,Math.max(0,(now-lastBrickFrame)/1000f));
+        if(!paused&&!brickOver&&!brickWon){
+            paddleX=Math.max(140,Math.min(1140,paddleX+moveX*440*elapsed));
+            if(!ballLaunched)ballX=paddleX;
+            if(ballLaunched)updateBrick(now);else lastBrickFrame=now;
+        }
+        for(int r=0;r<4;r++)for(int col=0;col<10;col++)if(bricks[r][col]){
+            p.setColor(colorFor(r+2));float xx=60+col*116,yy=118+r*38;
+            c.drawRoundRect(xx,yy,xx+108,yy+28,6,6,p);
+        }
+        p.setColor(MINT);c.drawRoundRect(paddleX-94,626,paddleX+94,642,8,8,p);
+        p.setColor(GOLD);c.drawCircle(ballX,ballY,10,p);
+        if(brickOver)overlay(c,"游戏结束","OK / 空格 / 左键重来");
+        else if(brickWon)overlay(c,brickLevel<8?"本关完成！":"全部通关！","OK / 左键继续");
+        else if(!ballLaunched)centered(c,"OK / 空格 / 左键发射",550,20,MUTED);
+    }
+    private void updateBrick(long now){
+        float dt=Math.min(3.2f,Math.max(0,(now-lastBrickFrame)/16f));lastBrickFrame=now;
+        ballX+=ballVX*dt;ballY+=ballVY*dt;
+        if(ballX<50){ballX=50;ballVX=Math.abs(ballVX);}else if(ballX>1230){ballX=1230;ballVX=-Math.abs(ballVX);}
+        if(ballY<100){ballY=100;ballVY=Math.abs(ballVY);}
+        if(ballVY>0&&ballY>=616&&ballY<646&&Math.abs(ballX-paddleX)<103){ballVY=-Math.abs(ballVY);ballY=616;ballVX=Math.max(-2.8f,Math.min(2.8f,ballVX+(ballX-paddleX)*.008f));}
+        boolean hit=false;
+        for(int r=0;r<4&&!hit;r++)for(int col=0;col<10&&!hit;col++)if(bricks[r][col]){
+            float xx=60+col*116,yy=118+r*38;
+            if(ballX>xx-10&&ballX<xx+118&&ballY>yy-10&&ballY<yy+38){bricks[r][col]=false;ballVY=-ballVY;brickScore+=10;hit=true;}
+        }
+        if(ballY>658){lives--;ballLaunched=false;ballX=paddleX;ballY=602;if(lives<=0)brickOver=true;}
+        boolean any=false;for(boolean[] row:bricks)for(boolean brick:row)any|=brick;if(!any)brickWon=true;
+    }
 
     // Gomoku against a small deterministic heuristic opponent.
     private void startGomoku(){for(int[] r:stones)Arrays.fill(r,0);cursorX=cursorY=7;gomokuState=0;aiDue=0;}
@@ -253,7 +346,11 @@ final class RemoteMiniGames {
     private int positionScore(int x,int y,int side){int score=0;int[][] dirs={{1,0},{0,1},{1,1},{1,-1}};for(int[] d:dirs){int n=1;for(int s:new int[]{-1,1}){int xx=x+d[0]*s,yy=y+d[1]*s;while(xx>=0&&xx<15&&yy>=0&&yy<15&&stones[yy][xx]==side){n++;xx+=d[0]*s;yy+=d[1]*s;}if(xx>=0&&xx<15&&yy>=0&&yy<15&&stones[yy][xx]==0)n++;}score+=n*n;}return score;}
     private boolean wins(int[][] b,int x,int y,int side){int[][]dirs={{1,0},{0,1},{1,1},{1,-1}};for(int[]d:dirs){int n=1;for(int s:new int[]{-1,1}){int xx=x+d[0]*s,yy=y+d[1]*s;while(xx>=0&&xx<15&&yy>=0&&yy<15&&b[yy][xx]==side){n++;xx+=d[0]*s;yy+=d[1]*s;}}if(n>=5)return true;}return false;}
     private boolean boardFull(){for(int[]r:stones)for(int v:r)if(v==0)return false;return true;}
-    private void drawGomoku(Canvas c){heading(c,"五子棋","方向键移动棋子    OK 落子","难度："+new String[]{"初级","中级","高级"}[gomokuDifficulty]+" · 你执黑");float x=360,y=138,g=36;p.setColor(0xff435e48);c.drawRoundRect(x-20,y-20,x+14*g+20,y+14*g+20,8,8,p);p.setColor(0xff839480);p.setStrokeWidth(2);for(int i=0;i<15;i++){c.drawLine(x,y+i*g,x+14*g,y+i*g,p);c.drawLine(x+i*g,y,x+i*g,y+14*g,p);}for(int r=0;r<15;r++)for(int col=0;col<15;col++)if(stones[r][col]!=0){p.setColor(stones[r][col]==1?0xff16251b:0xffbbc7b1);c.drawCircle(x+col*g,y+r*g,14,p);}p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(GOLD);c.drawCircle(x+cursorX*g,y+cursorY*g,17,p);p.setStyle(Paint.Style.FILL);if(choosingGomokuDifficulty)overlay(c,"选择对手难度","← 初级      ↑/→ 调整      OK 开始");else if(gomokuState!=0)overlay(c,gomokuState==1?"你赢了！":gomokuState==2?"电脑赢了":"平局","OK 再来一盘    返回 回大厅");else if(aiDue>0)overlay(c,"电脑思考中…","请稍等");}
+    private void drawGomoku(Canvas c){heading(c,"五子棋","方向键移动棋子    OK 落子","难度："+new String[]{"初级","中级","高级"}[gomokuDifficulty]+" · 你执黑");float x=GOMOKU_X,y=GOMOKU_Y,g=GOMOKU_GAP;p.setColor(0xff435e48);c.drawRoundRect(x-20,y-20,x+14*g+20,y+14*g+20,8,8,p);p.setColor(0xff839480);p.setStrokeWidth(2);for(int i=0;i<15;i++){c.drawLine(x,y+i*g,x+14*g,y+i*g,p);c.drawLine(x+i*g,y,x+i*g,y+14*g,p);}for(int r=0;r<15;r++)for(int col=0;col<15;col++)if(stones[r][col]!=0){p.setColor(stones[r][col]==1?0xff16251b:0xffbbc7b1);c.drawCircle(x+col*g,y+r*g,14,p);}p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(GOLD);c.drawCircle(x+cursorX*g,y+cursorY*g,17,p);p.setStyle(Paint.Style.FILL);if(choosingGomokuDifficulty){
+        p.setColor(0xf0203026);c.drawRoundRect(350,260,930,450,20,20,p);centered(c,"左右选择难度 / 鼠标点击",312,26,WHITE);
+        String[] names={"初级","中级","高级"};for(int d=0;d<3;d++){p.setColor(d==gomokuDifficulty?0xff486149:0xff2b4030);c.drawRoundRect(400+d*160,338,544+d*160,386,8,8,p);text(c,names[d],440+d*160,369,22,WHITE,false);}
+        p.setColor(0xff486149);c.drawRoundRect(530,398,750,438,8,8,p);centered(c,"OK / 点击开始",426,20,WHITE);
+    }else if(gomokuState!=0)overlay(c,gomokuState==1?"你赢了！":gomokuState==2?"电脑赢了":"平局","OK 再来一盘    返回 回大厅");else if(aiDue>0)overlay(c,"电脑思考中…","请稍等");}
 
     // Sokoban
     private void startSokoban(){LEVEL=SokobanLevels.padded(sokobanLevel);boxCount=0;sokobanWon=false;sokobanHistory.clear();for(int r=0;r<8;r++)for(int c=0;c<11;c++){char v=LEVEL[r].charAt(c);map[r][c]=v;if(v=='p'){playerCol=c;playerRow=r;}if(v=='b')boxCount++;}}
