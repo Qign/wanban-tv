@@ -175,6 +175,9 @@ final class UiTokens {
     /** 滚动条宽度与距内容区右边线的间距。 */
     static final float SCROLLBAR_W = 8f;
 
+    /** 轨道/分隔线：主描边色 OUTLINE 的 20% 透明版本，用于滚动条轨道等弱化元素。 */
+    static final int OUTLINE_SOFT = 0x332C3341;
+
     /** 弹层遮罩：背景色 80% 不透明，压暗但不发灰。 */
     static final int SCRIM = 0xCC0A0C11;
 }

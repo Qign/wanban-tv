@@ -456,8 +456,11 @@ final class ArcadeView extends View {
         float thumb = Math.max(72f, track * (track / height));
         float top = MENU_TOP + (track - thumb) * (menuScroll / limit);
         float barLeft = CONTENT_RIGHT + 4f, barRight = barLeft + SCROLLBAR_W;
-        p.setColor(0x332C3341); c.drawRoundRect(barLeft, MENU_TOP, barRight, MENU_BOTTOM, 4, 4, p);
-        p.setColor(PRIMARY); c.drawRoundRect(barLeft, top, barRight, top + thumb, 4, 4, p);
+        /* v0.3.0: 滚动条轨道走 OUTLINE_SOFT，圆角走 UNIT × 1.5。 */
+        p.setColor(OUTLINE_SOFT);
+        c.drawRoundRect(barLeft, MENU_TOP, barRight, MENU_BOTTOM, UNIT * 1.5f, UNIT * 1.5f, p);
+        p.setColor(PRIMARY);
+        c.drawRoundRect(barLeft, top, barRight, top + thumb, UNIT * 1.5f, UNIT * 1.5f, p);
     }
 
     /**
@@ -643,7 +646,10 @@ final class ArcadeView extends View {
     private void drawClock(Canvas c, float right, float baseline) {
         long now=System.currentTimeMillis();
         if(now/60000!=clockMinute){clockMinute=now/60000;clockText=clockFormat.format(new java.util.Date(now));}
-        p.setTextSize(19);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setColor(0xff8f9e8d);
+        /* v0.3.0: 顶栏时钟按 Body 字号 + 弱化文本色，去掉 19sp 与旧绿灰。 */
+        p.setTextSize(SP_BODY);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        p.setColor(TEXT_MUTED);
         c.drawText(clockText,right-p.measureText(clockText),baseline,p);
     }
     private float clamp(float v,float lo,float hi) { return Math.max(lo,Math.min(hi,v)); }
