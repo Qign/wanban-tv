@@ -1,5 +1,7 @@
 package tv.wanban.arcade;
 
+import static tv.wanban.arcade.UiTokens.*;
+
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -179,14 +181,14 @@ final class TvGamepadOverlay {
             rect.set(left, CHIP_TOP, left + CHIP_W, CHIP_TOP + CHIP_H);
             boolean on = chip == pressed || (pressed < 0 && chip == focus);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(on ? 0xee4a664f : 0xcc16211a);
+            paint.setColor(on ? PAD_FILL_ON : PAD_FILL);
             c.drawRoundRect(rect, 16f, 16f, paint);
             boolEdge(c, rect, chip);
             paint.setStyle(Paint.Style.FILL);
             paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
             paint.setTextSize(24f);
             paint.setTextAlign(Paint.Align.CENTER);
-            paint.setColor(chip == CHIP_OFF ? 0xffe0a3a3 : (on ? 0xffbcb08b : 0xffe6eee6));
+            paint.setColor(chip == CHIP_OFF ? ERROR : (on ? ACCENT : TEXT_PRIMARY));
             c.drawText(LABELS[chip], left + CHIP_W / 2f, CHIP_TOP + CHIP_H / 2f + 9f, paint);
         }
         /* v0.2.5.6（1219 反馈 3）：遥控器现在被浮层接管，必须常驻一行说明，
@@ -194,7 +196,7 @@ final class TvGamepadOverlay {
         paint.setTypeface(Typeface.DEFAULT);
         paint.setTextSize(16f);
         paint.setTextAlign(Paint.Align.CENTER);
-        paint.setColor(0xff8fa6b2);
+        paint.setColor(TEXT_SECONDARY);
         if (showHint) {
             c.drawText("方向键切换 · 确认键注入 · 关闭后遥控器直连游戏", 640f, CHIP_TOP - 14f, paint);
         } else {
@@ -205,7 +207,7 @@ final class TvGamepadOverlay {
     private void boolEdge(Canvas c, RectF box, int chip) {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2f);
-        paint.setColor(chip == focus ? 0xffbcb08b : 0x99d6d9d1);
+        paint.setColor(chip == focus ? ACCENT : PAD_EDGE);
         c.drawRoundRect(box, 16f, 16f, paint);
     }
 }

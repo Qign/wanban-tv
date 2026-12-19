@@ -39,6 +39,14 @@ final class ArcadeView extends View {
     // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
     private static final float MENU_TOP = CONTENT_TOP - 20f, MENU_BOTTOM = CONTENT_BOTTOM,
             MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
+    /* v0.3.0 C 板：筛选 chips 在标题下方，Hero 推荐区占内容区顶部 150px，卡片行从 Hero 下沿开始。 */
+    private static final float CHIP_TOP = 104f, CHIP_H = 40f, CHIP_GAP = 10f * BOARD_TO_DESIGN;
+    private static final float HERO_TOP = CONTENT_TOP, HERO_H = 150f, HERO_THUMB_W = 213f, HERO_THUMB_H = 120f;
+
+    /** 当前 Tab 的滚动窗口上沿：设置页仍从标题下沿开始，卡片页从 Hero 下沿开始。 */
+    private float menuTop() {
+        return hall.tab() == HallModel.TAB_SETTINGS ? MENU_TOP : GameCatalog.CARD_TOP - 12f;
+    }
     private float menuScroll, menuDownY, menuLastY;
     private boolean menuDragging;
     private final GameViewport viewport = new GameViewport();
@@ -228,9 +236,10 @@ final class ArcadeView extends View {
         text(c, "玩伴 TV", CONTENT_LEFT, 84f, TYPE_DISPLAY, TEXT_PRIMARY, true);
         hallRefresh();
         drawNavRail(c);
+        if (hall.tab() != HallModel.TAB_SETTINGS) drawHeroBand(c);
         menuScroll = Math.max(0f, Math.min(menuLimit(), menuScroll));
         int stack = c.save();
-        c.clipRect(0, MENU_TOP - 10, 1280, MENU_BOTTOM);
+        c.clipRect(0, menuTop() - 10, 1280, MENU_BOTTOM);
         c.translate(0, -menuScroll);
         if (hall.tab() == HallModel.TAB_SETTINGS) drawSettingsRows(c); else drawHallCards(c);
         c.restoreToCount(stack);
@@ -261,9 +270,10 @@ final class ArcadeView extends View {
                 c.drawRoundRect(left, top, right, bottom, RADIUS_CARD, RADIUS_CARD, p);
                 p.setStyle(Paint.Style.FILL);
             }
-            text(c, HallModel.railTitle(i), (left + right) / 2f,
+            /* v0.3.0 修复：按按钮本身的中心居中，不再走整屏居中。 */
+            textCenter(c, HallModel.railTitle(i), (left + right) / 2f,
                     top + RAIL_ITEM_H / 2f + TYPE_CAPTION * 0.36f,
-                    TYPE_CAPTION, on ? PRIMARY : TEXT_MUTED, on, true);
+                    TYPE_CAPTION, on ? PRIMARY : TEXT_MUTED, on);
         }
         /* v0.2.5.4: 这行操作提示默认不显示，只有「按键调试」开着才给。 */
         if (keyDebugOn())
@@ -274,6 +284,103 @@ final class ArcadeView extends View {
     /* v0.2.5.3: 网页游戏没有 ROM，卡片第二行写它们自己的操作方式。 */
     private String cardSubtitle(int gameId) {
         return WebGameModule.isWeb(gameId) ? WebGameModule.cardText(gameId) : library.cardText(gameId);
+    }
+
+    /**
+     * v0.3.0（C 板）：筛选 chips + Hero 推荐区。固定在滚动窗口之上，不随卡片列表滚动。
+     */
+    private void drawHeroBand(Canvas c) {
+        drawFilterChips(c);
+        drawHero(c);
+    }
+
+    private void drawFilterChips(Canvas c) {
+        for (int i = 0; i < HallModel.FILTER_COUNT; i++) {
+            float left = chipLeft(i), w = chipWidth(i), right = left + w;
+            boolean on = hall.filter() == i;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(on ? PRIMARY : SURFACE);
+            c.drawRoundRect(left, CHIP_TOP, right, CHIP_TOP + CHIP_H, CHIP_H / 2f, CHIP_H / 2f, p);
+            if (!on) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1f);
+                p.setColor(OUTLINE);
+                c.drawRoundRect(left + 1f, CHIP_TOP + 1f, right - 1f, CHIP_TOP + CHIP_H - 1f,
+                        CHIP_H / 2f, CHIP_H / 2f, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            textCenter(c, hall.filterTitle(i), (left + right) / 2f,
+                    CHIP_TOP + CHIP_H / 2f + TYPE_CAPTION * 0.36f, TYPE_CAPTION,
+                    on ? BACKGROUND : TEXT_SECONDARY, on);
+        }
+    }
+
+    private float chipWidth(int index) {
+        p.setTextSize(TYPE_CAPTION);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        return Math.max(92f, p.measureText(hall.filterTitle(index)) + 44f);
+    }
+
+    private float chipLeft(int index) {
+        float x = CONTENT_LEFT;
+        for (int k = 0; k < index; k++) x += chipWidth(k) + CHIP_GAP;
+        return x;
+    }
+
+    /** 命中当前 Tab 的筛选项；没命中返回 -1。 */
+    private int chipAt(float x, float y) {
+        if (hall.tab() == HallModel.TAB_SETTINGS) return -1;
+        if (y < CHIP_TOP - 8f || y > CHIP_TOP + CHIP_H + 8f) return -1;
+        for (int i = 0; i < HallModel.FILTER_COUNT; i++) {
+            float left = chipLeft(i);
+            if (x >= left && x <= left + chipWidth(i)) return i;
+        }
+        return -1;
+    }
+
+    private void drawHero(Canvas c) {
+        int[] ids = hall.ids();
+        int heroId = -1;
+        if (ids.length > 0) {
+            int slot = Math.max(0, Math.min(ids.length - 1, hall.cardIndex()));
+            heroId = ids[slot];
+        }
+        float x = CONTENT_LEFT, y = HERO_TOP, w = CONTENT_W;
+        card(c, x, y, w, HERO_H, heroId >= 0 && !hall.tabFocused());
+        if (heroId < 0) {
+            textCenter(c, hall.filter() == HallModel.FILTER_ALL ? "还没有游戏" : "这个筛选下还没有游戏",
+                    x + w / 2f, y + HERO_H / 2f + TYPE_CAPTION * 0.36f, TYPE_CAPTION, TEXT_MUTED, false);
+            return;
+        }
+        GameMetadata gm = metaOf(heroId);
+        String name = gm == null || gm.name == null ? "" : gm.name;
+        /* 16:9 缩略图（画板 320×180 → 213×120），无图时按游戏名做纯色兜底并居中写全名。 */
+        float tx = x + 16f, ty = y + (HERO_H - HERO_THUMB_H) / 2f;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(SURFACE_ELEVATED);
+        c.drawRoundRect(tx, ty, tx + HERO_THUMB_W, ty + HERO_THUMB_H, RADIUS_CARD, RADIUS_CARD, p);
+        if (name.length() > 0) {
+            float size = TYPE_CAPTION * 0.8f;
+            p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            p.setTextSize(size);
+            p.setColor(TEXT_MUTED);
+            float tw = p.measureText(name);
+            if (tw > HERO_THUMB_W - 16f) {
+                size = size * (HERO_THUMB_W - 16f) / tw;
+                p.setTextSize(size);
+                tw = p.measureText(name);
+            }
+            c.drawText(name, tx + (HERO_THUMB_W - tw) / 2f, ty + HERO_THUMB_H / 2f + size * 0.36f, p);
+        }
+        float cx = tx + HERO_THUMB_W + 20f;
+        text(c, hall.filter() == HallModel.FILTER_FAVORITE ? "收藏推荐" : "本机推荐",
+                cx, y + 42f, TYPE_CAPTION, PRIMARY, true);
+        text(c, name, cx, y + 84f, TYPE_TITLE, TEXT_PRIMARY, true);
+        text(c, cardSubtitle(heroId), cx, y + 118f, TYPE_CAPTION, TEXT_SECONDARY, false);
+        if (gm != null) drawDevices(c, gm.devices, x + w - 236f, y + HERO_H - 34f);
+        if (hall.isFavorite(heroId))
+            text(c, "★ 已收藏", x + w - 128f, y + 44f, TYPE_CAPTION, ACCENT, false);
+        textCenter(c, "OK 开始游戏", x + w - 88f, y + HERO_H - 28f, TYPE_CAPTION, TEXT_MUTED, false);
     }
 
     private void drawHallCards(Canvas c) {
@@ -404,9 +511,9 @@ final class ArcadeView extends View {
             }
             /* v0.3.0: 按钮标题走 Body 并用真实居中，不再用 label.length()*11 估算字宽。 */
             String label = DownloadIntroCard.label(actions[i], hall.isFavorite(id));
-            text(c, label, left + w / 2f,
+            textCenter(c, label, left + w / 2f,
                     DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H / 2f + TYPE_BODY * 0.36f,
-                    TYPE_BODY, on ? PRIMARY : TEXT_SECONDARY, on, true);
+                    TYPE_BODY, on ? PRIMARY : TEXT_SECONDARY, on);
         }
     }
 
@@ -439,7 +546,7 @@ final class ArcadeView extends View {
 
     /* Farthest scroll offset the current card stack allows. */
     private float menuLimit() {
-        return Math.max(0f, hallContentHeight() - (MENU_BOTTOM - MENU_TOP));
+        return Math.max(0f, hallContentHeight() - MENU_BOTTOM);
     }
 
     private void scrollMenu(float delta) {
@@ -452,13 +559,15 @@ final class ArcadeView extends View {
     private void drawMenuScrollbar(Canvas c) {
         float limit = menuLimit();
         if (limit <= 0f) return;
-        float track = MENU_BOTTOM - MENU_TOP, height = hallContentHeight();
-        float thumb = Math.max(72f, track * (track / height));
-        float top = MENU_TOP + (track - thumb) * (menuScroll / limit);
+        float barTop = menuTop();
+        float track = MENU_BOTTOM - barTop;
+        float span = Math.max(track, hallContentHeight() - barTop);
+        float thumb = Math.max(72f, track * (track / span));
+        float top = barTop + (track - thumb) * (menuScroll / limit);
         float barLeft = CONTENT_RIGHT + 4f, barRight = barLeft + SCROLLBAR_W;
         /* v0.3.0: 滚动条轨道走 OUTLINE_SOFT，圆角走 UNIT × 1.5。 */
         p.setColor(OUTLINE_SOFT);
-        c.drawRoundRect(barLeft, MENU_TOP, barRight, MENU_BOTTOM, UNIT * 1.5f, UNIT * 1.5f, p);
+        c.drawRoundRect(barLeft, barTop, barRight, MENU_BOTTOM, UNIT * 1.5f, UNIT * 1.5f, p);
         p.setColor(PRIMARY);
         c.drawRoundRect(barLeft, top, barRight, top + thumb, UNIT * 1.5f, UNIT * 1.5f, p);
     }
@@ -503,15 +612,15 @@ final class ArcadeView extends View {
         text(c, "分数  " + snakeScore + "     最高分  " + highScore, 640, 100, 20, TEXT_PRIMARY, false);
         drawClock(c, 1110, 100);
         float left = 184, top = 132, cw = 38, ch = 36;
-        p.setColor(0xff14211a); c.drawRoundRect(left - 8, top - 8, left + 24*cw + 8, top + 14*ch + 8, 18, 18, p);
+        p.setColor(BACKGROUND); c.drawRoundRect(left - 8, top - 8, left + 24*cw + 8, top + 14*ch + 8, 18, 18, p);
         for (int i = 0; i < 24 * 14; i++) {
             float x = left + (i % 24) * cw, y = top + (i / 24) * ch;
-            p.setColor(i == food ? ACCENT : (snake.contains(i) ? PRIMARY : 0xff293c2f));
+            p.setColor(i == food ? ACCENT : (snake.contains(i) ? PRIMARY : SURFACE_ELEVATED));
             float inset = i == food || snake.contains(i) ? 3 : 13;
             c.drawRoundRect(x + inset, y + inset, x + cw - inset, y + ch - inset, 7, 7, p);
         }
         if (keyDebugOn())
-            text(c, "方向键 / WASD 移动    OK / Enter 暂停    Esc / 返回回大厅", 300, 650, 19, 0xffafbfaf, false);
+            text(c, "方向键 / WASD 移动    OK / Enter 暂停    Esc / 返回回大厅", 300, 650, 19, TEXT_MUTED, false);
         if ((paused && !pauseDialog.visible()) || over) {
             overlay(c, paused ? "已暂停" : "游戏结束", over ? "OK 再来一局     返回 回大厅" : "OK 继续     返回 回大厅");
         }
@@ -544,8 +653,8 @@ final class ArcadeView extends View {
     }
 
     private void drawTanks(Canvas c, long now) {
-        p.setColor(0xff14211a); c.drawRect(0, 0, W, H, p);
-        p.setColor(0xff23372a); p.setStrokeWidth(1);
+        p.setColor(BACKGROUND); c.drawRect(0, 0, W, H, p);
+        p.setColor(OUTLINE); p.setStrokeWidth(1);
         for (int x=40;x<1240;x+=48) c.drawLine(x,90,x,650,p);
         for (int y=100;y<650;y+=48) c.drawLine(40,y,1240,y,p);
         text(c,"坦克大战",40,58,28,ACCENT,true);
@@ -553,11 +662,11 @@ final class ArcadeView extends View {
             text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,TEXT_PRIMARY,false);
         block(c,540,275); block(c,588,275); block(c,540,323); block(c,780,420);
         if(!paused&&!over) updateTanks(now); else lastTankStep=now;
-        tank(c,playerX,playerY,playerAngle,0xff8aab8c,true);
-        for(Enemy enemy:enemies) tank(c,enemy.x,enemy.y,enemy.angle,0xffb39b87,false);
+        tank(c,playerX,playerY,playerAngle,PRIMARY,true);
+        for(Enemy enemy:enemies) tank(c,enemy.x,enemy.y,enemy.angle,ACCENT,false);
         for(Bullet bullet:bullets){p.setColor(ACCENT);c.drawCircle(bullet.x,bullet.y,7,p);}
         if(keyDebugOn())
-            text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,0xffafbfaf,false);
+            text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,TEXT_MUTED,false);
         if(enemies.isEmpty()){over=true;tankWon=true;}
         if((paused && !pauseDialog.visible()) || over) overlay(c,over?(tankWon?(tankLevel<6?"本关完成！":"全部通关！"):"被击中了"):"已暂停",over&&tankWon&&tankLevel<6?"OK / A / Enter 下一关":"OK / A / Enter 继续或重玩 · 返回回大厅");
     }
@@ -619,29 +728,38 @@ final class ArcadeView extends View {
     }
 
     private void block(Canvas c, float x, float y) {
-        p.setColor(0xff637c68); c.drawRoundRect(x, y, x+42, y+42, 6, 6, p);
-        p.setColor(0xff859883); c.drawRect(x+4,y+4,x+38,y+9,p);
+        p.setColor(OUTLINE); c.drawRoundRect(x, y, x+42, y+42, 6, 6, p);
+        p.setColor(SURFACE_ELEVATED); c.drawRect(x+4,y+4,x+38,y+9,p);
     }
     private void tank(Canvas c, float x, float y, float a, int color, boolean player) {
         c.save(); c.rotate((float)Math.toDegrees(a), x, y);
         p.setColor(color); c.drawRoundRect(x-22,y-19,x+22,y+19,8,8,p);
-        p.setColor(0xff1f3025); c.drawRoundRect(x-25,y-22,x-14,y+22,4,4,p); c.drawRoundRect(x+14,y-22,x+25,y+22,4,4,p);
-        p.setColor(player ? 0xffbbcbb6 : 0xffbfb9a5); c.drawCircle(x,y,10,p);
+        p.setColor(BACKGROUND); c.drawRoundRect(x-25,y-22,x-14,y+22,4,4,p); c.drawRoundRect(x+14,y-22,x+25,y+22,4,4,p);
+        p.setColor(player ? TEXT_PRIMARY : ACCENT); c.drawCircle(x,y,10,p);
         p.setColor(ACCENT); c.drawRoundRect(x+3,y-4,x+37,y+4,3,3,p);
         c.restore();
     }
 
     private void panel(Canvas c, float l, float t, float r, float b) { p.setColor(SURFACE); c.drawRoundRect(l,t,r,b,24,24,p); }
     private void overlay(Canvas c, String title, String hint) {
-        p.setColor(0xf0203026); c.drawRoundRect(390, 260, 890, 460, 22, 22, p);
-        text(c, title, 0, 335, 34, TEXT_PRIMARY, true, true);
-        text(c, hint, 0, 395, 18, PRIMARY, false, true);
+        p.setColor(SCRIM); c.drawRoundRect(390, 260, 890, 460, 22, 22, p);
+        textCenter(c, title, W / 2f, 335, 34, TEXT_PRIMARY, true);
+        textCenter(c, hint, W / 2f, 395, 18, PRIMARY, false);
     }
-    private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) { text(c,s,x,y,size,color,bold,false); }
-    private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold, boolean center) {
+    private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
         p.setColor(color); p.setTextSize(size); p.setTypeface(bold ? Typeface.create("sans-serif",Typeface.BOLD) : Typeface.create("sans-serif",Typeface.NORMAL));
-        if (center) x = (W - p.measureText(s))/2f;
         c.drawText(s,x,y,p);
+    }
+    /**
+     * v0.3.0 修复：按传入的<b>中心点</b>横向居中。
+     *
+     * <p>旧实现 {@code text(..., bold, true)} 一律按整屏宽度 {@code W} 居中，
+     * 会丢掉传入的 x —— 导航栏文字因此飘到屏幕正中。居中的基准必须由调用方
+     * 按各自的控件几何给出，这里只负责减掉半个文字宽度。
+     */
+    private void textCenter(Canvas c, String s, float centerX, float y, float size, int color, boolean bold) {
+        p.setColor(color); p.setTextSize(size); p.setTypeface(bold ? Typeface.create("sans-serif",Typeface.BOLD) : Typeface.create("sans-serif",Typeface.NORMAL));
+        c.drawText(s, centerX - p.measureText(s) / 2f, y, p);
     }
     private void drawClock(Canvas c, float right, float baseline) {
         long now=System.currentTimeMillis();
@@ -1243,7 +1361,8 @@ final class ArcadeView extends View {
             top=hall.cardY(hall.cardIndex());
             bottom=top+GameCatalog.CARD_H;
         }
-        if(top-menuScroll<MENU_TOP+12f)menuScroll=Math.max(0f,Math.min(limit,top-MENU_TOP-12f));
+        float winTop=menuTop();
+        if(top-menuScroll<winTop+12f)menuScroll=Math.max(0f,Math.min(limit,top-winTop-12f));
         else if(bottom-menuScroll>MENU_BOTTOM-12f)menuScroll=Math.max(0f,Math.min(limit,bottom-MENU_BOTTOM+12f));
     }
     @Override public boolean onKeyUp(int key,KeyEvent event) {
@@ -1384,6 +1503,19 @@ final class ArcadeView extends View {
                     int tapTab=hallTabAt(x,y);
                     if(tapTab>=0){
                         if(tapTab==pointerDownTab){performClick();selectHallTab(tapTab);}
+                        return true;
+                    }
+                    /* v0.3.0（C 板）：筛选项点击，切换后回到列表顶部。 */
+                    int tapChip=chipAt(x,y);
+                    if(tapChip>=0){
+                        performClick();
+                        hall.setFilter(tapChip);
+                        hall.setTabFocused(false);
+                        hall.setCardIndex(0);
+                        selected=0;
+                        menuScroll=0f;
+                        clearCardHold();
+                        invalidate();
                         return true;
                     }
                     int card=cardAtHall(x,y);

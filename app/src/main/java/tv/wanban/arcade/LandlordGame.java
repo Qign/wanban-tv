@@ -1,5 +1,7 @@
 package tv.wanban.arcade;
 
+import static tv.wanban.arcade.UiTokens.*;
+
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -12,7 +14,7 @@ import java.util.Random;
 
 /** Offline practice rules: singles, pairs, triples, bombs, rocket and straights. */
 final class LandlordGame {
-    private static final int TEXT=0xffced8cc, ACCENT=0xff9cb69c;
+    private static final int TEXT=TEXT_PRIMARY, ACCENT=PRIMARY;
     private final ArrayList<Card> hand=new ArrayList<>(), bottom=new ArrayList<>();
     private final boolean[] selected=new boolean[20];
     private final ArrayList<Integer> lastRanks=new ArrayList<>();
@@ -139,9 +141,9 @@ final class LandlordGame {
     }
     void draw(Canvas c,Paint shared,long now,boolean running){
         if(running)update(now);
-        p.setColor(0xff1b2b22);c.drawRoundRect(60,38,1220,652,24,24,p);
-        p.setColor(0xff26372a);c.drawRoundRect(90,145,1190,630,24,24,p);
-        text(c,"斗地主 · 单人练习",95,88,29,ACCENT,true);text(c,message,95,126,17,0xffbcb08b,false);
+        p.setColor(SURFACE);c.drawRoundRect(60,38,1220,652,24,24,p);
+        p.setColor(SURFACE_ELEVATED);c.drawRoundRect(90,145,1190,630,24,24,p);
+        text(c,"斗地主 · 单人练习",95,88,29,ACCENT,true);text(c,message,95,126,17,UiTokens.ACCENT,false);
         text(c,"左右选牌 · OK / Enter 勾选 · 上键出牌 · 下键 / B 过牌",110,625,17,TEXT,false);
         text(c,"你："+(landlordSeat==0?"地主":"农民")+" · "+hand.size()+" 张",110,588,18,TEXT,false);
         text(c,"电脑 A · "+others.get(0).size()+" 张",130,200,20,TEXT,false);
@@ -151,19 +153,19 @@ final class LandlordGame {
         drawTrick(c);
         for(int i=0;i<hand.size();i++){
             float x=115+i*48,y=selected[i]?412:436;
-            p.setColor(selected[i]?0xff9bab90:0xffb8bfaa);c.drawRoundRect(x,y,x+46,y+86,5,5,p);
-            text(c,label(hand.get(i).rank),x+5,y+28,19,0xff26372a,true);
-            if(cursor==i){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(0xffbcb08b);c.drawRoundRect(x-2,y-2,x+48,y+88,6,6,p);p.setStyle(Paint.Style.FILL);}
+            p.setColor(selected[i]?PRIMARY:TEXT_SECONDARY);c.drawRoundRect(x,y,x+46,y+86,5,5,p);
+            text(c,label(hand.get(i).rank),x+5,y+28,19,SURFACE_ELEVATED,true);
+            if(cursor==i){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(UiTokens.ACCENT);c.drawRoundRect(x-2,y-2,x+48,y+88,6,6,p);p.setStyle(Paint.Style.FILL);}
         }
         button(c,"出牌 ↑",800,558,160,46,phase==2&&turn==0);
         button(c,"过牌 ↓ / B",980,558,160,46,phase==2&&turn==0&&!lastRanks.isEmpty());
         if(phase==1){
-            p.setColor(0xf0203026);c.drawRoundRect(350,250,930,450,20,20,p);
+            p.setColor(SCRIM);c.drawRoundRect(350,250,930,450,20,20,p);
             text(c,"叫地主 · 左右选择",460,295,26,TEXT,true);
             button(c,"抢地主",400,320,200,50,playerBid);button(c,"不抢",680,320,200,50,!playerBid);
             button(c,"OK / 点击开始",530,390,220,44,true);
         }else if(phase==3){
-            p.setColor(0xf0203026);c.drawRoundRect(350,260,930,440,20,20,p);
+            p.setColor(SCRIM);c.drawRoundRect(350,260,930,440,20,20,p);
             text(c,message,420,335,27,TEXT,true);text(c,"OK / 点击重新开始",510,390,20,ACCENT,false);
         }
     }
@@ -176,15 +178,15 @@ final class LandlordGame {
             text(c,seatName(play.seat)+" 出牌",x,y-9,15,ACCENT,false);
             for(int i=0;i<count;i++){
                 float left=x+i*29,top=y+8;
-                p.setColor(0xffb8bfaa);c.drawRoundRect(left,top,left+40,top+58,5,5,p);
-                text(c,label(play.cards.get(i).rank),left+4,top+23,15,0xff26372a,true);
+                p.setColor(TEXT_SECONDARY);c.drawRoundRect(left,top,left+40,top+58,5,5,p);
+                text(c,label(play.cards.get(i).rank),left+4,top+23,15,SURFACE_ELEVATED,true);
             }
         }
     }
     private String seatName(int seat){return seat==0?"你":seat==1?"电脑 A":"电脑 B";}
     private String label(int rank){return rank>=16?(rank==16?"小王":"大王"):new String[]{"","","","3","4","5","6","7","8","9","10","J","Q","K","A","2"}[rank];}
     private boolean confirm(int key){return key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER;}
-    private void button(Canvas c,String label,float x,float y,float width,float height,boolean active){p.setColor(active?0xff486149:0xff2d4031);c.drawRoundRect(x,y,x+width,y+height,8,8,p);text(c,label,x+18,y+height*.65f,18,active?TEXT:0xff879481,false);}
+    private void button(Canvas c,String label,float x,float y,float width,float height,boolean active){p.setColor(active?FOCUS_SURFACE:SURFACE);c.drawRoundRect(x,y,x+width,y+height,8,8,p);text(c,label,x+18,y+height*.65f,18,active?TEXT:TEXT_MUTED,false);}
     private void text(Canvas c,String s,float x,float y,float size,int color,boolean bold){p.setColor(color);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));c.drawText(s,x,y,p);}
     private static final class Card{final int rank,suit;Card(int r,int s){rank=r;suit=s;}}
     private static final class PlayedHand{final int seat;final ArrayList<Card> cards;PlayedHand(int seat,ArrayList<Card> cards){this.seat=seat;this.cards=cards;}}

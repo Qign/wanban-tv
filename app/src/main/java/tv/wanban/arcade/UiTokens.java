@@ -177,7 +177,21 @@ final class UiTokens {
 
     /** 轨道/分隔线：主描边色 OUTLINE 的 20% 透明版本，用于滚动条轨道等弱化元素。 */
     static final int OUTLINE_SOFT = 0x332C3341;
+    /** v0.3.0：错误色 44% 透明度，用于爆炸消散环等软特效。 */
+    static final int ERROR_SOFT = 0x70FF7A7A;
 
     /** 弹层遮罩：背景色 80% 不透明，压暗但不发灰。 */
     static final int SCRIM = 0xCC0A0C11;
+
+    /* ---------- 虚拟按键（I 板：手机摇杆版/方向键版 + 电视三键共用） ---------- */
+    /** 常态底色：SURFACE 30% 悬浮，透出游戏画面又不糊住。 */
+    static final int PAD_FILL = 0x4D1F2531;
+    /** 降级态底色：暂停/半透明时进一步压暗。 */
+    static final int PAD_FILL_DIM = 0x331F2531;
+    /** 按下/聚焦底色：PRIMARY 60% 提亮。 */
+    static final int PAD_FILL_ON = 0x996E7CFF;
+    /** 摇杆拇指常态底色。 */
+    static final int PAD_FILL_SOFT = 0x8D2C3341;
+    /** 按键描边：OUTLINE 60%。 */
+    static final int PAD_EDGE = 0x992C3341;
 }

@@ -1,5 +1,7 @@
 package tv.wanban.arcade;
 
+import static tv.wanban.arcade.UiTokens.*;
+
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -173,14 +175,14 @@ final class GoldMinerGame {
 
     void draw(Canvas c,long now,boolean running){
         if(running)update(now);else lastFrame=now;
-        text(c,"黄金矿工",95,88,29,0xff9cb69c,true);
+        text(c,"黄金矿工",95,88,29,PRIMARY,true);
         if(state==SELECT){drawLevelSelect(c);return;}
         if(state==RUNNING){
-            text(c,"第 "+(currentLevel+1)+" / 5 关",340,88,19,0xffbcb08b,false);
-            text(c,"目标 "+TARGETS[currentLevel]+"   本关 "+levelIncome+"   总分 "+campaignTotal,95,126,18,0xffced8cc,false);
-            int seconds=(remaining(now)+999)/1000;text(c,"剩余 "+seconds+"s",1010,126,18,0xffbcb08b,false);
+            text(c,"第 "+(currentLevel+1)+" / 5 关",340,88,19,ACCENT,false);
+            text(c,"目标 "+TARGETS[currentLevel]+"   本关 "+levelIncome+"   总分 "+campaignTotal,95,126,18,TEXT_PRIMARY,false);
+            int seconds=(remaining(now)+999)/1000;text(c,"剩余 "+seconds+"s",1010,126,18,ACCENT,false);
             drawMine(c,now);
-            text(c,"确认键放钩 · 伸出和回收时再次按键无效",95,657,18,0xffafbfaf,false);
+            text(c,"确认键放钩 · 伸出和回收时再次按键无效",95,657,18,TEXT_MUTED,false);
             if(explosionUntil>now)drawExplosion(c,now);
             return;
         }
@@ -189,59 +191,59 @@ final class GoldMinerGame {
         overlay(c,title,levelWon?(currentLevel==LEVEL_COUNT-1?"确认键返回关卡选择":"确认键进入下一关"):"确认键重试本关 · 返回键回大厅");
     }
     private void drawLevelSelect(Canvas c){
-        text(c,"单键放钩 · 看准摆动时机 · 抓取后自动回收",95,130,19,0xffafbfaf,false);
-        text(c,"已解锁 "+unlocked+" / 5 关     历史总分 "+bestTotal,95,166,18,0xffbcb08b,false);
+        text(c,"单键放钩 · 看准摆动时机 · 抓取后自动回收",95,130,19,TEXT_MUTED,false);
+        text(c,"已解锁 "+unlocked+" / 5 关     历史总分 "+bestTotal,95,166,18,ACCENT,false);
         float start=145,top=286,width=190,gap=22;
         for(int i=0;i<LEVEL_COUNT;i++){
             float x=start+i*(width+gap);boolean open=i<unlocked,focus=i==selectedLevel;
-            p.setColor(focus?0xff2a4032:0xff1b2b22);c.drawRoundRect(x,top,x+width,top+150,18,18,p);
-            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(focus?4:1);p.setColor(focus?0xff9cb69c:0xff3c5040);c.drawRoundRect(x+2,top+2,x+width-2,top+148,18,18,p);p.setStyle(Paint.Style.FILL);
-            text(c,open?("第 "+(i+1)+" 关"):"未解锁",x+35,top+48,22,open?0xffced8cc:0xff718071,true);
-            text(c,open?("目标 "+TARGETS[i]):"🔒",x+35,top+83,18,0xffbcb08b,false);
-            if(open)text(c,"最高 "+bestLevelIncome[i],x+35,top+118,15,0xff9cb69c,false);
+            p.setColor(focus?FOCUS_SURFACE:SURFACE);c.drawRoundRect(x,top,x+width,top+150,18,18,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(focus?4:1);p.setColor(focus?PRIMARY:OUTLINE);c.drawRoundRect(x+2,top+2,x+width-2,top+148,18,18,p);p.setStyle(Paint.Style.FILL);
+            text(c,open?("第 "+(i+1)+" 关"):"未解锁",x+35,top+48,22,open?TEXT_PRIMARY:TEXT_MUTED,true);
+            text(c,open?("目标 "+TARGETS[i]):"🔒",x+35,top+83,18,ACCENT,false);
+            if(open)text(c,"最高 "+bestLevelIncome[i],x+35,top+118,15,PRIMARY,false);
         }
-        text(c,"左右选关   确认键开始   每关 90 秒",95,525,20,0xffafbfaf,false);
+        text(c,"左右选关   确认键开始   每关 90 秒",95,525,20,TEXT_MUTED,false);
     }
     private void drawMine(Canvas c,long now){
-        p.setColor(0xff14211a);c.drawRoundRect(76,145,1204,640,16,16,p);
-        p.setColor(0xff26372a);c.drawRect(86,210,1194,630,p);
-        p.setColor(0xff536653);c.drawRect(86,630,1194,640,p);
+        p.setColor(BACKGROUND);c.drawRoundRect(76,145,1204,640,16,16,p);
+        p.setColor(SURFACE_ELEVATED);c.drawRect(86,210,1194,630,p);
+        p.setColor(OUTLINE);c.drawRect(86,630,1194,640,p);
         for(Item item:items)drawItem(c,item.x,item.y,item.kind,false);
         if(grabbed!=null)drawItem(c,tipX(hookLength,launchAngle),tipY(hookLength,launchAngle),grabbed.kind,true);
         float hookAngle=hookMode==SWING?angle:launchAngle;
         float length=hookMode==SWING?REST_LENGTH:hookLength;
         float hx=tipX(length,hookAngle),hy=tipY(length,hookAngle);
-        p.setColor(0xffaeb7a3);p.setStrokeWidth(4);c.drawLine(ANCHOR_X,ANCHOR_Y,hx,hy,p);
+        p.setColor(TEXT_SECONDARY);p.setStrokeWidth(4);c.drawLine(ANCHOR_X,ANCHOR_Y,hx,hy,p);
         p.setStrokeWidth(5);float claw=12;
         c.drawLine(hx,hy,hx+ (float)Math.cos(Math.toRadians(hookAngle+115))*claw,hy+(float)Math.sin(Math.toRadians(hookAngle+115))*claw,p);
         c.drawLine(hx,hy,hx+ (float)Math.cos(Math.toRadians(hookAngle+65))*claw,hy+(float)Math.sin(Math.toRadians(hookAngle+65))*claw,p);
-        p.setColor(0xffbcb08b);c.drawCircle(ANCHOR_X,ANCHOR_Y,8,p);
-        if(hookMode==SWING){text(c,"摆钩",ANCHOR_X-24,202,15,0xff879481,false);}
+        p.setColor(ACCENT);c.drawCircle(ANCHOR_X,ANCHOR_Y,8,p);
+        if(hookMode==SWING){text(c,"摆钩",ANCHOR_X-24,202,15,TEXT_MUTED,false);}
     }
     private void drawItem(Canvas c,float x,float y,ItemKind kind,boolean held){
-        p.setColor(held?0xffc0b393:kind.color);float r=kind.radius;
-        if(kind==ItemKind.TNT){c.drawRoundRect(x-r,y-r*.72f,x+r,y+r*.72f,6,6,p);p.setColor(0xff302b22);text(c,"TNT",x-r+3,y+5,11,0xffded1b7,true);return;}
+        p.setColor(held?ACCENT:kind.color);float r=kind.radius;
+        if(kind==ItemKind.TNT){c.drawRoundRect(x-r,y-r*.72f,x+r,y+r*.72f,6,6,p);p.setColor(BACKGROUND);text(c,"TNT",x-r+3,y+5,11,TEXT_PRIMARY,true);return;}
         if(kind==ItemKind.DIAMOND){Path path=new Path();path.moveTo(x,y-r);path.lineTo(x+r*.82f,y);path.lineTo(x,y+r);path.lineTo(x-r*.82f,y);path.close();c.drawPath(path,p);}
         else if(kind==ItemKind.BONE){c.drawRoundRect(x-r,y-r*.55f,x+r,y+r*.55f,9,9,p);}
         else c.drawCircle(x,y,r,p);
-        String label=kind.label;p.setTextSize(r>21?13:11);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(0xff263126);
+        String label=kind.label;p.setTextSize(r>21?13:11);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(BACKGROUND);
         c.drawText(label,x-p.measureText(label)/2,y+5,p);
     }
     private void drawExplosion(Canvas c,long now){
-        float t=Math.max(0,Math.min(1,(explosionUntil-now)/260f));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(0x70c59c64);
+        float t=Math.max(0,Math.min(1,(explosionUntil-now)/260f));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(ERROR_SOFT);
         float r=135*(1-t);c.drawCircle(explosionX,explosionY,r,p);p.setStyle(Paint.Style.FILL);
     }
     private void overlay(Canvas c,String title,String hint){
-        p.setColor(0xf0203026);c.drawRoundRect(350,270,930,450,20,20,p);
-        p.setTextSize(33);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(0xffced8cc);c.drawText(title,(W-p.measureText(title))/2,340,p);
-        p.setTextSize(19);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setColor(0xff9cb69c);c.drawText(hint,(W-p.measureText(hint))/2,400,p);
-        text(c,"本关收入 "+levelIncome+"   累计 "+campaignTotal,430,430,17,0xffbcb08b,false);
+        p.setColor(SCRIM);c.drawRoundRect(350,270,930,450,20,20,p);
+        p.setTextSize(33);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(TEXT_PRIMARY);c.drawText(title,(W-p.measureText(title))/2,340,p);
+        p.setTextSize(19);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setColor(PRIMARY);c.drawText(hint,(W-p.measureText(hint))/2,400,p);
+        text(c,"本关收入 "+levelIncome+"   累计 "+campaignTotal,430,430,17,ACCENT,false);
     }
     private void text(Canvas c,String s,float x,float y,float size,int color,boolean bold){p.setColor(color);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));c.drawText(s,x,y,p);}
     enum ItemKind{
-        SMALL_GOLD("小金",60,.9f,17,0xffa99c72),MEDIUM_GOLD("中金",120,.7f,23,0xffb4a579),LARGE_GOLD("大金",200,.5f,29,0xffbcae7a),
-        SMALL_ROCK("小石",20,.9f,17,0xff798675),MEDIUM_ROCK("中石",40,.7f,23,0xff778272),LARGE_ROCK("大石",60,.45f,29,0xff747f70),
-        DIAMOND("钻",300,1f,13,0xff83a99c),BONE("骨",10,.9f,13,0xff969481),TNT("",0,1f,19,0xff9b7769);
+        SMALL_GOLD("小金",60,.9f,17,ACCENT),MEDIUM_GOLD("中金",120,.7f,23,ACCENT),LARGE_GOLD("大金",200,.5f,29,ACCENT),
+        SMALL_ROCK("小石",20,.9f,17,TEXT_MUTED),MEDIUM_ROCK("中石",40,.7f,23,TEXT_MUTED),LARGE_ROCK("大石",60,.45f,29,TEXT_MUTED),
+        DIAMOND("钻",300,1f,13,PRIMARY),BONE("骨",10,.9f,13,TEXT_SECONDARY),TNT("",0,1f,19,ERROR);
         final String label;final int value;final float pullMultiplier,radius;final int color;
         ItemKind(String label,int value,float speed,float radius,int color){this.label=label;this.value=value;this.pullMultiplier=speed;this.radius=radius;this.color=color;}
     }

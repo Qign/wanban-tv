@@ -1,5 +1,7 @@
 package tv.wanban.arcade;
 
+import static tv.wanban.arcade.UiTokens.*;
+
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -109,12 +111,12 @@ final class MazeChaseGame {
     private int dx(int d){return d==1?1:d==3?-1:0;}private int dy(int d){return d==2?1:d==0?-1:0;}
     private boolean confirm(int k){return k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER;}
 
-    void draw(Canvas c,long now){updateAuto(SystemClock.uptimeMillis());p.setColor(0xff1b2b22);c.drawRoundRect(60,38,1220,682,24,24,p);p.setColor(0xff14211a);c.drawRoundRect(LEFT-14,TOP-14,LEFT+W*CELL+14,TOP+H*CELL+14,16,16,p);text(c,"迷宫追逐",95,88,29,0xff9cb69c,true);text(c,"第 "+level+" 关    剩余目标 "+pellets+"    生命 "+lives+"    分数 "+score,95,125,18,0xffbcb08b,false);text(c,"方向键 / WASD 持续移动 · 转向后会保持前进 · 能量豆可反制幽灵",95,650,17,0xffafbfaf,false);
-        for(int y=0;y<H;y++)for(int x=0;x<W;x++){float xx=LEFT+x*CELL,yy=TOP+y*CELL;if(maze[y][x]=='#'){p.setColor(0xff354a3a);c.drawRoundRect(xx+1,yy+1,xx+CELL-1,yy+CELL-1,5,5,p);}else{p.setColor(0xff202f25);c.drawRect(xx,yy,xx+CELL,yy+CELL,p);if(maze[y][x]=='.'){p.setColor(0xffbcb08b);c.drawCircle(xx+CELL/2,yy+CELL/2,3,p);}else if(maze[y][x]=='o'){p.setColor(0xffbcb08b);c.drawCircle(xx+CELL/2,yy+CELL/2,8,p);}}}
-        p.setColor(0xff9cb69c);c.drawCircle(LEFT+px*CELL+CELL/2f,TOP+py*CELL+CELL/2f,13,p);for(int i=0;i<ghosts.size();i++){Ghost g=ghosts.get(i);p.setColor(powerTurns>0?0xff859480:new int[]{0xffb39b87,0xff9c9a86,0xffa89b82,0xff8f9f8e}[i%4]);c.drawCircle(LEFT+g.x*CELL+CELL/2f,TOP+g.y*CELL+CELL/2f,13,p);}
+    void draw(Canvas c,long now){updateAuto(SystemClock.uptimeMillis());p.setColor(SURFACE);c.drawRoundRect(60,38,1220,682,24,24,p);p.setColor(BACKGROUND);c.drawRoundRect(LEFT-14,TOP-14,LEFT+W*CELL+14,TOP+H*CELL+14,16,16,p);text(c,"迷宫追逐",95,88,29,PRIMARY,true);text(c,"第 "+level+" 关    剩余目标 "+pellets+"    生命 "+lives+"    分数 "+score,95,125,18,ACCENT,false);text(c,"方向键 / WASD 持续移动 · 转向后会保持前进 · 能量豆可反制幽灵",95,650,17,TEXT_MUTED,false);
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){float xx=LEFT+x*CELL,yy=TOP+y*CELL;if(maze[y][x]=='#'){p.setColor(OUTLINE);c.drawRoundRect(xx+1,yy+1,xx+CELL-1,yy+CELL-1,5,5,p);}else{p.setColor(SURFACE);c.drawRect(xx,yy,xx+CELL,yy+CELL,p);if(maze[y][x]=='.'){p.setColor(ACCENT);c.drawCircle(xx+CELL/2,yy+CELL/2,3,p);}else if(maze[y][x]=='o'){p.setColor(ACCENT);c.drawCircle(xx+CELL/2,yy+CELL/2,8,p);}}}
+        p.setColor(PRIMARY);c.drawCircle(LEFT+px*CELL+CELL/2f,TOP+py*CELL+CELL/2f,13,p);for(int i=0;i<ghosts.size();i++){Ghost g=ghosts.get(i);p.setColor(powerTurns>0?SUCCESS:new int[]{ERROR,ACCENT,PRIMARY,SUCCESS}[i%4]);c.drawCircle(LEFT+g.x*CELL+CELL/2f,TOP+g.y*CELL+CELL/2f,13,p);}
         if(won)overlay(c,"本关完成！","OK 进入下一关");else if(over)overlay(c,"游戏结束","OK 重新开始");
     }
     private void text(Canvas c,String s,float x,float y,float z,int color,boolean bold){p.setColor(color);p.setTextSize(z);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));c.drawText(s,x,y,p);}
-    private void overlay(Canvas c,String title,String hint){p.setColor(0xf0203026);c.drawRoundRect(350,270,930,450,20,20,p);p.setTextSize(33);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(0xffced8cc);c.drawText(title,(1280-p.measureText(title))/2,340,p);p.setTextSize(20);p.setColor(0xff9cb69c);c.drawText(hint,(1280-p.measureText(hint))/2,400,p);}
+    private void overlay(Canvas c,String title,String hint){p.setColor(SCRIM);c.drawRoundRect(350,270,930,450,20,20,p);p.setTextSize(33);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(TEXT_PRIMARY);c.drawText(title,(1280-p.measureText(title))/2,340,p);p.setTextSize(20);p.setColor(PRIMARY);c.drawText(hint,(1280-p.measureText(hint))/2,400,p);}
     private static final class Ghost{final int startX,startY;int x,y;Ghost(int x,int y){this.x=this.startX=x;this.y=this.startY=y;}}
 }

@@ -1,4 +1,4 @@
-import java.io.File
+﻿import java.io.File
 import java.util.Properties
 
 plugins {
@@ -6,8 +6,8 @@ plugins {
 }
 
 // Single source of truth for the version: the manifest and the APK file name both use it.
-val appVersionName = "0.2.6"
-val appVersionCode = 24
+val appVersionName = "0.2.6.2"
+val appVersionCode = 26
 
 // v0.2.5.1: 固定长期签名。keystore/ 里放一把不会换的 key，debug 与 release 共用它，
 // 这样以后覆盖安装不会因为签名变化而丢数据（本地 ROM、最高分、收藏都留在 data 目录）。

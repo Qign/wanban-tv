@@ -1,5 +1,7 @@
 package tv.wanban.arcade;
 
+import static tv.wanban.arcade.UiTokens.*;
+
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -57,13 +59,16 @@ final class VirtualPadInput {
     static final float JOY_SLOP = 28;
     /** 八向扇区的切换滞回角，手指在分界线上抖动时方向不会来回跳。 */
     static final float JOY_HYST_DEG = 8;
-    static final float CONFIRM_X = 1148, CONFIRM_Y = 596, CONFIRM_R = 64;
-    static final float START_X = 1148, START_Y = 456, START_R = 46;
-    static final float SELECT_X = 982, SELECT_Y = 468, SELECT_R = 44;
-    static final float SECOND_X = 986, SECOND_Y = 618, SECOND_R = 52;
+    /* v0.3.0（I 板）：按 UI-v4 黄金区原则重排——A/B 往右贴到拇指自然落点，
+       START/SELECT 上移到右上低频位，不再占拇指高频区。 */
+    static final float CONFIRM_X = 1168, CONFIRM_Y = 596, CONFIRM_R = 62;
+    static final float START_X = 1156, START_Y = 356, START_R = 40;
+    static final float SELECT_X = 1024, SELECT_Y = 358, SELECT_R = 38;
+    static final float SECOND_X = 1042, SECOND_Y = 648, SECOND_R = 50;
 
-    private static final int FILL = 0x4d1b2b22, FILL_DOWN = 0x994a664f, EDGE = 0x99d6d9d1;
-    private static final int LABEL = 0xffe6eee6, LABEL_DIM = 0xffa9b8ab;
+    /* v0.3.0（I 板）：按键底色/描边/文字全部走 UiTokens，旧绿灰字面量清零。 */
+    private static final int FILL = PAD_FILL, FILL_DOWN = PAD_FILL_ON, EDGE = PAD_EDGE;
+    private static final int LABEL = TEXT_PRIMARY, LABEL_DIM = TEXT_SECONDARY;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Map<Integer, int[]> pointers = new HashMap<>();
@@ -338,7 +343,7 @@ final class VirtualPadInput {
     /** Draws the declared keys only — nothing the game cannot read reaches the screen. */
     void draw(Canvas c, boolean dimmed) {
         if (!isVisible()) return;
-        int fill = dimmed ? 0x331b2b22 : FILL;
+        int fill = dimmed ? PAD_FILL_DIM : FILL;
         if (declares(GameMetadata.PAD_DPAD)) {
             if (mode == MODE_JOYSTICK) {
                 drawStick(c, fill);
@@ -384,7 +389,7 @@ final class VirtualPadInput {
             thumbX = stickPoint[0];
             thumbY = stickPoint[1];
         }
-        p.setColor(isStickDown() ? FILL_DOWN : 0x8d2f4a3c);
+        p.setColor(isStickDown() ? FILL_DOWN : PAD_FILL_SOFT);
         c.drawCircle(thumbX, thumbY, JOY_THUMB, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);

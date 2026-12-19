@@ -39,9 +39,14 @@ final class HallModel {
     private final List<Integer> favorites = new ArrayList<Integer>();
     private final LinkedHashSet<Integer> favoriteSet = new LinkedHashSet<Integer>();
 
+    /* v0.3.0（C 板）：大厅筛选 chips —— 全部 / 收藏 / 已就绪。 */
+    static final int FILTER_ALL = 0, FILTER_FAVORITE = 1, FILTER_READY = 2, FILTER_COUNT = 3;
+    static final String[] FILTER_TITLES = {"全部", "收藏", "已就绪"};
+
     private int tab = TAB_MINE;
     private boolean tabFocused;
     private int card;
+    private int filter = FILTER_ALL;
     private int[] mineIds = new int[0];
     private int[] marketIds = new int[0];
     private int[] readyIds = new int[0];
@@ -109,9 +114,38 @@ final class HallModel {
 
     /** 当前 Tab 真正要画的卡片 id（设置页返回空数组）。 */
     int[] ids() {
-        if (tab == TAB_MINE) return mineIds;
-        if (tab == TAB_MARKET) return marketIds;
-        return EMPTY;
+        if (tab == TAB_SETTINGS) return EMPTY;
+        int[] base = tab == TAB_MINE ? mineIds : marketIds;
+        if (filter == FILTER_ALL) return base;
+        int[] out = new int[base.length];
+        int n = 0;
+        for (int id : base) {
+            if (filter == FILTER_FAVORITE ? favoriteSet.contains(id) : readyContains(id)) out[n++] = id;
+        }
+        if (n == out.length) return out;
+        int[] trimmed = new int[n];
+        System.arraycopy(out, 0, trimmed, 0, n);
+        return trimmed;
+    }
+
+    private boolean readyContains(int gameId) {
+        for (int id : readyIds) if (id == gameId) return true;
+        return false;
+    }
+
+    int filter() { return filter; }
+
+    String filterTitle(int index) {
+        int i = Math.max(0, Math.min(FILTER_COUNT - 1, index));
+        return FILTER_TITLES[i];
+    }
+
+    /** 切换筛选项；筛选项真的变化时把焦点收回第一张卡，避免停在已被筛掉的卡上。 */
+    void setFilter(int next) {
+        int v = ((next % FILTER_COUNT) + FILTER_COUNT) % FILTER_COUNT;
+        if (v == filter) return;
+        filter = v;
+        card = 0;
     }
 
     private static final int[] EMPTY = new int[0];

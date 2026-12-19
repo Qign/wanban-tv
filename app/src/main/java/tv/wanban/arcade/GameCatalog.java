@@ -42,7 +42,8 @@ final class GameCatalog {
     /* v0.3.0：卡片几何全部取自 UiTokens —— 内容区左线 = 导航栏 + 内容左内边距，
        卡片间距 24px，两列刚好铺满「画板宽 - 两侧安全边距」。 */
     static final float CARD_W = UiTokens.CARD_COL_W, CARD_H = 150f;
-    static final float CARD_LEFT = UiTokens.CONTENT_LEFT, CARD_TOP = UiTokens.CONTENT_TOP;
+    /* v0.3.0（C 板）：内容区顶部让给 Hero 推荐区（150px），卡片行从 Hero 下沿开始。 */
+ static final float CARD_LEFT = UiTokens.CONTENT_LEFT, CARD_TOP = UiTokens.CONTENT_TOP + 150f;
     static final float CARD_GAP_X = UiTokens.CARD_GAP, CARD_GAP_Y = UiTokens.CARD_GAP;
 
     /**

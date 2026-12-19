@@ -1,5 +1,7 @@
 package tv.wanban.arcade;
 
+import static tv.wanban.arcade.UiTokens.*;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -270,12 +272,12 @@ final class NesGameModule implements GameModule {
         /* v0.2.5.7（修法B）：方向不再按时间过期，这里只剩推进帧。 */
         if (!paused) pumpFrames(now);
         if (bitmap != null) canvas.drawBitmap(bitmap, null, destination, paint);
-        label(canvas, displayName(), destination.left + 12, destination.top + 26, 20, 0xffb9c9ba, true);
+        label(canvas, displayName(), destination.left + 12, destination.top + 26, 20, TEXT_PRIMARY, true);
         /* 版权提示只属于 APK 内置的两款 ROM；在线白名单的 ROM 由用户自行下载。 */
         if (rom != null) {
-            label(canvas, NesRom.RIGHTS_NOTICE, destination.right - 12, destination.bottom - 12, 15, 0xff7f8f80, false);
+            label(canvas, NesRom.RIGHTS_NOTICE, destination.right - 12, destination.bottom - 12, 15, TEXT_MUTED, false);
         }
-        if (paused) label(canvas, "暂停中", destination.left + 12, destination.bottom - 12, 16, 0xff7f8f80, false);
+        if (paused) label(canvas, "暂停中", destination.left + 12, destination.bottom - 12, 16, TEXT_MUTED, false);
     }
 
     /** v0.2.5.5: 只有 START / SELECT 需要"最短按住"，方向键与 A/B 保持原样手感。 */
@@ -650,7 +652,7 @@ final class NesGameModule implements GameModule {
     private void note(Canvas canvas, String text) {
         paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         paint.setTextSize(26);
-        paint.setColor(0xffb9c9ba);
+        paint.setColor(TEXT_PRIMARY);
         canvas.drawText(text, (CANVAS_W - paint.measureText(text)) / 2f, CANVAS_H / 2f, paint);
     }
 
