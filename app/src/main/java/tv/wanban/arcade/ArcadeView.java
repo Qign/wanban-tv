@@ -379,10 +379,12 @@ final class ArcadeView extends View {
         text(c, DownloadIntroCard.statusLine(intro.state(), intro.percent(), intro.error()),
                 340f, 390f, TYPE_CAPTION, intro.state() == HallCardText.FAILED ? ERROR : TEXT_PRIMARY, false);
         if (intro.state() == HallCardText.DOWNLOADING) {
-            p.setColor(SURFACE_ELEVATED); c.drawRoundRect(340f, 404f, 940f, 420f, 8f, 8f, p);
+            /* v0.3.0: 进度条圆角也走 token（UNIT × 3 = 8 设计像素），不再裸写 8f。 */
+            p.setColor(SURFACE_ELEVATED);
+            c.drawRoundRect(340f, 404f, 940f, 420f, UNIT * 3f, UNIT * 3f, p);
             p.setColor(PRIMARY);
             float fill = 600f * Math.max(0, Math.min(100, intro.percent())) / 100f;
-            c.drawRoundRect(340f, 404f, 340f + fill, 420f, 8f, 8f, p);
+            c.drawRoundRect(340f, 404f, 340f + fill, 420f, UNIT * 3f, UNIT * 3f, p);
         }
         int[] actions = intro.actions();
         float w = DownloadIntroCard.buttonWidth(actions.length);

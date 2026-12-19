@@ -34,7 +34,7 @@ final class GameCardMenu {
     static final float PANEL_BOTTOM = 600f;
     static final float BTN_W = 196f;
     static final float BTN_H = 88f;
-    static final float BTN_GAP = 22f;
+    static final float BTN_GAP = UiTokens.CARD_GAP;
     static final float BTN_TOP = 430f;
     static final float DESIGN_W = 1280f;
     static final float DESIGN_H = 720f;
@@ -149,8 +149,8 @@ final class GameCardMenu {
     static final String HINT = "菜单键呼出 · 上下左右选 · OK 确认 · 返回键关闭";
     static final float CONTROLS_W = 600f;
     static final float CONTROLS_TOP = 290f;
-    static final float CTL_SIZE = 19f;
-    static final float CTL_LINE_H = 28f;
+    static final float CTL_SIZE = UiTokens.SP_BODY;
+    static final float CTL_LINE_H = UiTokens.SP_BODY * 1.5f;
     static final int CTL_MAX_LINES = 3;
 
     /**
@@ -205,31 +205,37 @@ final class GameCardMenu {
     void draw(Canvas c, String name, String status, boolean favorite,
               String controls, boolean remotePlayable) {
         if (!visible) return;
-        paint.setColor(0xCC000000);
+        /* v0.3.0：弹层色值 / 圆角 / 字号全部走 UiTokens（唯一颜色源）。 */
+        paint.setColor(UiTokens.SCRIM);
         c.drawRect(0, 0, DESIGN_W, DESIGN_H, paint);
 
-        paint.setColor(0xF0141A1F);
+        paint.setColor(UiTokens.SURFACE_ELEVATED);
         rect.set(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM);
-        c.drawRoundRect(rect, 26f, 26f, paint);
+        c.drawRoundRect(rect, UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2f);
-        paint.setColor(0xFF2EE6A8);
-        c.drawRoundRect(rect, 26f, 26f, paint);
+        paint.setColor(UiTokens.OUTLINE);
+        c.drawRoundRect(rect, UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, paint);
         paint.setStyle(Paint.Style.FILL);
 
-        text(c, name == null || name.isEmpty() ? "游戏卡片" : name, 640f, 172f, 32f, 0xFFE8FFF6, true);
-        text(c, status == null ? "" : status, 640f, 214f, 19f, 0xFFB0C4CE, false);
+        text(c, name == null || name.isEmpty() ? "游戏卡片" : name, 640f, 172f,
+                UiTokens.SP_SUBTITLE, UiTokens.TEXT_PRIMARY, true);
+        text(c, status == null ? "" : status, 640f, 214f,
+                UiTokens.SP_BODY, UiTokens.TEXT_SECONDARY, false);
         if (confirming) {
-            text(c, "移除后本机存档与 ROM 一并删除，之后可在市场重新下载", 640f, 300f, 19f, 0xFFFF9C8A, false);
-            text(c, "确定要移除这个游戏吗？", 640f, 350f, 22f, 0xFFE8FFF6, true);
+            text(c, "移除后本机存档与 ROM 一并删除，之后可在市场重新下载", 640f, 300f,
+                    UiTokens.SP_BODY, UiTokens.ERROR, false);
+            text(c, "确定要移除这个游戏吗？", 640f, 350f,
+                    UiTokens.SP_TITLE, UiTokens.TEXT_PRIMARY, true);
         } else {
-            if (remotePlayable) text(c, REMOTE_HINT, 640f, 250f, 20f, 0xFF2EE6A8, true);
+            if (remotePlayable) text(c, REMOTE_HINT, 640f, 250f,
+                    UiTokens.SP_BODY, UiTokens.SUCCESS, true);
             float y = CONTROLS_TOP;
             for (String line : wrap(controls, CTL_SIZE, CONTROLS_W, CTL_MAX_LINES)) {
-                text(c, line, 640f, y, CTL_SIZE, 0xFFB0C4CE, false);
+                text(c, line, 640f, y, CTL_SIZE, UiTokens.TEXT_SECONDARY, false);
                 y += CTL_LINE_H;
             }
-            text(c, HINT, 640f, 404f, 18f, 0xFF8FA6B2, false);
+            text(c, HINT, 640f, 404f, UiTokens.SP_BODY, UiTokens.TEXT_MUTED, false);
         }
 
         int n = count();
@@ -237,18 +243,19 @@ final class GameCardMenu {
             float left = buttonLeft(i, n);
             rect.set(left, BTN_TOP, left + BTN_W, BTN_TOP + BTN_H);
             boolean focus = i == index;
-            paint.setColor(focus ? 0xFF1E3B33 : 0xFF18222A);
-            c.drawRoundRect(rect, 16f, 16f, paint);
+            paint.setColor(focus ? UiTokens.FOCUS_SURFACE : UiTokens.SURFACE);
+            c.drawRoundRect(rect, UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, paint);
             if (focus) {
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(3f);
-                paint.setColor(0xFF2EE6A8);
-                c.drawRoundRect(rect, 16f, 16f, paint);
+                paint.setStrokeWidth(UiTokens.FOCUS_STROKE);
+                paint.setColor(UiTokens.PRIMARY);
+                c.drawRoundRect(rect, UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
             String label = label(i, favorite);
             text(c, label, left + BTN_W / 2f, BTN_TOP + BTN_H / 2f + 9f,
-                    label.length() > 5 ? 20 : 24, focus ? 0xFFE8FFF6 : 0xFFB0C4CE, true);
+                    label.length() > 5 ? UiTokens.SP_BODY : UiTokens.SP_SUBTITLE,
+                    focus ? UiTokens.TEXT_PRIMARY : UiTokens.TEXT_SECONDARY, true);
         }
     }
 

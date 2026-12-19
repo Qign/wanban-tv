@@ -19,12 +19,19 @@ final class HallExitPrompt {
 
     // 1280 x 720 design space, same as the hall and the pause panel.
     private static final float PANEL_LEFT = 400, PANEL_TOP = 216, PANEL_RIGHT = 880, PANEL_BOTTOM = 486;
-    private static final float BUTTON_WIDTH = 180, BUTTON_HEIGHT = 66, BUTTON_GAP = 32;
+    private static final float BUTTON_WIDTH = 180, BUTTON_HEIGHT = 66, BUTTON_GAP = UiTokens.CARD_GAP;
     private static final float BUTTON_LEFT = (1280 - (BUTTON_WIDTH * 2 + BUTTON_GAP)) / 2f;
     private static final float BUTTON_TOP = 356;
 
-    private static final int TEXT = 0xffced8cc, MINT = 0xff9cb69c, GOLD = 0xffbcb08b;
-    private static final int DIM = 0xff6f8374, ROW = 0xff223428, ROW_FOCUS = 0xff314a37;
+    /* v0.3.0：弹层色值全部走 UiTokens（唯一颜色源），不再出现旧绿灰字面量。 */
+    private static final int TEXT = UiTokens.TEXT_PRIMARY;
+    private static final int MINT = UiTokens.TEXT_SECONDARY;
+    private static final int GOLD = UiTokens.ACCENT;
+    private static final int DIM = UiTokens.TEXT_MUTED;
+    private static final int ROW = UiTokens.SURFACE;
+    private static final int ROW_FOCUS = UiTokens.FOCUS_SURFACE;
+    private static final int EDGE = UiTokens.OUTLINE;
+    private static final int EDGE_FOCUS = UiTokens.PRIMARY;
 
     private Paint p;   // created on first draw so unit tests stay free of Android natives
     private boolean visible;
@@ -89,29 +96,42 @@ final class HallExitPrompt {
         if (!visible) return;
         if (p == null) p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xb2000000);
+        p.setColor(UiTokens.SCRIM);
         c.drawRect(0, 0, 1280, 720, p);
 
-        p.setColor(0xf01b2b22);
-        c.drawRoundRect(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM, 26, 26, p);
+        p.setColor(UiTokens.SURFACE_ELEVATED);
+        c.drawRoundRect(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM,
+                UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
-        p.setColor(0x55314a37);
-        c.drawRoundRect(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM, 26, 26, p);
+        p.setColor(EDGE);
+        c.drawRoundRect(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM,
+                UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, p);
         p.setStyle(Paint.Style.FILL);
 
-        text(c, "退出 玩伴TV？", 640, PANEL_TOP + 68, 30, TEXT, true, true);
-        text(c, "退出后需要重新打开应用", 640, PANEL_TOP + 106, 18, DIM, false, true);
+        text(c, "退出 玩伴TV？", 640, PANEL_TOP + 68, UiTokens.SP_SUBTITLE, TEXT, true, true);
+        text(c, "退出后需要重新打开应用", 640, PANEL_TOP + 106, UiTokens.SP_BODY, DIM, false, true);
 
         for (int i = 0; i < LABELS.length; i++) {
             float left = buttonLeft(i);
-            p.setColor(i == selected ? ROW_FOCUS : ROW);
-            c.drawRoundRect(left, BUTTON_TOP, left + BUTTON_WIDTH, BUTTON_TOP + BUTTON_HEIGHT, 16, 16, p);
-            text(c, LABELS[i], left + BUTTON_WIDTH / 2f, BUTTON_TOP + 44, 25,
-                    i == selected ? GOLD : MINT, i == selected, true);
+            boolean focus = i == selected;
+            p.setColor(focus ? ROW_FOCUS : ROW);
+            c.drawRoundRect(left, BUTTON_TOP, left + BUTTON_WIDTH, BUTTON_TOP + BUTTON_HEIGHT,
+                    UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, p);
+            if (focus) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(UiTokens.FOCUS_STROKE);
+                p.setColor(EDGE_FOCUS);
+                c.drawRoundRect(left, BUTTON_TOP, left + BUTTON_WIDTH, BUTTON_TOP + BUTTON_HEIGHT,
+                        UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            text(c, LABELS[i], left + BUTTON_WIDTH / 2f, BUTTON_TOP + 44, UiTokens.SP_SUBTITLE,
+                    focus ? GOLD : MINT, focus, true);
         }
 
-        text(c, "← → 选择 · OK 确认 · 返回键 取消", 640, PANEL_BOTTOM - 26, 17, DIM, false, true);
+        text(c, "← → 选择 · OK 确认 · 返回键 取消", 640, PANEL_BOTTOM - 26,
+                UiTokens.SP_CAPTION, DIM, false, true);
     }
 
     private void text(Canvas c, String s, float x, float y, float size, int color,

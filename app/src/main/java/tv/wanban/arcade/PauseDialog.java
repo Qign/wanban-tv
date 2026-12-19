@@ -205,21 +205,23 @@ final class PauseDialog {
 
     void draw(Canvas c) {
         if (!visible) return;
-        paint.setColor(0xCC000000);
+        /* v0.3.0：遮罩 / 面板 / 按钮 / 焦点态全部走 UiTokens，字号收敛到五级 Type Scale。 */
+        paint.setColor(UiTokens.SCRIM);
         c.drawRect(0, 0, 1280f, 720f, paint);
 
-        paint.setColor(0xF0141A1F);
+        paint.setColor(UiTokens.SURFACE_ELEVATED);
         rect.set(300f, 150f, 980f, 650f);
-        c.drawRoundRect(rect, 26f, 26f, paint);
+        c.drawRoundRect(rect, UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2f);
-        paint.setColor(0xFF2EE6A8);
-        c.drawRoundRect(rect, 26f, 26f, paint);
+        paint.setColor(UiTokens.OUTLINE);
+        c.drawRoundRect(rect, UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, paint);
         paint.setStyle(Paint.Style.FILL);
 
-        text(c, "暂停", 640f, 190f, 30f, 0xFFE8FFF6, true);
+        text(c, "暂停", 640f, 190f, UiTokens.SP_SUBTITLE, UiTokens.TEXT_PRIMARY, true);
         /* v0.2.5.4: 面板底部操作提示也归「按键调试」管，默认不显示。 */
-        if (keyDebug) text(c, "方向键移动 · OK 确认", 640f, 680f, 18f, 0xFF8FA6B2, false);
+        if (keyDebug) text(c, "方向键移动 · OK 确认", 640f, 680f, UiTokens.SP_BODY,
+                UiTokens.TEXT_MUTED, false);
 
         for (int cell = 0; cell < CELLS; cell++) {
             if (!cellEnabled(cell)) continue;
@@ -227,18 +229,19 @@ final class PauseDialog {
             float cy = centerY(cell);
             rect.set(cx - CELL_W / 2f, cy - CELL_H / 2f, cx + CELL_W / 2f, cy + CELL_H / 2f);
             boolean focus = cell == selected;
-            paint.setColor(focus ? 0xFF1E3B33 : 0xFF18222A);
-            c.drawRoundRect(rect, 16f, 16f, paint);
+            paint.setColor(focus ? UiTokens.FOCUS_SURFACE : UiTokens.SURFACE);
+            c.drawRoundRect(rect, UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, paint);
             if (focus) {
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(3f);
-                paint.setColor(0xFF2EE6A8);
-                c.drawRoundRect(rect, 16f, 16f, paint);
+                paint.setStrokeWidth(UiTokens.FOCUS_STROKE);
+                paint.setColor(UiTokens.PRIMARY);
+                c.drawRoundRect(rect, UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
             String text = labelOf(cell);
-            int max = text.length() > 7 ? 15 : 20;
-            text(c, text, cx, cy + 8f, max, focus ? 0xFFE8FFF6 : 0xFFB0C4CE, true);
+            float size = text.length() > 7 ? UiTokens.SP_CAPTION : UiTokens.SP_BODY;
+            text(c, text, cx, cy + 8f, size,
+                    focus ? UiTokens.TEXT_PRIMARY : UiTokens.TEXT_SECONDARY, true);
         }
     }
 
