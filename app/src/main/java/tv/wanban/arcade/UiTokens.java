@@ -1,0 +1,180 @@
+package tv.wanban.arcade;
+
+/**
+ * v0.3.0：界面重构的唯一定量常量源（design tokens）。
+ *
+ * <p>规格唯一来源：{@code Pages/UI-v4设计规范.md} 的「B 设计基础 v4」，所有尺寸以
+ * 1920×1080 画板 px 为准。本类只放数值与换算，不含任何绘制逻辑，也暂不被任何既有
+ * 调用点引用——逐块改造时从这里取值，改一处即全站生效，避免颜色/字号/圆角散落在
+ * 各个 draw 方法里各写一套。
+ *
+ * <p>三套单位的关系（规范 §B 一句话边界：dp = 画板 px ÷ 2）：
+ * <ul>
+ *   <li>画板 px：设计稿上的原始数值，本类注释与换算因子全部按这个口径标注；</li>
+ *   <li>设计空间单位：{@link ArcadeView} 的 Canvas 固定按 1280×720 绘制，
+ *       因此对外暴露的 {@code float} 常量都已经乘上 {@link #BOARD_TO_DESIGN}（= 2/3），
+ *       拿到就能直接喂给 {@code Paint.setTextSize} / {@code drawRoundRect}；</li>
+ *   <li>dp：Android 控件（XML、View 布局）口径，1dp = 2 画板 px。</li>
+ * </ul>
+ *
+ * <p>聚焦态按规范「3px 主色描边 + 背景提亮 + 上浮 3px，140ms ease-out，不做缩放」逐项落地：
+ * 描边宽度取 {@link #FOCUS_STROKE}，背景提亮取 {@link #FOCUS_SURFACE}，上浮取
+ * {@link #FOCUS_LIFT}，时长取 {@link #FOCUS_ANIM_MS}，缓动曲线取四个控制点，
+ * 缩放恒为 {@link #FOCUS_SCALE}（1f，即禁止缩放）。
+ */
+final class UiTokens {
+    private UiTokens() { }
+
+    /* ---------- 画板与单位换算 ---------- */
+
+    /** 设计画板宽度（1920×1080，规范 §B 的基准画板）。 */
+    static final float BOARD_W = 1920f;
+    /** 设计画板高度。 */
+    static final float BOARD_H = 1080f;
+
+    /** 渲染设计空间宽度：{@link ArcadeView} 的 Canvas 坐标上限。 */
+    static final float DESIGN_W = 1280f;
+    /** 渲染设计空间高度。 */
+    static final float DESIGN_H = 720f;
+
+    /** 画板 px → 设计空间单位的换算系数（1280 / 1920 = 2/3）。 */
+    static final float BOARD_TO_DESIGN = DESIGN_W / BOARD_W;
+    /** 画板 px → dp 的换算系数（规范 §B：dp = 画板 px ÷ 2）。 */
+    static final float BOARD_TO_DP = 0.5f;
+
+    /** 画板 px 直接换算成设计空间单位，便于照设计稿原值书写。 */
+    static float fromBoard(float boardPx) {
+        return boardPx * BOARD_TO_DESIGN;
+    }
+
+    /* ---------- 色彩 token（规范 §B 3.1） ---------- */
+
+    /** 画面底色 #0A0C11。 */
+    static final int BACKGROUND = 0xFF0A0C11;
+    /** 卡片背景 #161A23。 */
+    static final int SURFACE = 0xFF161A23;
+    /** 悬浮 / 弹层背景 #1F2531。 */
+    static final int SURFACE_ELEVATED = 0xFF1F2531;
+    /** 边框 / 分割线 #2C3341。 */
+    static final int OUTLINE = 0xFF2C3341;
+    /** 主色 / 焦点 / 主按钮 #6E7CFF。 */
+    static final int PRIMARY = 0xFF6E7CFF;
+    /** 精选 / HOT / 徽章 #FFC46B。 */
+    static final int ACCENT = 0xFFFFC46B;
+    /** 就绪 / 已安装 #4ADE9B。 */
+    static final int SUCCESS = 0xFF4ADE9B;
+    /** 失败 / 危险 #FF7A7A。 */
+    static final int ERROR = 0xFFFF7A7A;
+
+    /* ---------- 五级 Type Scale（规范 §B 3.2） ---------- */
+
+    /** Display：页面大标题，34sp / 画板 68px。 */
+    static final float TYPE_DISPLAY = 68f * BOARD_TO_DESIGN;
+    /** Title：分区标题，22sp / 画板 44px。 */
+    static final float TYPE_TITLE = 44f * BOARD_TO_DESIGN;
+    /** Subtitle：卡片游戏名，24sp / 画板 48px。 */
+    static final float TYPE_SUBTITLE = 48f * BOARD_TO_DESIGN;
+    /** Body：说明文 / 标签 / 状态，18sp / 画板 36px。 */
+    static final float TYPE_BODY = 36f * BOARD_TO_DESIGN;
+    /** Caption：版本号 / 版权，16sp / 画板 32px（下限，不可再低）。 */
+    static final float TYPE_CAPTION = 32f * BOARD_TO_DESIGN;
+
+    /** 同一套 Type Scale 的 sp 值，供 XML / 系统控件使用。 */
+    static final int SP_DISPLAY = 34;
+    /** 见 {@link #SP_DISPLAY}。 */
+    static final int SP_TITLE = 22;
+    /** 见 {@link #SP_DISPLAY}。 */
+    static final int SP_SUBTITLE = 24;
+    /** 见 {@link #SP_DISPLAY}。 */
+    static final int SP_BODY = 18;
+    /** 见 {@link #SP_DISPLAY}。 */
+    static final int SP_CAPTION = 16;
+
+    /* ---------- 基础单位、边距与间隙（规范 §B 3.3） ---------- */
+
+    /** 基础单位 4px：所有间距的第一性网格，其他间距应为其整数倍。 */
+    static final float UNIT = 4f * BOARD_TO_DESIGN;
+    /** 页面安全边距 84px：内容区四边不得越过这条线。 */
+    static final float PAGE_MARGIN = 84f * BOARD_TO_DESIGN;
+    /** 卡片间距 24px。 */
+    static final float CARD_GAP = 24f * BOARD_TO_DESIGN;
+
+    /* ---------- 圆角（规范 §B 3.3） ---------- */
+
+    /** 卡片圆角 18px。 */
+    static final float RADIUS_CARD = 18f * BOARD_TO_DESIGN;
+    /** 弹层圆角 24px。 */
+    static final float RADIUS_SHEET = 24f * BOARD_TO_DESIGN;
+
+    /* ---------- 聚焦态（规范 §B 3.3） ---------- */
+
+    /** 焦点描边宽度 3px，颜色用 {@link #PRIMARY}。 */
+    static final float FOCUS_STROKE = 3f * BOARD_TO_DESIGN;
+    /**
+     * 焦点背景提亮目标色：规范只写「背景提亮」未给叠色值，这里取 token 内最接近的
+     * 悬浮层色 {@link #SURFACE_ELEVATED}，保证同一套色彩的提亮只有一种结果。
+     */
+    static final int FOCUS_SURFACE = SURFACE_ELEVATED;
+    /** 焦点上浮距离 3px（向上为负偏移，绘制时减去本值）。 */
+    static final float FOCUS_LIFT = 3f * BOARD_TO_DESIGN;
+    /** 焦点动画时长 140ms。 */
+    static final long FOCUS_ANIM_MS = 140L;
+    /** ease-out 缓动曲线 cubic-bezier(0, 0, 0.58, 1) 的四控制点。 */
+    static final float FOCUS_EASE_X1 = 0f;
+    /** 见 {@link #FOCUS_EASE_X1}。 */
+    static final float FOCUS_EASE_Y1 = 0f;
+    /** 见 {@link #FOCUS_EASE_X1}。 */
+    static final float FOCUS_EASE_X2 = 0.58f;
+    /** 见 {@link #FOCUS_EASE_X1}。 */
+    static final float FOCUS_EASE_Y2 = 1f;
+    /** 规范明确「不做缩放」，焦点态缩放恒为 1f。 */
+    static final float FOCUS_SCALE = 1f;
+
+    /* ---------- 导航与内容区（规范 §B 3.3） ---------- */
+
+    /** 左侧导航栏宽度 104px。 */
+    static final float NAV_RAIL_W = 104f * BOARD_TO_DESIGN;
+    /** 内容区左内边距 84px（与页面安全边距同值，语义上仍单列一项）。 */
+    static final float CONTENT_PAD_LEFT = 84f * BOARD_TO_DESIGN;
+
+    /* ---------- 文本色：规范 §3.1 只定义了 8 个色彩 token，未单列文本色 ---------- */
+    /* 这里按「Surface 提亮到可读亮度」推导三级文本色，只由本文件定义， */
+    /* 设计侧后续若给出正式文本色，改这三行即可全局生效。 */
+
+    /** 大标题 / 卡片游戏名。 */
+    static final int TEXT_PRIMARY = 0xFFE8EBF2;
+    /** 说明文 / 卡片副标题 / 状态值。 */
+    static final int TEXT_SECONDARY = 0xFFA8B0C2;
+    /** 未选中项 / 版本号 / 次要注释。 */
+    static final int TEXT_MUTED = 0xFF6B7488;
+
+    /* ---------- 由规范值派生的布局，避免各绘制类各算一套 ---------- */
+
+    /** 内容区左边线 = 导航栏宽 + 内容区左内边距。 */
+    static final float CONTENT_LEFT = NAV_RAIL_W + CONTENT_PAD_LEFT;
+    /** 内容区右边线 = 画板宽 - 页面安全边距。 */
+    static final float CONTENT_RIGHT = DESIGN_W - PAGE_MARGIN;
+    /** 内容区宽度。 */
+    static final float CONTENT_W = CONTENT_RIGHT - CONTENT_LEFT;
+    /** 内容区顶边线：大标题下方留白后的第一行内容。 */
+    static final float CONTENT_TOP = 170f;
+    /** 内容区底边线：上方留出底部提示栏。 */
+    static final float CONTENT_BOTTOM = 640f;
+    /** 两列卡片时的单卡宽度 = (内容宽 - 卡片间距) / 2。 */
+    static final float CARD_COL_W = (CONTENT_W - CARD_GAP) / 2f;
+    /** 导航栏内单项左边线（左右各留 4px）。 */
+    static final float RAIL_X = 4f * BOARD_TO_DESIGN;
+    /** 导航栏内单项宽度 = 导航栏宽 - 左右各 4px。 */
+    static final float RAIL_ITEM_W = NAV_RAIL_W - 2f * RAIL_X;
+    /** 导航栏内单项高度 64px。 */
+    static final float RAIL_ITEM_H = 64f * BOARD_TO_DESIGN;
+    /** 导航栏首个单项的顶边。 */
+    static final float RAIL_TOP = 96f;
+    /** 导航栏单项之间的竖向间隔 12px。 */
+    static final float RAIL_ITEM_GAP = 12f * BOARD_TO_DESIGN;
+    /** 滚动条宽度与距内容区右边线的间距。 */
+    static final float SCROLLBAR_W = 8f;
+
+    /** 弹层遮罩：背景色 80% 不透明，压暗但不发灰。 */
+    static final int SCRIM = 0xCC0A0C11;
+}

@@ -21,6 +21,8 @@ final class HallModel {
     static final int COLUMNS = 2;
 
     private static final String[] TITLES = {"我的游戏", "市场", "设置"};
+    /** v0.3.0：左侧导航栏只有 104px 宽，两字标签才放得下。 */
+    private static final String[] RAIL_TITLES = {"游戏", "市场", "设置"};
 
     // 首次进大厅的默认收藏：v0.2.5.4 起是 3 款网页游戏（小恐龙 + GamesOnTV + Surf）。
     static final int[] DEFAULT_FAVORITES = {
@@ -72,6 +74,12 @@ final class HallModel {
     static String title(int tab) {
         int index = Math.max(0, Math.min(TAB_COUNT - 1, tab));
         return TITLES[index];
+    }
+
+    /** v0.3.0：左侧导航栏用的两字短标签。 */
+    static String railTitle(int tab) {
+        int index = Math.max(0, Math.min(TAB_COUNT - 1, tab));
+        return RAIL_TITLES[index];
     }
 
     int tab() { return tab; }

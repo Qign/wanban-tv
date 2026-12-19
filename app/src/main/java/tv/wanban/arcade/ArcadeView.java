@@ -1,5 +1,7 @@
 package tv.wanban.arcade;
 
+import static tv.wanban.arcade.UiTokens.*;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -23,8 +25,7 @@ final class ArcadeView extends View {
     private long clockMinute=-1;
     private static final int MENU = 0, SNAKE = 1, TANKS = 2;
     private static final float W = 1280, H = 720;
-    private static final int BG = 0xff111b16, PANEL = 0xff1b2b22, PANEL_HI = 0xff2a4032;
-    private static final int MINT = 0xff9cb69c, GOLD = 0xffbcb08b, WHITE = 0xffced8cc;
+    /* v0.3.0：本类不再就地定义颜色，全部取自 {@link UiTokens}（唯一 token 源）。 */
     private final Paint p = new Paint(3);
     private final SharedPreferences prefs;
     private final Random random = new Random();
@@ -36,7 +37,8 @@ final class ArcadeView extends View {
     private String hallWarning = "";
 
     // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
-    private static final float MENU_TOP = 150f, MENU_BOTTOM = 640f, MENU_DRAG_SLOP = 22f;
+    private static final float MENU_TOP = CONTENT_TOP - 20f, MENU_BOTTOM = CONTENT_BOTTOM,
+            MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
     private float menuScroll, menuDownY, menuLastY;
     private boolean menuDragging;
     private final GameViewport viewport = new GameViewport();
@@ -175,7 +177,7 @@ final class ArcadeView extends View {
         raw.save();
         raw.translate(viewport.left, viewport.top);
         raw.scale(viewport.scale, viewport.scale);
-        raw.drawColor(BG);
+        raw.drawColor(BACKGROUND);
         long now = SystemClock.uptimeMillis();
         remoteGames.setMovement(stronger(input.x(), gamepadInput.movementX()), stronger(input.y(), gamepadInput.movementY()));
         if (screen == SNAKE) drawSnake(raw, now);
@@ -223,9 +225,9 @@ final class ArcadeView extends View {
     }
 
     private void drawMenu(Canvas c) {
-        text(c, "玩伴 TV", 78, 82, 44, MINT, true);
+        text(c, "玩伴 TV", CONTENT_LEFT, 84f, TYPE_DISPLAY, TEXT_PRIMARY, true);
         hallRefresh();
-        drawHallTabs(c);
+        drawNavRail(c);
         menuScroll = Math.max(0f, Math.min(menuLimit(), menuScroll));
         int stack = c.save();
         c.clipRect(0, MENU_TOP - 10, 1280, MENU_BOTTOM);
@@ -238,25 +240,35 @@ final class ArcadeView extends View {
         drawMenuFooter(c);
     }
 
-    /* v0.2.5.1: 大厅顶栏三 Tab —— 我的游戏 / 市场 / 设置。 */
-    private void drawHallTabs(Canvas c) {
-        float x = 78f, w = 156f;
+    /**
+     * v0.3.0: 大厅导航从顶部横排改成左侧竖排 rail。
+     *
+     * <p>宽度取规范 104px，单项圆角走 RADIUS_CARD，选中项提亮到 FOCUS_SURFACE，
+     * 获得焦点时再加 3px 主色描边并上浮 3px —— 与卡片的焦点语言保持一致。
+     */
+    private void drawNavRail(Canvas c) {
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
             boolean on = hall.tab() == i, focused = on && hall.tabFocused();
+            float top = RAIL_TOP + i * (RAIL_ITEM_H + RAIL_ITEM_GAP) - (focused ? FOCUS_LIFT : 0f);
+            float left = RAIL_X, right = RAIL_X + RAIL_ITEM_W, bottom = top + RAIL_ITEM_H;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? 0xff1d3b2e : 0xff121c17);
-            c.drawRoundRect(x, 100f, x + w, 144f, 14f, 14f, p);
+            p.setColor(on ? FOCUS_SURFACE : SURFACE);
+            c.drawRoundRect(left, top, right, bottom, RADIUS_CARD, RADIUS_CARD, p);
             if (focused) {
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(MINT);
-                c.drawRoundRect(x, 100f, x + w, 144f, 14f, 14f, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(FOCUS_STROKE);
+                p.setColor(PRIMARY);
+                c.drawRoundRect(left, top, right, bottom, RADIUS_CARD, RADIUS_CARD, p);
                 p.setStyle(Paint.Style.FILL);
             }
-            text(c, HallModel.title(i), x + 24f, 130f, 21, on ? MINT : 0xff8fa396, on);
-            x += w + 14f;
+            text(c, HallModel.railTitle(i), (left + right) / 2f,
+                    top + RAIL_ITEM_H / 2f + TYPE_CAPTION * 0.36f,
+                    TYPE_CAPTION, on ? PRIMARY : TEXT_MUTED, on, true);
         }
-        /* v0.2.5.4: 大厅顶部这行操作提示默认不显示，只有「按键调试」开着才给。 */
+        /* v0.2.5.4: 这行操作提示默认不显示，只有「按键调试」开着才给。 */
         if (keyDebugOn())
-            text(c, "方向键选择 · OK 进入 · 菜单键卡片详情", 640f, 130f, 18, 0xff61705f, false);
+            text(c, "方向键选择 · OK 进入 · 菜单键卡片详情",
+                    CONTENT_LEFT, 150f, TYPE_CAPTION, TEXT_MUTED, false);
     }
 
     /* v0.2.5.3: 网页游戏没有 ROM，卡片第二行写它们自己的操作方式。 */
@@ -267,30 +279,35 @@ final class ArcadeView extends View {
     private void drawHallCards(Canvas c) {
         int[] ids = hall.ids();
         if (ids.length == 0) {
-            text(c, "这一栏还是空的：到「市场」按 OK 收藏游戏", 86f, 320f, 24, 0xffa5b3a6, false);
+            text(c, "这一栏还是空的：到「市场」按 OK 收藏游戏",
+                    CONTENT_LEFT, CONTENT_TOP + 150f, TYPE_BODY, TEXT_SECONDARY, false);
             return;
         }
-        int[] accents = {MINT, GOLD, 0xff94b0a5, 0xffb3ac8b, 0xffa2b7a0, 0xffb9ac9d};
+        /* v0.3.0: 五档字号落到卡片。图标块尺寸不变，但文字区从
+           图标右侧 104 起排版，保证 Title + Caption 两行不压图标。 */
+        int[] accents = {PRIMARY, ACCENT, SUCCESS, SUCCESS, ACCENT, PRIMARY};
         boolean focusOnCard = !hall.tabFocused();
         for (int i = 0; i < ids.length; i++) {
             int id = ids[i];
             GameMetadata meta = metaOf(id);
             if (meta == null) continue;
-            float x = hall.cardX(i), y = hall.cardY(i);
-            card(c, x, y, GameCatalog.CARD_W, GameCatalog.CARD_H, focusOnCard && hall.cardIndex() == i);
+            boolean focus = focusOnCard && hall.cardIndex() == i;
+            float x = hall.cardX(i), y = hall.cardY(i) - (focus ? FOCUS_LIFT : 0f);
+            card(c, x, y, GameCatalog.CARD_W, GameCatalog.CARD_H, focus);
             p.setStyle(Paint.Style.FILL);
             p.setColor(accents[i % accents.length]);
-            c.drawRoundRect(x + 18, y + 24, x + 88, y + 94, 16, 16, p);
+            c.drawRoundRect(x + 16f, y + 20f, x + 86f, y + 90f, RADIUS_CARD, RADIUS_CARD, p);
             String icon = meta.icon;
-            p.setColor(BG);
-            p.setTextSize(icon.length() > 2 ? 17 : 25);
+            p.setColor(BACKGROUND);
+            p.setTextSize(icon.length() > 2 ? TYPE_BODY : TYPE_TITLE);
             p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-            c.drawText(icon, x + 53 - p.measureText(icon) / 2, y + 70, p);
-            text(c, meta.name, x + 110, y + 50, 25, WHITE, true);
+            c.drawText(icon, x + 51f - p.measureText(icon) / 2, y + 68f, p);
+            text(c, meta.name, x + 104f, y + 52f, TYPE_TITLE, TEXT_PRIMARY, true);
             /* A5.3: 第二行继续全部来自 ROM 文件本身，收藏只加一颗星。 */
-            text(c, cardSubtitle(id), x + 110, y + 84, 17, 0xffa5b3a6, false);
-            if (hall.isFavorite(id)) text(c, "★", x + GameCatalog.CARD_W - 46, y + 46, 26, GOLD, true);
-            drawDevices(c, meta.devices, x + 112, y + 120);
+            text(c, cardSubtitle(id), x + 104f, y + 94f, TYPE_CAPTION, TEXT_SECONDARY, false);
+            if (hall.isFavorite(id))
+                text(c, "★", x + GameCatalog.CARD_W - 40f, y + 46f, TYPE_TITLE, ACCENT, true);
+            drawDevices(c, meta.devices, x + 106f, y + 118f);
         }
     }
 
@@ -304,21 +321,23 @@ final class ArcadeView extends View {
         for (int row = 0; row < SettingsPage.ROW_COUNT; row++) {
             float top = SettingsPage.rowTop(row);
             boolean on = focusOnRow && hall.cardIndex() == row;
-            card(c, 78f, top, 1124f, SettingsPage.rowHeight(), on);
-            text(c, SettingsPage.title(row), 112f, top + 37f, 22, WHITE, on);
+            card(c, CONTENT_LEFT, top, CONTENT_W, SettingsPage.rowHeight(), on);
+            float baseline = top + SettingsPage.rowHeight() / 2f + TYPE_BODY * 0.36f;
+            text(c, SettingsPage.title(row), CONTENT_LEFT + 16f, baseline, TYPE_BODY, TEXT_PRIMARY, on);
             text(c, SettingsPage.value(row, version, accelerator, keyDebug, soundOn, stick),
-                    720f, top + 37f, 22, on ? MINT : 0xffa5b3a6, on);
+                    CONTENT_LEFT + 596f, baseline, TYPE_BODY, on ? PRIMARY : TEXT_SECONDARY, on);
         }
     }
 
     private void drawMenuFooter(Canvas c) {
-        text(c, library.acceleratorLine(), 80, 654, 16, 0xff9fc4a6, false);
+        /* v0.3.0: 底栏两行都按 Caption（16sp / 32px，规范下限），不再出现 16px 字。 */
+        text(c, library.acceleratorLine(), CONTENT_LEFT, 676f, TYPE_CAPTION, SUCCESS, false);
         String busyLine = library.downloadLine();
-        if (!busyLine.isEmpty()) text(c, busyLine, 700, 654, 16, 0xffd9c48b, false);
-        if (!hallWarning.isEmpty()) text(c, hallWarning, 80, 676, 16, 0xffd98b8b, false);
+        if (!busyLine.isEmpty()) text(c, busyLine, 720f, 676f, TYPE_CAPTION, ACCENT, false);
+        if (!hallWarning.isEmpty()) text(c, hallWarning, CONTENT_LEFT, 702f, TYPE_CAPTION, ERROR, false);
         /* v0.2.5.4: 操作提示与"最近按键"只在设置页「按键调试」打开时出现，默认干净。 */
         else if (keyDebugOn()) text(c, "收藏会落盘 · 返回键回大厅 · 最近按键 " + KeyDiagnostics.name(lastKeyCode),
-                80, 676, 16, 0xff899c8d, false);
+                CONTENT_LEFT, 702f, TYPE_CAPTION, TEXT_MUTED, false);
     }
 
     /* v0.2.5.2: 后台下载跑完以后把介绍卡的状态/进度/按钮一起拉齐。 */
@@ -344,57 +363,62 @@ final class ArcadeView extends View {
         GameMetadata meta = metaOf(id);
         boolean remote = meta != null && meta.remotePlayable;
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xcc000000); c.drawRect(0, 0, 1280, 720, p);
+        p.setColor(SCRIM); c.drawRect(0, 0, 1280, 720, p);
         /* v0.2.5.9: 市场引导卡放大到 (300,96)-(980,586)，给遥控器提示与按键说明腾出位置。 */
-        card(c, 300f, 96f, 680f, 490f, true);
-        text(c, meta == null ? ("游戏 " + id) : meta.name, 340f, 158f, 32, MINT, true);
-        text(c, meta == null ? "" : cardSubtitle(id), 340f, 196f, 19, 0xffa5b3a6, false);
+        /* v0.3.0: 弹层圆角走 RADIUS_SHEET，标题 Subtitle、正文与说明 Caption，不再出现 19/20/21/32 裸字号。 */
+        card(c, 300f, 96f, 680f, 490f, true, RADIUS_SHEET);
+        text(c, meta == null ? ("游戏 " + id) : meta.name, 340f, 158f, TYPE_SUBTITLE, TEXT_PRIMARY, true);
+        text(c, meta == null ? "" : cardSubtitle(id), 340f, 196f, TYPE_CAPTION, TEXT_SECONDARY, false);
         /* v0.2.5.9: 只有人工确认过「方向键 + A」的条目才标遥控器可玩。 */
-        if (remote) text(c, GameCardMenu.REMOTE_HINT, 340f, 232f, 20, MINT, true);
-        float lineY = 272f;
-        for (String line : GameCardMenu.wrap(library.controls(id), 19f, 600f, 3)) {
-            text(c, line, 340f, lineY, 19, 0xffcfe0d2, false);
-            lineY += 30f;
+        if (remote) text(c, GameCardMenu.REMOTE_HINT, 340f, 234f, TYPE_CAPTION, PRIMARY, true);
+        float lineY = 278f;
+        for (String line : GameCardMenu.wrap(library.controls(id), TYPE_CAPTION, 600f, 3)) {
+            text(c, line, 340f, lineY, TYPE_CAPTION, TEXT_PRIMARY, false);
+            lineY += TYPE_CAPTION * 1.5f;
         }
         text(c, DownloadIntroCard.statusLine(intro.state(), intro.percent(), intro.error()),
-                340f, 378f, 21, intro.state() == HallCardText.FAILED ? 0xffd98b8b : 0xffcfe0d2, false);
+                340f, 390f, TYPE_CAPTION, intro.state() == HallCardText.FAILED ? ERROR : TEXT_PRIMARY, false);
         if (intro.state() == HallCardText.DOWNLOADING) {
-            p.setColor(0xff1d2a22); c.drawRoundRect(340f, 400f, 940f, 416f, 8f, 8f, p);
-            p.setColor(MINT);
+            p.setColor(SURFACE_ELEVATED); c.drawRoundRect(340f, 404f, 940f, 420f, 8f, 8f, p);
+            p.setColor(PRIMARY);
             float fill = 600f * Math.max(0, Math.min(100, intro.percent())) / 100f;
-            c.drawRoundRect(340f, 400f, 340f + fill, 416f, 8f, 8f, p);
+            c.drawRoundRect(340f, 404f, 340f + fill, 420f, 8f, 8f, p);
         }
         int[] actions = intro.actions();
         float w = DownloadIntroCard.buttonWidth(actions.length);
         for (int i = 0; i < actions.length; i++) {
             float left = DownloadIntroCard.buttonX(i, actions.length);
             boolean on = intro.focused() == i;
-            p.setColor(on ? 0xff22402f : 0xff141e18);
+            p.setColor(on ? FOCUS_SURFACE : SURFACE);
             c.drawRoundRect(left + 6f, DownloadIntroCard.BUTTON_Y,
-                    left + w - 6f, DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H, 14f, 14f, p);
+                    left + w - 6f, DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H,
+                    RADIUS_CARD, RADIUS_CARD, p);
             if (on) {
-                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(MINT);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(FOCUS_STROKE); p.setColor(PRIMARY);
                 c.drawRoundRect(left + 6f, DownloadIntroCard.BUTTON_Y,
-                        left + w - 6f, DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H, 14f, 14f, p);
+                        left + w - 6f, DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H,
+                        RADIUS_CARD, RADIUS_CARD, p);
                 p.setStyle(Paint.Style.FILL);
             }
+            /* v0.3.0: 按钮标题走 Body 并用真实居中，不再用 label.length()*11 估算字宽。 */
             String label = DownloadIntroCard.label(actions[i], hall.isFavorite(id));
-            text(c, label, left + w / 2f - label.length() * 11f, DownloadIntroCard.BUTTON_Y + 42f,
-                    22, on ? MINT : 0xffa5b3a6, on);
+            text(c, label, left + w / 2f,
+                    DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H / 2f + TYPE_BODY * 0.36f,
+                    TYPE_BODY, on ? PRIMARY : TEXT_SECONDARY, on, true);
         }
     }
 
     private int cardAtHall(float x, float y) { return hall.cardAt(x, y, menuScroll); }
 
     /**
-     * v0.2.5.1: 三 Tab 的触摸命中，几何与 {@link #drawHallTabs(Canvas)} 完全一致
-     * （起点 x=78、宽 156、y 100~144、间距 14）。手机没有方向键，只能靠这里切 Tab。
+     * v0.3.0: 导航栏触摸命中，几何与 {@link #drawNavRail(Canvas)} 完全一致
+     * （左侧竖排，单项 RAIL_ITEM_W × RAIL_ITEM_H，间隔 RAIL_ITEM_GAP）。
      */
     private int hallTabAt(float x, float y) {
-        if (y < 100f || y > 144f) return -1;
+        if (x < RAIL_X || x > RAIL_X + RAIL_ITEM_W) return -1;
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
-            float left = 78f + i * (156f + 14f);
-            if (x >= left && x <= left + 156f) return i;
+            float top = RAIL_TOP + i * (RAIL_ITEM_H + RAIL_ITEM_GAP);
+            if (y >= top && y <= top + RAIL_ITEM_H) return i;
         }
         return -1;
     }
@@ -429,17 +453,28 @@ final class ArcadeView extends View {
         float track = MENU_BOTTOM - MENU_TOP, height = hallContentHeight();
         float thumb = Math.max(72f, track * (track / height));
         float top = MENU_TOP + (track - thumb) * (menuScroll / limit);
-        p.setColor(0x33ffffff); c.drawRoundRect(1246, MENU_TOP, 1254, MENU_BOTTOM, 4, 4, p);
-        p.setColor(0xff7f9b84); c.drawRoundRect(1246, top, 1254, top + thumb, 4, 4, p);
+        float barLeft = CONTENT_RIGHT + 4f, barRight = barLeft + SCROLLBAR_W;
+        p.setColor(0x332C3341); c.drawRoundRect(barLeft, MENU_TOP, barRight, MENU_BOTTOM, 4, 4, p);
+        p.setColor(PRIMARY); c.drawRoundRect(barLeft, top, barRight, top + thumb, 4, 4, p);
     }
 
+    /**
+     * v0.3.0: 卡片底盘。圆角 18px（RADIUS_CARD），平态 SURFACE + Outline 描边，
+     * 焦点态提亮到 FOCUS_SURFACE + 3px 主色描边（上浮由调用方减 FOCUS_LIFT）。
+     */
     private void card(Canvas c, float x, float y, float w, float h, boolean focus) {
-        p.setColor(focus ? PANEL_HI : PANEL);
-        c.drawRoundRect(x, y, x + w, y + h, 24, 24, p);
+        card(c, x, y, w, h, focus, RADIUS_CARD);
+    }
+
+    /** v0.3.0: 卡片圆角 18px、弹层圆角 24px，两档都走 token，不再就地写死。 */
+    private void card(Canvas c, float x, float y, float w, float h, boolean focus, float radius) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(focus ? FOCUS_SURFACE : SURFACE);
+        c.drawRoundRect(x, y, x + w, y + h, radius, radius, p);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(focus ? 4 : 1);
-        p.setColor(focus ? MINT : 0xff3c5040);
-        c.drawRoundRect(x + 2, y + 2, x + w - 2, y + h - 2, 24, 24, p);
+        p.setStrokeWidth(focus ? FOCUS_STROKE : 1f);
+        p.setColor(focus ? PRIMARY : OUTLINE);
+        c.drawRoundRect(x + 2, y + 2, x + w - 2, y + h - 2, radius, radius, p);
         p.setStyle(Paint.Style.FILL);
     }
 
@@ -459,14 +494,14 @@ final class ArcadeView extends View {
     private void drawSnake(Canvas c, long now) {
         if (!paused && !over && now - lastMove >= 215) { stepSnake(); lastMove = now; }
         panel(c, 70, 48, 1210, 684);
-        text(c, "贪吃蛇", 130, 102, 32, MINT, true);
-        text(c, "分数  " + snakeScore + "     最高分  " + highScore, 640, 100, 20, WHITE, false);
+        text(c, "贪吃蛇", 130, 102, 32, PRIMARY, true);
+        text(c, "分数  " + snakeScore + "     最高分  " + highScore, 640, 100, 20, TEXT_PRIMARY, false);
         drawClock(c, 1110, 100);
         float left = 184, top = 132, cw = 38, ch = 36;
         p.setColor(0xff14211a); c.drawRoundRect(left - 8, top - 8, left + 24*cw + 8, top + 14*ch + 8, 18, 18, p);
         for (int i = 0; i < 24 * 14; i++) {
             float x = left + (i % 24) * cw, y = top + (i / 24) * ch;
-            p.setColor(i == food ? GOLD : (snake.contains(i) ? MINT : 0xff293c2f));
+            p.setColor(i == food ? ACCENT : (snake.contains(i) ? PRIMARY : 0xff293c2f));
             float inset = i == food || snake.contains(i) ? 3 : 13;
             c.drawRoundRect(x + inset, y + inset, x + cw - inset, y + ch - inset, 7, 7, p);
         }
@@ -508,14 +543,14 @@ final class ArcadeView extends View {
         p.setColor(0xff23372a); p.setStrokeWidth(1);
         for (int x=40;x<1240;x+=48) c.drawLine(x,90,x,650,p);
         for (int y=100;y<650;y+=48) c.drawLine(40,y,1240,y,p);
-        text(c,"坦克大战",40,58,28,GOLD,true);
+        text(c,"坦克大战",40,58,28,ACCENT,true);
         if(keyDebugOn())
-            text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,WHITE,false);
+            text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,TEXT_PRIMARY,false);
         block(c,540,275); block(c,588,275); block(c,540,323); block(c,780,420);
         if(!paused&&!over) updateTanks(now); else lastTankStep=now;
         tank(c,playerX,playerY,playerAngle,0xff8aab8c,true);
         for(Enemy enemy:enemies) tank(c,enemy.x,enemy.y,enemy.angle,0xffb39b87,false);
-        for(Bullet bullet:bullets){p.setColor(GOLD);c.drawCircle(bullet.x,bullet.y,7,p);}
+        for(Bullet bullet:bullets){p.setColor(ACCENT);c.drawCircle(bullet.x,bullet.y,7,p);}
         if(keyDebugOn())
             text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,0xffafbfaf,false);
         if(enemies.isEmpty()){over=true;tankWon=true;}
@@ -587,15 +622,15 @@ final class ArcadeView extends View {
         p.setColor(color); c.drawRoundRect(x-22,y-19,x+22,y+19,8,8,p);
         p.setColor(0xff1f3025); c.drawRoundRect(x-25,y-22,x-14,y+22,4,4,p); c.drawRoundRect(x+14,y-22,x+25,y+22,4,4,p);
         p.setColor(player ? 0xffbbcbb6 : 0xffbfb9a5); c.drawCircle(x,y,10,p);
-        p.setColor(GOLD); c.drawRoundRect(x+3,y-4,x+37,y+4,3,3,p);
+        p.setColor(ACCENT); c.drawRoundRect(x+3,y-4,x+37,y+4,3,3,p);
         c.restore();
     }
 
-    private void panel(Canvas c, float l, float t, float r, float b) { p.setColor(PANEL); c.drawRoundRect(l,t,r,b,24,24,p); }
+    private void panel(Canvas c, float l, float t, float r, float b) { p.setColor(SURFACE); c.drawRoundRect(l,t,r,b,24,24,p); }
     private void overlay(Canvas c, String title, String hint) {
         p.setColor(0xf0203026); c.drawRoundRect(390, 260, 890, 460, 22, 22, p);
-        text(c, title, 0, 335, 34, WHITE, true, true);
-        text(c, hint, 0, 395, 18, MINT, false, true);
+        text(c, title, 0, 335, 34, TEXT_PRIMARY, true, true);
+        text(c, hint, 0, 395, 18, PRIMARY, false, true);
     }
     private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) { text(c,s,x,y,size,color,bold,false); }
     private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold, boolean center) {
@@ -1367,12 +1402,12 @@ final class ArcadeView extends View {
     }
     private void drawMouseButtons(Canvas c) {
         card(c,1112,662,128,40,false);
-        text(c,"菜单",1154,689,18,MINT,false);
+        text(c,"菜单",1154,689,18,PRIMARY,false);
     }
     private void drawDevices(Canvas c,int mask,float x,float y) {
         for(int kind:new int[]{GameCatalog.REMOTE,GameCatalog.KEYBOARD,GameCatalog.GAMEPAD,GameCatalog.MOUSE}){
             if((mask&kind)==0)continue;
-            p.setColor(MINT);p.setStrokeWidth(2);p.setStyle(Paint.Style.STROKE);
+            p.setColor(PRIMARY);p.setStrokeWidth(2);p.setStyle(Paint.Style.STROKE);
             if(kind==GameCatalog.REMOTE){c.drawRoundRect(x+6,y-10,x+18,y+12,4,4,p);c.drawCircle(x+12,y+1,3,p);}
             else if(kind==GameCatalog.KEYBOARD){c.drawRoundRect(x,y-8,x+27,y+10,3,3,p);for(int i=0;i<4;i++)c.drawLine(x+5+i*5,y-3,x+5+i*5,y+5,p);}
             else if(kind==GameCatalog.GAMEPAD){c.drawRoundRect(x,y-7,x+28,y+11,6,6,p);c.drawLine(x+5,y+2,x+13,y+2,p);c.drawLine(x+9,y-2,x+9,y+6,p);c.drawCircle(x+21,y,2,p);}

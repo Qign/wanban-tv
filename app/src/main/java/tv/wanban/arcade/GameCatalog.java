@@ -39,9 +39,11 @@ final class GameCatalog {
 
     /** Two wide cards per row: readable names, and enough rows to actually scroll. */
     static final int COLUMNS = 2;
-    static final float CARD_W = 540f, CARD_H = 150f;
-    static final float CARD_LEFT = 76f, CARD_TOP = 170f;
-    static final float CARD_GAP_X = 64f, CARD_GAP_Y = 30f;
+    /* v0.3.0：卡片几何全部取自 UiTokens —— 内容区左线 = 导航栏 + 内容左内边距，
+       卡片间距 24px，两列刚好铺满「画板宽 - 两侧安全边距」。 */
+    static final float CARD_W = UiTokens.CARD_COL_W, CARD_H = 150f;
+    static final float CARD_LEFT = UiTokens.CONTENT_LEFT, CARD_TOP = UiTokens.CONTENT_TOP;
+    static final float CARD_GAP_X = UiTokens.CARD_GAP, CARD_GAP_Y = UiTokens.CARD_GAP;
 
     /**
      * Hall display order: the two built-in FC titles lead, the rest keep the registry

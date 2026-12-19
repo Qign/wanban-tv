@@ -18,9 +18,11 @@ final class SettingsPage {
     /** 检查更新的动作码，0 表示该行不是动作行。 */
     static final int ACTION_CHECK_UPDATE = 1;
 
-    private static final float TOP = 186f;
-    private static final float ROW_H = 58f;
-    private static final float ROW_GAP = 16f;
+    /* v0.3.0：设置行跟着大厅内容区栅格走 —— 顶边对齐内容区顶线，
+       行高 88px、行间距 24px（卡片间距 token）。 */
+    private static final float TOP = UiTokens.CONTENT_TOP;
+    private static final float ROW_H = 88f * UiTokens.BOARD_TO_DESIGN;
+    private static final float ROW_GAP = UiTokens.CARD_GAP;
 
     private SettingsPage() { }
 
