@@ -37,7 +37,7 @@ final class ArcadeView extends View {
     private String hallWarning = "";
 
     // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
-    private static final float MENU_TOP = CONTENT_TOP - 20f, MENU_BOTTOM = CONTENT_BOTTOM,
+    private static final float MENU_BOTTOM = CONTENT_BOTTOM,
             MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
 
     /*
