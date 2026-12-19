@@ -162,16 +162,47 @@ final class UiTokens {
     static final float CONTENT_BOTTOM = 640f;
     /** 两列卡片时的单卡宽度 = (内容宽 - 卡片间距) / 2。 */
     static final float CARD_COL_W = (CONTENT_W - CARD_GAP) / 2f;
-    /** 导航栏内单项左边线（左右各留 4px）。 */
-    static final float RAIL_X = 4f * BOARD_TO_DESIGN;
-    /** 导航栏内单项宽度 = 导航栏宽 - 左右各 4px。 */
-    static final float RAIL_ITEM_W = NAV_RAIL_W - 2f * RAIL_X;
-    /** 导航栏内单项高度 64px。 */
-    static final float RAIL_ITEM_H = 64f * BOARD_TO_DESIGN;
-    /** 导航栏首个单项的顶边。 */
-    static final float RAIL_TOP = 96f;
-    /** 导航栏单项之间的竖向间隔 12px。 */
+    /* ---------- 左侧 rail（v4 设计稿实测：104 宽，单项 72×76，圆角 14，步长 88） ---------- */
+
+    /** rail 整体底色 #0D1017（v4 设计稿新增 token，整列通到底）。 */
+    static final int RAIL_BG = 0xFF0D1017;
+    /** 未选中导航项文字色 #939EB2（v4 设计稿「次要字」）。 */
+    static final int RAIL_ITEM_TEXT = 0xFF939EB2;
+    /** 选中导航项文字色：选中态是主色实心块，文字用白色。 */
+    static final int RAIL_ITEM_TEXT_ON = 0xFFFFFFFF;
+
+    /** 导航栏内单项左边线 16px（v4 设计稿 navActive.navGames 均从 x=16 起）。 */
+    static final float RAIL_X = 16f * BOARD_TO_DESIGN;
+    /** 导航栏内单项宽度 72px（v4 设计稿）。 */
+    static final float RAIL_ITEM_W = 72f * BOARD_TO_DESIGN;
+    /** 导航栏内单项高度 76px（v4 设计稿，用户反馈「高度调高」的权威值）。 */
+    static final float RAIL_ITEM_H = 76f * BOARD_TO_DESIGN;
+    /** 导航栏首个单项的顶边 y=108（v4 设计稿 navActive.y）。 */
+    static final float RAIL_TOP = 108f * BOARD_TO_DESIGN;
+    /** 导航栏单项之间的竖向间隔 12px（步长 = 76 + 12 = 88）。 */
     static final float RAIL_ITEM_GAP = 12f * BOARD_TO_DESIGN;
+    /** 导航项圆角 14px（v4 设计稿）。 */
+    static final float RAIL_RADIUS = 14f * BOARD_TO_DESIGN;
+
+    /** 选中项左侧激活竖条：x=0、y=118、3×56、圆角 3（v4 设计稿）。 */
+    static final float RAIL_ACTIVE_BAR_X = 0f;
+    /** 见 {@link #RAIL_ACTIVE_BAR_X}。 */
+    static final float RAIL_ACTIVE_BAR_Y = 118f * BOARD_TO_DESIGN;
+    /** 见 {@link #RAIL_ACTIVE_BAR_X}。 */
+    static final float RAIL_ACTIVE_BAR_W = 3f * BOARD_TO_DESIGN;
+    /** 见 {@link #RAIL_ACTIVE_BAR_X}。 */
+    static final float RAIL_ACTIVE_BAR_H = 56f * BOARD_TO_DESIGN;
+
+    /** rail 顶部 logo 方块：x=30、y=34、44×44、圆角 12、主色填充 + 白色「玩」（v4 设计稿）。 */
+    static final float RAIL_LOGO_X = 30f * BOARD_TO_DESIGN;
+    /** 见 {@link #RAIL_LOGO_X}。 */
+    static final float RAIL_LOGO_Y = 34f * BOARD_TO_DESIGN;
+    /** 见 {@link #RAIL_LOGO_X}。 */
+    static final float RAIL_LOGO_SIZE = 44f * BOARD_TO_DESIGN;
+    /** 见 {@link #RAIL_LOGO_X}。 */
+    static final float RAIL_LOGO_RADIUS = 12f * BOARD_TO_DESIGN;
+    /** logo 内「玩」的字号 22px。 */
+    static final float RAIL_LOGO_TEXT = 22f * BOARD_TO_DESIGN;
     /** 滚动条宽度与距内容区右边线的间距。 */
     static final float SCROLLBAR_W = 8f;
 

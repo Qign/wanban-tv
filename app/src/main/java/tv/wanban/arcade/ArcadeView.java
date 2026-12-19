@@ -250,30 +250,49 @@ final class ArcadeView extends View {
     }
 
     /**
-     * v0.3.0: 大厅导航从顶部横排改成左侧竖排 rail。
+     * v0.3.0（v4 设计稿 C 板）：大厅导航从顶部横排改成左侧竖排 rail。
      *
-     * <p>宽度取规范 104px，单项圆角走 RADIUS_CARD，选中项提亮到 FOCUS_SURFACE，
-     * 获得焦点时再加 3px 主色描边并上浮 3px —— 与卡片的焦点语言保持一致。
+     * <p>整列铺 #0D1017（RAIL_BG），单项 72×76、圆角 14、步长 88；选中态是主色
+     * PRIMARY 实心块 + 白字 + 左侧激活竖条，非选中是 rail 底色 + 次要字色 #939EB2。
+     * 获得焦点时额外加描边上浮 3px，与卡片的焦点语言保持一致。
      */
     private void drawNavRail(Canvas c) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(RAIL_BG);
+        c.drawRect(0f, 0f, NAV_RAIL_W, H, p);
+        /* v4 设计稿：rail 顶部 44×44 主色圆角方块 + 白色「玩」，替代旧的纯文字品牌位。 */
+        p.setColor(PRIMARY);
+        c.drawRoundRect(RAIL_LOGO_X, RAIL_LOGO_Y, RAIL_LOGO_X + RAIL_LOGO_SIZE,
+                RAIL_LOGO_Y + RAIL_LOGO_SIZE, RAIL_LOGO_RADIUS, RAIL_LOGO_RADIUS, p);
+        textCenter(c, "玩", RAIL_LOGO_X + RAIL_LOGO_SIZE / 2f,
+                RAIL_LOGO_Y + RAIL_LOGO_SIZE / 2f + RAIL_LOGO_TEXT * 0.36f,
+                RAIL_LOGO_TEXT, RAIL_ITEM_TEXT_ON, true);
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
             boolean on = hall.tab() == i, focused = on && hall.tabFocused();
             float top = RAIL_TOP + i * (RAIL_ITEM_H + RAIL_ITEM_GAP) - (focused ? FOCUS_LIFT : 0f);
             float left = RAIL_X, right = RAIL_X + RAIL_ITEM_W, bottom = top + RAIL_ITEM_H;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? FOCUS_SURFACE : SURFACE);
-            c.drawRoundRect(left, top, right, bottom, RADIUS_CARD, RADIUS_CARD, p);
+            p.setColor(on ? PRIMARY : RAIL_BG);
+            c.drawRoundRect(left, top, right, bottom, RAIL_RADIUS, RAIL_RADIUS, p);
             if (focused) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(FOCUS_STROKE);
-                p.setColor(PRIMARY);
-                c.drawRoundRect(left, top, right, bottom, RADIUS_CARD, RADIUS_CARD, p);
+                p.setColor(RAIL_ITEM_TEXT_ON);
+                c.drawRoundRect(left, top, right, bottom, RAIL_RADIUS, RAIL_RADIUS, p);
                 p.setStyle(Paint.Style.FILL);
+            }
+            /* 选中项左侧 3×56 激活竖条，贴在 rail 左沿。 */
+            if (on) {
+                p.setColor(PRIMARY);
+                c.drawRoundRect(RAIL_ACTIVE_BAR_X, RAIL_ACTIVE_BAR_Y,
+                        RAIL_ACTIVE_BAR_X + RAIL_ACTIVE_BAR_W,
+                        RAIL_ACTIVE_BAR_Y + RAIL_ACTIVE_BAR_H,
+                        RAIL_ACTIVE_BAR_W, RAIL_ACTIVE_BAR_W, p);
             }
             /* v0.3.0 修复：按按钮本身的中心居中，不再走整屏居中。 */
             textCenter(c, HallModel.railTitle(i), (left + right) / 2f,
                     top + RAIL_ITEM_H / 2f + TYPE_CAPTION * 0.36f,
-                    TYPE_CAPTION, on ? PRIMARY : TEXT_MUTED, on);
+                    TYPE_CAPTION, on ? RAIL_ITEM_TEXT_ON : RAIL_ITEM_TEXT, on);
         }
         /* v0.2.5.4: 这行操作提示默认不显示，只有「按键调试」开着才给。 */
         if (keyDebugOn())
@@ -373,7 +392,8 @@ final class ArcadeView extends View {
             c.drawText(name, tx + (HERO_THUMB_W - tw) / 2f, ty + HERO_THUMB_H / 2f + size * 0.36f, p);
         }
         float cx = tx + HERO_THUMB_W + 20f;
-        text(c, hall.filter() == HallModel.FILTER_FAVORITE ? "收藏推荐" : "本机推荐",
+        /* v0.3.0：hero 小标签跟随当前 chip（分类维度），「全部」时仍是本机推荐。 */
+        text(c, hall.filter() == HallModel.FILTER_ALL ? "本机推荐" : hall.filterTitle(hall.filter()),
                 cx, y + 42f, TYPE_CAPTION, PRIMARY, true);
         text(c, name, cx, y + 84f, TYPE_TITLE, TEXT_PRIMARY, true);
         text(c, cardSubtitle(heroId), cx, y + 118f, TYPE_CAPTION, TEXT_SECONDARY, false);

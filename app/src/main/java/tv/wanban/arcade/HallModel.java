@@ -39,9 +39,22 @@ final class HallModel {
     private final List<Integer> favorites = new ArrayList<Integer>();
     private final LinkedHashSet<Integer> favoriteSet = new LinkedHashSet<Integer>();
 
-    /* v0.3.0（C 板）：大厅筛选 chips —— 全部 / 收藏 / 已就绪。 */
-    static final int FILTER_ALL = 0, FILTER_FAVORITE = 1, FILTER_READY = 2, FILTER_COUNT = 3;
-    static final String[] FILTER_TITLES = {"全部", "收藏", "已就绪"};
+    /*
+     * v0.3.0（v4 设计稿 C 板 / E 板）：大厅与市场的 chips 都改成「分类维度」，
+     * 设计稿里没有「收藏」「已就绪」两个 chip。
+     * 大厅：全部 N / FC 经典 / Web 小游戏 / NES / 棋牌对战
+     * 市场：推荐 / FC 经典 / Web 小游戏 / NES / 棋牌对战
+     * 两个页面共用同一组下标，只有第 0 项的文案不同（见 {@link #filterTitle(int)}）。
+     */
+    static final int FILTER_ALL = 0, FILTER_FC = 1, FILTER_WEB = 2, FILTER_NES = 3, FILTER_BOARD = 4;
+    static final int FILTER_COUNT = 5;
+    static final String[] FILTER_TITLES = {"全部", "FC 经典", "Web 小游戏", "NES", "棋牌对战"};
+    /** 市场页第 0 项在设计稿里写的是「推荐」，与大厅的「全部 N」同义。 */
+    static final String MARKET_FILTER_ALL_TITLE = "推荐";
+
+    /** 棋牌对战：五子棋 6、斗地主·练习 8（其余内置游戏归 FC 经典）。 */
+    private static final int BOARD_GOMOKU = 6;
+    private static final int BOARD_DOUDIZHU = 8;
 
     private int tab = TAB_MINE;
     private boolean tabFocused;
@@ -112,7 +125,7 @@ final class HallModel {
 
     int[] marketIds() { return marketIds; }
 
-    /** 当前 Tab 真正要画的卡片 id（设置页返回空数组）。 */
+    /** 当前 Tab 真正要画的卡片 id（设置页返回空数组；分类 chip 只留同类游戏）。 */
     int[] ids() {
         if (tab == TAB_SETTINGS) return EMPTY;
         int[] base = tab == TAB_MINE ? mineIds : marketIds;
@@ -120,7 +133,7 @@ final class HallModel {
         int[] out = new int[base.length];
         int n = 0;
         for (int id : base) {
-            if (filter == FILTER_FAVORITE ? favoriteSet.contains(id) : readyContains(id)) out[n++] = id;
+            if (categoryOf(id) == filter) out[n++] = id;
         }
         if (n == out.length) return out;
         int[] trimmed = new int[n];
@@ -128,16 +141,26 @@ final class HallModel {
         return trimmed;
     }
 
-    private boolean readyContains(int gameId) {
-        for (int id : readyIds) if (id == gameId) return true;
-        return false;
+    /**
+     * 分类归属：Web 小游戏 → NES → 棋牌对战 → 其余（内置街机风小游戏）都算 FC 经典。
+     * 顺序不能反：NES ROM 卡的 id 段与内置游戏不重叠，但 Web 判定优先可避免将来重叠。
+     */
+    static int categoryOf(int gameId) {
+        if (WebGameModule.isWeb(gameId)) return FILTER_WEB;
+        if (gameId >= NesRom.FIRST_ID && gameId <= NesRom.LAST_ID) return FILTER_NES;
+        if (gameId == BOARD_GOMOKU || gameId == BOARD_DOUDIZHU) return FILTER_BOARD;
+        return FILTER_FC;
     }
 
     int filter() { return filter; }
 
+    /** chips 文案：大厅第 0 项带总数（「全部 8」），市场第 0 项按设计稿写「推荐」。 */
     String filterTitle(int index) {
         int i = Math.max(0, Math.min(FILTER_COUNT - 1, index));
-        return FILTER_TITLES[i];
+        if (i != FILTER_ALL) return FILTER_TITLES[i];
+        if (tab == TAB_MARKET) return MARKET_FILTER_ALL_TITLE;
+        int total = tab == TAB_MINE ? mineIds.length : marketIds.length;
+        return FILTER_TITLES[FILTER_ALL] + " " + total;
     }
 
     /** 切换筛选项；筛选项真的变化时把焦点收回第一张卡，避免停在已被筛掉的卡上。 */

@@ -1,5 +1,6 @@
 package tv.wanban.arcade;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -88,44 +89,63 @@ public class V030ChangesTest {
 
     /* ---------- C 板：筛选 chips ---------- */
 
-    @Test public void hallModelExposesThreeFilters() throws Exception {
+    @Test public void hallModelExposesFiveCategoryFilters() throws Exception {
         Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
-        assertEquals(3, readStaticInt(c, "FILTER_COUNT"));
+        assertEquals(5, readStaticInt(c, "FILTER_COUNT"));
         assertEquals(0, readStaticInt(c, "FILTER_ALL"));
-        assertEquals(1, readStaticInt(c, "FILTER_FAVORITE"));
-        assertEquals(2, readStaticInt(c, "FILTER_READY"));
+        assertEquals(1, readStaticInt(c, "FILTER_FC"));
+        assertEquals(2, readStaticInt(c, "FILTER_WEB"));
+        assertEquals(3, readStaticInt(c, "FILTER_NES"));
+        assertEquals(4, readStaticInt(c, "FILTER_BOARD"));
         Field titles = c.getDeclaredField("FILTER_TITLES");
         titles.setAccessible(true);
         String[] arr = (String[]) titles.get(null);
-        assertEquals(3, arr.length);
+        assertEquals(5, arr.length);
         assertEquals("全部", arr[0]);
-        assertEquals("收藏", arr[1]);
-        assertEquals("已就绪", arr[2]);
+        assertEquals("FC 经典", arr[1]);
+        assertEquals("Web 小游戏", arr[2]);
+        assertEquals("NES", arr[3]);
+        assertEquals("棋牌对战", arr[4]);
     }
 
-    @Test public void filterNarrowsIdsAndFavoriteFilterKeepsFavorites() throws Exception {
+    @Test public void filterKeepsOnlySameCategoryGames() throws Exception {
         Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
         Object model = c.getDeclaredConstructor(String.class).newInstance("");
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {1, 2, 3});
+        /* 1 = FC 经典（贪吃蛇）、9 = Web 小游戏（小恐龙）、6 = 棋牌（五子棋）、14 = NES ROM。 */
+        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {1, 9, 6, 14});
         Method ids = c.getDeclaredMethod("ids");
         ids.setAccessible(true);
-        assertEquals("默认全部不过滤", 3, ((int[]) ids.invoke(model)).length);
+        assertEquals("默认全部不过滤", 4, ((int[]) ids.invoke(model)).length);
 
         Method setFilter = c.getDeclaredMethod("setFilter", int.class);
         setFilter.setAccessible(true);
-        setFilter.invoke(model, readStaticInt(c, "FILTER_FAVORITE"));
-        int[] favorites = (int[]) ids.invoke(model);
-        assertTrue("收藏筛选只应保留收藏项", favorites.length <= 3);
-        for (int id : favorites) {
-            assertTrue("收藏筛选里出现非收藏项：" + id, (Boolean) c.getDeclaredMethod("isFavorite", int.class)
-                    .invoke(model, id));
-        }
-
-        setFilter.invoke(model, readStaticInt(c, "FILTER_READY"));
-        assertEquals("没有就绪集合时结果应为空", 0, ((int[]) ids.invoke(model)).length);
+        setFilter.invoke(model, readStaticInt(c, "FILTER_FC"));
+        assertArrayEquals(new int[] {1}, (int[]) ids.invoke(model));
+        setFilter.invoke(model, readStaticInt(c, "FILTER_WEB"));
+        assertArrayEquals(new int[] {9}, (int[]) ids.invoke(model));
+        setFilter.invoke(model, readStaticInt(c, "FILTER_NES"));
+        assertArrayEquals(new int[] {14}, (int[]) ids.invoke(model));
+        setFilter.invoke(model, readStaticInt(c, "FILTER_BOARD"));
+        assertArrayEquals(new int[] {6}, (int[]) ids.invoke(model));
 
         setFilter.invoke(model, readStaticInt(c, "FILTER_ALL"));
-        assertEquals(3, ((int[]) ids.invoke(model)).length);
+        assertEquals(4, ((int[]) ids.invoke(model)).length);
+    }
+
+    @Test public void chipsTitleFollowsDesignPerTab() throws Exception {
+        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        Object model = c.getDeclaredConstructor(String.class).newInstance("");
+        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {1, 2, 3});
+        c.getDeclaredMethod("setMarketIds", int[].class).invoke(model, (Object) new int[] {1, 2, 3, 4});
+        Method title = c.getDeclaredMethod("filterTitle", int.class);
+        title.setAccessible(true);
+        Method setTab = c.getDeclaredMethod("setTab", int.class);
+        setTab.setAccessible(true);
+        assertEquals("大厅第一枚 chip 带收藏总数", "全部 3", title.invoke(model, 0));
+        assertEquals("分类 chip 文案与设计稿一致", "FC 经典", title.invoke(model, 1));
+        setTab.invoke(model, 1);
+        assertEquals("市场第一枚 chip 按设计稿写作推荐", "推荐", title.invoke(model, 0));
+        assertEquals("市场分类 chip 与大厅同一维度", "棋牌对战", title.invoke(model, 4));
     }
 
     @Test public void switchingFilterReturnsCursorToFirstCard() throws Exception {
@@ -137,6 +157,28 @@ public class V030ChangesTest {
         setFilter.setAccessible(true);
         setFilter.invoke(model, 1);
         assertEquals("换筛选后光标回到第一张", 0, c.getDeclaredMethod("cardIndex").invoke(model));
+    }
+
+    @Test public void navRailMatchesDesignSixtyHeightAndSolidPrimarySelected() throws Exception {
+        String tokens = read(SRC + "UiTokens.java");
+        assertTrue("导航项高必须按设计稿 76px 画板换算", tokens.contains("RAIL_ITEM_H = 76f * BOARD_TO_DESIGN"));
+        assertTrue("导航项宽按设计稿 72px", tokens.contains("RAIL_ITEM_W = 72f * BOARD_TO_DESIGN"));
+        assertTrue("导航项圆角按设计稿 14px", tokens.contains("RAIL_RADIUS = 14f * BOARD_TO_DESIGN"));
+        assertTrue("必须新增 rail 底色 token", tokens.contains("RAIL_BG"));
+        String rail = methodBody(read(ARCADE_VIEW), "private void drawNavRail(Canvas c)");
+        assertTrue("rail 整列要铺底色", rail.contains("RAIL_BG"));
+        assertTrue("选中态必须是主色实心块", rail.contains("on ? PRIMARY : RAIL_BG"));
+        assertTrue("选中态文字为白字", rail.contains("RAIL_ITEM_TEXT_ON"));
+    }
+
+    @Test public void lobbyHeaderHasNoPinnedContinueBar() throws Exception {
+        String menu = methodBody(read(ARCADE_VIEW), "private void drawMenu(Canvas c)");
+        int title = menu.indexOf("\"玩伴 TV\"");
+        int rail = menu.indexOf("drawNavRail");
+        int hero = menu.indexOf("drawHeroBand");
+        assertTrue("标题应在最前", title >= 0 && title < rail);
+        assertTrue("结构与设计稿一致：标题 → 导航 → chips/hero → 卡片", rail < hero);
+        assertFalse("头部不得再有置顶继续游戏条", menu.contains("继续游戏"));
     }
 
     @Test public void chipsSitAboveCardRows() throws Exception {
