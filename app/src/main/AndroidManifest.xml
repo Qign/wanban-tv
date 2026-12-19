@@ -3,6 +3,8 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="false"
         android:banner="@drawable/tv_banner"
@@ -20,5 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- v0.2.5.1: 网页恐龙（WebView 封装 https://dinosaur.game/zh/dinosaur-game）。
+             遥控器按键由这个 Activity 注入到页面，返回键退出并释放 WebView。 -->
+        <activity
+            android:name=".WebGameActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
     </application>
 </manifest>

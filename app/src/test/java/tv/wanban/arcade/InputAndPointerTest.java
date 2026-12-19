@@ -39,19 +39,22 @@ public class InputAndPointerTest {
         input.release(2,KeyEvent.KEYCODE_DPAD_UP);assertEquals(1f,input.y(),0f);
         input.clear();assertEquals(0f,input.y(),0f);assertFalse(input.isHeld(KeyEvent.KEYCODE_DPAD_DOWN));
     }
-    @Test public void letterboxedPointerHitsAllTwelveCardsAndRejectsGaps(){
+    @Test public void letterboxedPointerHitsEveryCardAndRejectsGaps(){
         GameViewport v=new GameViewport();
         for(int[] size:new int[][]{{1920,1080},{1600,1200},{1280,720}}){
             v.resize(size[0],size[1]);
-            for(int i=0;i<13;i++){
-                float rawX=v.left+(GameCatalog.cardX(i)+180)*v.scale;
-                float rawY=v.top+(GameCatalog.cardY(i)+55)*v.scale;
-                assertEquals(i,GameCatalog.cardAt(v.x(rawX),v.y(rawY)));
+            for(int slot=0;slot<GameCatalog.slots();slot++){
+                float rawX=v.left+(GameCatalog.cardX(slot)+180)*v.scale;
+                float rawY=v.top+(GameCatalog.cardY(slot)+55)*v.scale;
+                assertEquals(slot,GameCatalog.cardAt(v.x(rawX),v.y(rawY),0f));
             }
-            assertEquals(-1,GameCatalog.cardAt(v.x(0),v.y(0)));
+            assertEquals(-1,GameCatalog.cardAt(v.x(0),v.y(0),0f));
         }
-        assertEquals(-1,GameCatalog.cardAt(430,180));
-        assertEquals(-1,GameCatalog.cardAt(430,270));
+        /* the two-column grid leaves a 64px gutter between cards and a 30px gap between rows */
+        assertEquals(-1,GameCatalog.cardAt(640,200,0f));
+        /* the gutter is horizontal, so the "gap" y has to follow the taller v0.2.4 card */
+        assertEquals(-1,GameCatalog.cardAt(200,
+                GameCatalog.CARD_TOP+GameCatalog.CARD_H+GameCatalog.CARD_GAP_Y/2f,0f));
         assertFalse(GameCatalog.mouse(13));assertFalse(GameCatalog.immersive(13));assertFalse(GameCatalog.mouse(12));assertTrue(GameCatalog.mouse(8));assertTrue(GameCatalog.mouse(9));
         assertEquals(0,GameCatalog.devices(2)&GameCatalog.REMOTE);
     }
@@ -104,12 +107,16 @@ public class InputAndPointerTest {
         g.onKeyDown(12,KeyEvent.KEYCODE_DPAD_CENTER,10010);assertEquals(3,read(plane,"bombs"));
         g.draw(canvas,12,10040);assertEquals(before,(Float)read(plane,"x"),0f);
     }
-    @Test public void dinosaurMouseClickTriggersJumpOnlyWhenNotPaused()throws Exception{
-        RemoteMiniGames g=new RemoteMiniGames();g.start(9,100);
-        DinosaurGame dino=(DinosaurGame)read(g,"dinosaur");
-        assertTrue(g.onPointerClick(9,640,360,200));assertEquals(true,read(dino,"jumping"));
-        g.pause(210);assertTrue(g.onPointerClick(9,640,360,220));assertEquals(true,read(dino,"jumping"));
+    @Test public void dinosaurIsTheWebGameInsteadOfANativeOne(){
+        /* v0.2.5.1: 原生恐龙删除，改成内嵌网页 https://dinosaur.game/zh/dinosaur-game */
+        assertTrue(WebGameModule.isWeb(9));
+        assertEquals("https://dinosaur.game/zh/dinosaur-game", WebGameModule.url(9));
+        assertFalse(WebGameModule.isWeb(8));
+        RemoteMiniGames g=new RemoteMiniGames();
+        assertFalse("网页游戏不归遥控小游戏管", g.onKeyDown(9,KeyEvent.KEYCODE_DPAD_CENTER,100));
     }
+
+
     @Test public void landlordMouseUsesRaisedCardBoundsAndPlayButton()throws Exception{
         LandlordGame g=new LandlordGame();g.start(new Random(42));
         g.onPointerClick(450,345,0);g.onPointerClick(600,410,1);
@@ -147,24 +154,6 @@ public class InputAndPointerTest {
             games.pause(190);games.draw(canvas,game,5000);
             games.onKeyDown(game,KeyEvent.KEYCODE_DPAD_CENTER,5100);games.draw(canvas,game,5132);
         }
-    }
-    @Test public void dinosaurUsesUpToJumpAndDownToDodgeFlyingHazards()throws Exception{
-        DinosaurGame dino=new DinosaurGame();dino.start(0);
-        assertTrue(dino.onKey(KeyEvent.KEYCODE_DPAD_CENTER,100));assertEquals(true,read(dino,"jumping"));
-        dino.start(0);assertTrue(dino.onKey(KeyEvent.KEYCODE_DPAD_DOWN,100));
-        assertTrue(dino.isDucking(300));dino.onKeyUp(KeyEvent.KEYCODE_DPAD_DOWN,150);
-        assertTrue(dino.isDucking(619));assertFalse(dino.isDucking(620));
-        set(dino,"obstacleX",240f);set(dino,"obstacleW",60f);set(dino,"obstacleH",70f);set(dino,"obstacleType",1);set(dino,"lastFrame",100L);
-        dino.onKey(KeyEvent.KEYCODE_DPAD_DOWN,100);call(dino,"update",new Class<?>[]{android.graphics.Paint.class,long.class},new android.graphics.Paint(),116L);
-        assertEquals("A short down press avoids the low flying hazard",false,read(dino,"over"));
-        DinosaurGame standing=new DinosaurGame();standing.start(0);
-        set(standing,"obstacleX",240f);set(standing,"obstacleW",60f);set(standing,"obstacleH",70f);set(standing,"obstacleType",1);set(standing,"lastFrame",100L);
-        call(standing,"update",new Class<?>[]{android.graphics.Paint.class,long.class},new android.graphics.Paint(),116L);
-        assertEquals("The same flyer hits a standing dinosaur",true,read(standing,"over"));
-        DinosaurGame cactus=new DinosaurGame();cactus.start(0);
-        set(cactus,"obstacleX",240f);set(cactus,"obstacleW",60f);set(cactus,"obstacleType",0);set(cactus,"duckHeld",true);set(cactus,"lastFrame",100L);
-        call(cactus,"update",new Class<?>[]{android.graphics.Paint.class,long.class},new android.graphics.Paint(),116L);
-        assertEquals("Ducking does not substitute for jumping over cactus",true,read(cactus,"over"));
     }
     @Test public void landlordShowsEveryPlayersActionDuringCurrentTrick()throws Exception{
         LandlordGame game=new LandlordGame();game.start(new Random(42));

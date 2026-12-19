@@ -5,3 +5,28 @@ local.properties
 .idea/
 *.iml
 captures/
+
+.dev-trash/
+
+# build & release artifacts (APK etc. go to GitHub Release only)
+*.apk
+*.aab
+*.ap_
+app/build/outputs/
+RELEASE_NOTES_*.md
+
+# signing material (never commit)
+keystore/
+*.jks
+*.keystore
+
+# temp logs
+*.log
+build-apk.txt
+build-test.txt
+javac.txt
+probe.txt
+test.txt
+
+# editor local config
+.vscode/

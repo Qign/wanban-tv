@@ -36,7 +36,6 @@ final class RemoteMiniGames {
         paused=value;releaseInputs();
     }
     private final LandlordGame landlord = new LandlordGame();
-    private final DinosaurGame dinosaur = new DinosaurGame();
     private final MazeChaseGame mazeChase = new MazeChaseGame();
     private final CrossyRoadGame crossy = new CrossyRoadGame();
     private final PlaneWarsGame planeWars = new PlaneWarsGame();
@@ -95,7 +94,7 @@ final class RemoteMiniGames {
             case GOMOKU: startGomoku(); choosingGomokuDifficulty=true; break;
             case SOKOBAN: choosingSokobanLevel=true; startSokoban(); break;
             case LANDLORD: landlord.start(random); break;
-            case DINO: dinosaur.start(now); break;
+            case DINO: break; /* v0.2.5.1: 恐龙改为网页封装（WebGameModule） */
             case MAZE_CHASE: mazeChase.start(); break;
             case CROSSY: crossy.start(now); break;
             case PLANE_WARS: planeWars.start(now); break;
@@ -115,7 +114,7 @@ final class RemoteMiniGames {
                 drawGomoku(c); break;
             case SOKOBAN: drawSokoban(c); break;
             case LANDLORD: landlord.draw(c,p,now,!paused); break;
-            case DINO: dinosaur.draw(c,p,now,!paused); break;
+            case DINO: break;
             case MAZE_CHASE: mazeChase.draw(c,now); break;
             case CROSSY: crossy.draw(c,now,!paused); break;
             case PLANE_WARS: planeWars.setMovement(moveX,moveY);planeWars.draw(c,now,!paused); break;
@@ -126,6 +125,8 @@ final class RemoteMiniGames {
     }
 
     void pause(long now) { setPaused(true,now); }
+
+    void resume(long now) { setPaused(false,now); }
 
     boolean onKeyDown(int game, int key, long now) {
         boolean known=isLeft(key)||isRight(key)||isUp(key)||isDown(key)||isConfirm(key)||isCancel(key)||key==KeyEvent.KEYCODE_MENU||key==KeyEvent.KEYCODE_SPACE;
@@ -140,7 +141,7 @@ final class RemoteMiniGames {
             case GOMOKU:return gomokuKey(key,now);
             case SOKOBAN:return sokobanKey(key);
             case LANDLORD:return landlord.onKey(key,now);
-            case DINO:return dinosaur.onKey(key,now);
+            case DINO:return false;
             case MAZE_CHASE:return mazeChase.onKey(key);
             case CROSSY:return crossy.onKey(key,now);
             case PLANE_WARS:return planeWars.onKeyDown(key,now);
@@ -150,7 +151,6 @@ final class RemoteMiniGames {
     }
     boolean onKeyUp(int game,int key,long now){
         if(game==PLANE_WARS)return planeWars.onKeyUp(key,gameTime(now));
-        if(game==DINO)return dinosaur.onKeyUp(key,gameTime(now));
         return false;
     }
     boolean onPointerMove(int game,float x,float y){
@@ -163,7 +163,6 @@ final class RemoteMiniGames {
         long time=gameTime(now);
         if(game==BRICK_BREAKER){if(!onPointerMove(game,x,y))return false;return brickKey(KeyEvent.KEYCODE_DPAD_CENTER,time);}
         if(game==LANDLORD)return landlord.onPointerClick(x,y,time);
-        if(game==DINO)return dinosaur.onKey(KeyEvent.KEYCODE_DPAD_CENTER,time);
         if(game!=GOMOKU)return false;
         if(choosingGomokuDifficulty){
             for(int d=0;d<3;d++)if(GameCatalog.inside(x,y,400+d*160,338,144,48)){gomokuDifficulty=d;return true;}

@@ -108,10 +108,41 @@ public class GoldMinerRulesTest {
         games.draw(new Canvas(),13,50_200);
         assertTrue(game.remaining(50_200)<before);
     }
-    @Test public void catalogContainsGoldMinerInTheFifthMenuRow(){
-        assertEquals(13,GameCatalog.TITLES.length);assertEquals("黄金矿工",GameCatalog.TITLES[12]);
-        assertEquals(534f,GameCatalog.cardY(12),0f);assertEquals(12,GameCatalog.cardAt(232,570));
+    @Test public void catalogShowsGoldMinerOnTheCardThatLaunchesIt(){
+        /* one data path: the slot resolves to the game, the game supplies every field */
+        int slot=GameCatalog.slotOfGame(13);
+        assertEquals(14,slot);
+        assertEquals(17,GameCatalog.slots());
+        assertEquals("黄金矿工",GameCatalog.titleOfSlot(slot));
+        assertEquals("金",GameCatalog.iconOfSlot(slot));
+        assertEquals(13,GameCatalog.gameOfSlot(slot));
+        /* v0.2.4 grew the card to fit a second line, so derive the row instead of
+           hardcoding it: 8 rows of CARD_H plus the row gap, top edge included. */
+        float rowY=GameCatalog.CARD_TOP+7*(GameCatalog.CARD_H+GameCatalog.CARD_GAP_Y);
+        assertEquals(rowY,GameCatalog.cardY(slot),0f);
+        assertEquals(slot,GameCatalog.cardAt(232,rowY+40f,0f));
+        assertEquals(GameCatalog.meta(13).devices,GameCatalog.devicesOfSlot(slot));
         assertTrue((GameCatalog.devices(13)&GameCatalog.REMOTE)!=0);
         assertFalse(GameCatalog.immersive(13));assertFalse(GameCatalog.mouse(13));
+    }
+    @Test public void emulatorCardsLeadTheHallAndBootTheirOwnRom(){
+        /* ordering moved the two FC titles to the first row: the card follows the id, not the index */
+        assertEquals("坦克大战·FC",GameCatalog.titleOfSlot(0));
+        assertEquals("炸弹人·FC",GameCatalog.titleOfSlot(1));
+        assertEquals(14,GameCatalog.gameOfSlot(0));assertEquals(15,GameCatalog.gameOfSlot(1));
+        for(int slot=0;slot<2;slot++){
+            NesRom rom=NesRom.byId(GameCatalog.gameOfSlot(slot));
+            assertNotNull(rom);
+            assertEquals(rom.name,GameCatalog.titleOfSlot(slot));
+            assertEquals(rom.icon,GameCatalog.iconOfSlot(slot));
+            assertEquals(NesGameModule.class,GameCatalog.metaOfSlot(slot).module);
+            assertTrue((GameCatalog.devicesOfSlot(slot)&GameCatalog.REMOTE)!=0);
+            assertTrue((GameCatalog.devicesOfSlot(slot)&GameCatalog.GAMEPAD)!=0);
+            assertTrue(GameCatalog.immersive(rom.id));assertFalse(GameCatalog.mouse(rom.id));
+        }
+        assertEquals(14,NesRom.FIRST_ID);assertEquals(15,NesRom.LAST_ID);
+        assertEquals("RIGHTS UNVERIFIED",NesRom.RIGHTS_NOTICE);
+        assertEquals(2,NesRom.ALL.length);
+        assertEquals("roms/battle_city.nes",NesRom.ALL[0].assetPath());
     }
 }

@@ -1,20 +1,138 @@
 package tv.wanban.arcade;
 
-/** Capabilities describe gameplay; the hall itself supports all four input devices. */
+/**
+ * Hall layout plus the slot → game id → {@link GameMetadata} lookup.
+ *
+ * <p>There is exactly one data path for a card: {@link #metaOfSlot(int)} resolves
+ * the hall position to its registry entry, and every visible attribute (name,
+ * glyph, device badges, capability) is read from that entry. No parallel arrays,
+ * no per-position name tables, so re-ordering the hall cannot desynchronise a
+ * card from the game it launches.
+ */
 final class GameCatalog {
-    static final int REMOTE=1, KEYBOARD=2, GAMEPAD=4, MOUSE=8;
-    static final String[] TITLES={"贪吃蛇","坦克大战","俄罗斯方块","2048","打砖块","五子棋","推箱子","斗地主 · 练习","小恐龙","迷宫追逐","天天过马路","飞机大战","黄金矿工"};
-    static final String[] ICONS={"S","T","方","2048","球","五","箱","牌","恐","迷","路","机","金"};
-    static boolean immersive(int game) { return game==2 || game==5 || game==9 || game==11 || game==12; }
-    static boolean mouse(int game) { return game==0 || game==5 || game==6 || game==8 || game==9; }
-    static int devices(int game) { return KEYBOARD | GAMEPAD | (game==2 ? 0 : REMOTE) | (mouse(game)?MOUSE:0); }
-    static float cardX(int index) { return 52 + index%3*395; }
-    static float cardY(int index) { return 134 + index/3*100; }
-    static int cardAt(float x,float y) {
-        for(int i=0;i<TITLES.length;i++) if(inside(x,y,cardX(i),cardY(i),370,90)) return i;
+    static final int REMOTE = GameMetadata.DEV_REMOTE, KEYBOARD = GameMetadata.DEV_KEYBOARD,
+            GAMEPAD = GameMetadata.DEV_GAMEPAD, MOUSE = GameMetadata.DEV_MOUSE;
+
+    private GameCatalog() { }
+
+    /** Metadata for a game id; 0 is the hall, which has no metadata of its own. */
+    static GameMetadata meta(int game) { return GameRegistry.get().find(game); }
+
+    static boolean immersive(int game) {
+        GameMetadata metadata = meta(game);
+        return metadata != null && metadata.immersive();
+    }
+
+    static boolean mouse(int game) {
+        if (game == 0) return true;  // the hall is pointer driven
+        GameMetadata metadata = meta(game);
+        return metadata != null && metadata.mouse();
+    }
+
+    static int devices(int game) {
+        if (game == 0) return REMOTE | KEYBOARD | GAMEPAD | MOUSE;
+        GameMetadata metadata = meta(game);
+        return metadata == null ? 0 : metadata.devices;
+    }
+
+    /* ---------------- hall layout ---------------- */
+
+    /** Two wide cards per row: readable names, and enough rows to actually scroll. */
+    static final int COLUMNS = 2;
+    static final float CARD_W = 540f, CARD_H = 150f;
+    static final float CARD_LEFT = 76f, CARD_TOP = 170f;
+    static final float CARD_GAP_X = 64f, CARD_GAP_Y = 30f;
+
+    /**
+     * Hall display order: the two built-in FC titles lead, the rest keep the registry
+     * order (which now ends with the online whitelist). Rebuilt lazily because the
+     * whitelist registers its cards after the activity is created.
+     */
+    private static int[] order;
+    private static int orderSize = -1;
+
+    private static int[] order() {
+        java.util.List<GameMetadata> all = GameRegistry.get().all();
+        int n = all.size();
+        int[] out = new int[n];
+        boolean[] used = new boolean[n];
+        int cursor = 0;
+        for (int id = NesRom.FIRST_ID; id <= NesRom.LAST_ID && cursor < n; id++) {
+            for (int i = 0; i < n; i++) {
+                if (!used[i] && all.get(i).id == id) {
+                    out[cursor++] = i;
+                    used[i] = true;
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < n && cursor < n; i++) if (!used[i]) out[cursor++] = i;
+        return out;
+    }
+
+    /** Cached order, rebuilt whenever the registry size changes. */
+    static int[] orderCache() {
+        int size = GameRegistry.get().size();
+        if (order == null || orderSize != size) {
+            order = order();
+            orderSize = size;
+        }
+        return order;
+    }
+
+    /** Drops the cached order; called after the online whitelist registers. */
+    static void invalidate() {
+        order = null;
+        orderSize = -1;
+    }
+
+    /** Number of hall cards; a slot is the position in {@link #ORDER}. */
+    static int slots() { return orderCache().length; }
+
+    /** The registry entry a hall position shows; the only card data path. */
+    static GameMetadata metaOfSlot(int slot) {
+        return GameRegistry.get().all().get(orderCache()[clampSlot(slot)]);
+    }
+
+    /** Game id shown at a hall slot. */
+    static int gameOfSlot(int slot) { return metaOfSlot(slot).id; }
+
+    /** Card title shown at a hall slot. */
+    static String titleOfSlot(int slot) { return metaOfSlot(slot).name; }
+
+    /** Card icon glyph shown at a hall slot. */
+    static String iconOfSlot(int slot) { return metaOfSlot(slot).icon; }
+
+    /** Capability badges shown at a hall slot. */
+    static int devicesOfSlot(int slot) { return metaOfSlot(slot).devices; }
+
+    /** Reverse lookup used by self-check and tests; -1 when the game is not in the hall. */
+    static int slotOfGame(int game) {
+        for (int slot = 0; slot < orderCache().length; slot++)
+            if (gameOfSlot(slot) == game) return slot;
         return -1;
     }
-    static boolean inside(float x,float y,float left,float top,float width,float height) {
-        return x>=left && x<left+width && y>=top && y<top+height;
+
+    private static int clampSlot(int slot) { return Math.max(0, Math.min(orderCache().length - 1, slot)); }
+
+    static float cardX(int slot) { return CARD_LEFT + slot % COLUMNS * (CARD_W + CARD_GAP_X); }
+
+    static float cardY(int slot) { return CARD_TOP + slot / COLUMNS * (CARD_H + CARD_GAP_Y); }
+
+    /** Total height of the card stack; the hall scrolls when it exceeds the viewport. */
+    static float contentHeight() {
+        return orderCache().length == 0 ? 0f : cardY(orderCache().length - 1) + CARD_H;
+    }
+
+    /** Slot under a point, taking the current hall scroll offset into account. */
+    static int cardAt(float x, float y, float scroll) {
+        float shifted = y + scroll;
+        for (int slot = 0; slot < orderCache().length; slot++)
+            if (inside(x, shifted, cardX(slot), cardY(slot), CARD_W, CARD_H)) return slot;
+        return -1;
+    }
+
+    static boolean inside(float x, float y, float left, float top, float width, float height) {
+        return x >= left && x < left + width && y >= top && y < top + height;
     }
 }

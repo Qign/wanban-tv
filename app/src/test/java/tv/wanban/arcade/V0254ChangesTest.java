@@ -1,0 +1,95 @@
+package tv.wanban.arcade;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/**
+ * v0.2.5.4 unit coverage: Flappy Bird 下架、默认收藏缩到三款、电视暂停面板不再露出摇杆开关。
+ *
+ * <p>0.2.5.3 那版把 Flappy Bird（id 17）挂上了网页游戏路由，实测打开是黑屏。
+ * 这一版把它摘掉，但 id 必须永久作废——不能顺手让下一个新游戏复用 17，
+ * 否则老玩家收藏里残留的 17 会静默变成另一款游戏。
+ */
+public class V0254ChangesTest {
+
+    @Test public void flappyBirdIsRetiredAndNeverReused() {
+        assertEquals("17 号永久作废", 17, WebGameModule.RETIRED_ID);
+        assertTrue(WebGameModule.isRetired(17));
+        assertArrayEquals("网页游戏只剩小恐龙 / GamesOnTV / Surf", new int[]{9, 16, 18},
+                WebGameModule.ids());
+        assertFalse("17 不能再被当成网页游戏打开", WebGameModule.isWeb(17));
+        assertFalse("17 不能再走 NES 路由", NesGameModule.isNes(17));
+        assertNull("大厅里不该再有 Flappy Bird 的卡片", GameRegistry.get().find(17));
+    }
+
+    @Test public void hallLostExactlyOneSlot() {
+        assertEquals(17, HallConsistencyCheck.EXPECTED_COUNT);
+        assertEquals(17, GameCatalog.slots());
+        assertEquals(17, GameRegistry.get().all().size());
+        assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
+    }
+
+    @Test public void defaultFavouritesAreTheThreeWorkingWebGames() {
+        HallModel hall = new HallModel(null);
+        assertEquals("默认收藏只留 3 款能玩的网页游戏", 3, hall.favorites().size());
+        for (int id : new int[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
+                WebGameModule.SURF_ID}) {
+            assertTrue("收藏里缺少 " + id, hall.isFavorite(id));
+        }
+        assertFalse(hall.isFavorite(17));
+        assertFalse("五子棋仍然不是默认收藏", hall.isFavorite(6));
+        assertEquals("9,16,18", hall.persist());
+    }
+
+    @Test public void upgradeFromTheFourTitleDefaultDropsTheRetiredId() {
+        HallModel hall = new HallModel("9,16,17,18");
+        assertTrue("0.2.5.3 的默认收藏算用户没动过",
+                HallModel.isLegacyDefault("9,16,17,18"));
+        assertEquals(3, hall.favorites().size());
+        assertFalse("升级后 17 必须消失", hall.isFavorite(17));
+    }
+
+    @Test public void aShelfThatStillHolds17IsCleanedOnRead() {
+        HallModel hall = new HallModel("17,18");
+        assertEquals("用户自己勾过的收藏保留，但作废的 17 要被剔掉", 1, hall.favorites().size());
+        assertTrue(hall.isFavorite(WebGameModule.SURF_ID));
+        assertFalse(hall.isFavorite(17));
+    }
+
+    @Test public void threeWebGamesKeepTheirOwnConfirmKeys() {
+        assertArrayEquals(new String[]{WebGameModule.KEY_ENTER},
+                WebGameModule.confirmKeys(WebGameModule.GAMES_ON_TV_ID));
+        assertArrayEquals(new String[]{WebGameModule.KEY_SPACE},
+                WebGameModule.confirmKeys(WebGameModule.SURF_ID));
+        assertArrayEquals("小恐龙的行为不能跟着变",
+                new String[]{WebGameModule.KEY_SPACE},
+                WebGameModule.confirmKeys(WebGameModule.DINO_ID));
+    }
+
+    @Test public void pausePanelHidesTheStickSwitchOnTelevision() {
+        PauseDialog dialog = new PauseDialog();
+        dialog.open();
+        dialog.setPad(true, true, true, false);
+        assertFalse("电视版没有方向键/摇杆，这一格不该出现",
+                dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
+        assertTrue("虚拟按键开关两套都要有", dialog.cellEnabled(PauseDialog.CELL_PAD));
+        dialog.setPad(true, true, true, true);
+        assertTrue("手机版仍能切方向键/摇杆", dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
+        dialog.setPad(false, false, false, true);
+        assertEquals("虚拟按键 关", dialog.labelOf(PauseDialog.CELL_PAD));
+        dialog.setPad(true, false, true, false);
+        assertEquals("电视虚拟按键 开", dialog.labelOf(PauseDialog.CELL_PAD));
+    }
+
+    @Test public void televisionOverlayIsTheThreeChipSet() {
+        assertEquals(3, TvGamepadOverlay.CHIP_COUNT);
+        assertEquals("选择键", TvGamepadOverlay.chipLabel(TvGamepadOverlay.CHIP_OK));
+        assertEquals("开始键", TvGamepadOverlay.chipLabel(TvGamepadOverlay.CHIP_START));
+        assertEquals("关闭", TvGamepadOverlay.chipLabel(TvGamepadOverlay.CHIP_OFF));
+    }
+}

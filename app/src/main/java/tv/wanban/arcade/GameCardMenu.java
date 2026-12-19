@@ -1,0 +1,264 @@
+package tv.wanban.arcade;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+
+/**
+ * v0.2.5.2: 大厅卡片的“更多设置”弹层，按 1219 遥控器定义由菜单键呼出。
+ *
+ * <pre>
+ *   对已安装的游戏：收藏/取消收藏 · 进入游戏 · 移除游戏
+ *   点“移除游戏”先切成二次确认：确定移除 · 取消
+ * </pre>
+ *
+ * <p>未下载的市场卡片不弹这个层（由 ArcadeView 在按键入口拦掉），
+ * 因此这里只管“已就绪的游戏”。焦点默认停在“进入游戏”，左右移动，OK 确认，返回键关闭。
+ */
+final class GameCardMenu {
+    static final int ACT_FAVORITE = 0;
+    static final int ACT_ENTER = 1;
+    static final int ACT_REMOVE = 2;
+
+    static final int RESULT_NONE = 0;
+    static final int RESULT_TOGGLE_FAVORITE = 1;
+    static final int RESULT_ENTER = 2;
+    static final int RESULT_CONFIRM_REMOVE = 3;
+    static final int RESULT_CANCEL_REMOVE = 4;
+
+    static final float PANEL_LEFT = 310f;
+    /** v0.2.5.9: 上沿 140 → 120，给按键说明腾出一行位置。 */
+    static final float PANEL_TOP = 120f;
+    static final float PANEL_RIGHT = 970f;
+    /** v0.2.5.9: 下沿 580 → 600；按钮区（BTN_TOP）保持不动。 */
+    static final float PANEL_BOTTOM = 600f;
+    static final float BTN_W = 196f;
+    static final float BTN_H = 88f;
+    static final float BTN_GAP = 22f;
+    static final float BTN_TOP = 430f;
+    static final float DESIGN_W = 1280f;
+    static final float DESIGN_H = 720f;
+
+    private boolean visible;
+    private boolean confirming;
+    private int gameId;
+    private int index = ACT_ENTER;
+
+    boolean visible() { return visible; }
+
+    boolean confirming() { return confirming; }
+
+    int gameId() { return gameId; }
+
+    int index() { return index; }
+
+    void open(int id) {
+        visible = true;
+        confirming = false;
+        gameId = id;
+        index = ACT_ENTER;
+    }
+
+    void close() {
+        visible = false;
+        confirming = false;
+        gameId = 0;
+        index = ACT_ENTER;
+    }
+
+    int count() { return confirming ? 2 : 3; }
+
+    /** 从左到右移动焦点，不环绕，避免遥控器一路按到意外的按钮上。 */
+    void move(int dx) {
+        if (!visible) return;
+        int next = index + (dx > 0 ? 1 : -1);
+        if (next < 0 || next >= count()) return;
+        index = next;
+    }
+
+    String label(int i, boolean favorite) {
+        if (confirming) {
+            return i == 0 ? "确定移除" : "取消";
+        }
+        if (i == ACT_FAVORITE) return favorite ? "取消收藏" : "收藏";
+        if (i == ACT_ENTER) return "进入游戏";
+        return "移除游戏";
+    }
+
+    /**
+     * 确认当前按钮。移除要二次确认，所以第一次按只切状态、返回 RESULT_NONE，
+     * 由 ArcadeView 重绘；真正删除只发生在确认态按下“确定移除”之后。
+     *
+     * <p>v0.2.5.8（1219 反馈「移除确认后没删除」）：确认态默认焦点必须落在「确定移除」，
+     * 且离开确认态时复位。原来切确认态时 {@code index = 1} 把焦点停在「取消」上，
+     * 用户再按一次 OK 走的是取消分支，看着就像“确认了却没删”。
+     */
+    int activate() {
+        if (!visible) return RESULT_NONE;
+        if (confirming) {
+            boolean remove = index == 0;
+            confirming = false;
+            index = ACT_REMOVE;
+            return remove ? RESULT_CONFIRM_REMOVE : RESULT_CANCEL_REMOVE;
+        }
+        if (index == ACT_FAVORITE) return RESULT_TOGGLE_FAVORITE;
+        if (index == ACT_ENTER) return RESULT_ENTER;
+        confirming = true;
+        index = 0;
+        return RESULT_NONE;
+    }
+
+    /* ---------- 几何 ---------- */
+
+    static float buttonLeft(int i, int n) {
+        float total = n * BTN_W + (n - 1) * BTN_GAP;
+        return (DESIGN_W - total) / 2f + i * (BTN_W + BTN_GAP);
+    }
+
+    /** 触摸/鼠标命中；返回按钮下标，未命中返回 -1。 */
+    int itemAt(float x, float y) {
+        if (!visible) return -1;
+        if (y < BTN_TOP || y > BTN_TOP + BTN_H) return -1;
+        int n = count();
+        for (int i = 0; i < n; i++) {
+            float left = buttonLeft(i, n);
+            if (x >= left && x <= left + BTN_W) return i;
+        }
+        return -1;
+    }
+
+    int tapAt(float x, float y) {
+        int hit = itemAt(x, y);
+        if (hit >= 0) index = hit;
+        return hit;
+    }
+
+    /** 点在面板外就当成“关闭”。 */
+    boolean outside(float x, float y) {
+        return x < PANEL_LEFT || x > PANEL_RIGHT || y < PANEL_TOP || y > PANEL_BOTTOM;
+    }
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+
+    /* ---------- v0.2.5.9：按键说明排版（弹窗与市场引导卡共用） ---------- */
+
+    /** 人工确认过「方向键 + A 就能玩」的条目才显示这一行。 */
+    static final String REMOTE_HINT = "遥控器可玩 · 方向键 + A 即可";
+    /** v0.2.5.9: 上下方向键也能切按钮，提示语跟着改。 */
+    static final String HINT = "菜单键呼出 · 上下左右选 · OK 确认 · 返回键关闭";
+    static final float CONTROLS_W = 600f;
+    static final float CONTROLS_TOP = 290f;
+    static final float CTL_SIZE = 19f;
+    static final float CTL_LINE_H = 28f;
+    static final int CTL_MAX_LINES = 3;
+
+    /**
+     * v0.2.5.9: 按估算字宽把按键说明折成最多 {@code maxLines} 行。
+     *
+     * <p>纯字符计算，不碰 Paint，因此可以在 JVM 单测里直接验证；
+     * 中文按一个字宽、ASCII 按 0.55 个字宽估算，断行优先落在「·」两侧的空格上。
+     */
+    static java.util.List<String> wrap(String text, float size, float width, int maxLines) {
+        java.util.List<String> lines = new java.util.ArrayList<String>();
+        String rest = text == null ? "" : text.trim();
+        while (!rest.isEmpty() && lines.size() < maxLines) {
+            if (measure(rest, size) <= width) {
+                lines.add(rest);
+                break;
+            }
+            int fit = 0;
+            float used = 0f;
+            int space = -1;
+            while (fit < rest.length()) {
+                float next = used + charWidth(rest.charAt(fit), size);
+                if (next > width) break;
+                used = next;
+                fit++;
+                if (rest.charAt(fit - 1) == ' ') space = fit - 1;
+            }
+            if (fit <= 0) fit = 1;
+            int cut = space > 0 ? space : fit;
+            String head = rest.substring(0, cut).trim();
+            if (!head.isEmpty()) lines.add(head);
+            rest = rest.substring(cut).trim();
+        }
+        return lines;
+    }
+
+    /** v0.2.5.9: 单字宽度估算，中文与全角标点按整字、ASCII 按 0.55 字。 */
+    static float charWidth(char ch, float size) {
+        return size * (ch < 0x80 ? 0.55f : 1f);
+    }
+
+    static float measure(String text, float size) {
+        if (text == null) return 0f;
+        float sum = 0f;
+        for (int i = 0; i < text.length(); i++) sum += charWidth(text.charAt(i), size);
+        return sum;
+    }
+
+    /**
+     * v0.2.5.9: 管理弹窗补上精选 ROM 的按键说明；遥控器可玩只给人工确认过的条目加一行绿字。
+     * 确认态不展示说明，只留原有的移除警示与问句，避免和按钮抢位置。
+     */
+    void draw(Canvas c, String name, String status, boolean favorite,
+              String controls, boolean remotePlayable) {
+        if (!visible) return;
+        paint.setColor(0xCC000000);
+        c.drawRect(0, 0, DESIGN_W, DESIGN_H, paint);
+
+        paint.setColor(0xF0141A1F);
+        rect.set(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM);
+        c.drawRoundRect(rect, 26f, 26f, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2f);
+        paint.setColor(0xFF2EE6A8);
+        c.drawRoundRect(rect, 26f, 26f, paint);
+        paint.setStyle(Paint.Style.FILL);
+
+        text(c, name == null || name.isEmpty() ? "游戏卡片" : name, 640f, 172f, 32f, 0xFFE8FFF6, true);
+        text(c, status == null ? "" : status, 640f, 214f, 19f, 0xFFB0C4CE, false);
+        if (confirming) {
+            text(c, "移除后本机存档与 ROM 一并删除，之后可在市场重新下载", 640f, 300f, 19f, 0xFFFF9C8A, false);
+            text(c, "确定要移除这个游戏吗？", 640f, 350f, 22f, 0xFFE8FFF6, true);
+        } else {
+            if (remotePlayable) text(c, REMOTE_HINT, 640f, 250f, 20f, 0xFF2EE6A8, true);
+            float y = CONTROLS_TOP;
+            for (String line : wrap(controls, CTL_SIZE, CONTROLS_W, CTL_MAX_LINES)) {
+                text(c, line, 640f, y, CTL_SIZE, 0xFFB0C4CE, false);
+                y += CTL_LINE_H;
+            }
+            text(c, HINT, 640f, 404f, 18f, 0xFF8FA6B2, false);
+        }
+
+        int n = count();
+        for (int i = 0; i < n; i++) {
+            float left = buttonLeft(i, n);
+            rect.set(left, BTN_TOP, left + BTN_W, BTN_TOP + BTN_H);
+            boolean focus = i == index;
+            paint.setColor(focus ? 0xFF1E3B33 : 0xFF18222A);
+            c.drawRoundRect(rect, 16f, 16f, paint);
+            if (focus) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(3f);
+                paint.setColor(0xFF2EE6A8);
+                c.drawRoundRect(rect, 16f, 16f, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            String label = label(i, favorite);
+            text(c, label, left + BTN_W / 2f, BTN_TOP + BTN_H / 2f + 9f,
+                    label.length() > 5 ? 20 : 24, focus ? 0xFFE8FFF6 : 0xFFB0C4CE, true);
+        }
+    }
+
+    private void text(Canvas c, String value, float cx, float baseline, float size, int color, boolean bold) {
+        paint.setColor(color);
+        paint.setTextSize(size);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setFakeBoldText(bold);
+        c.drawText(value, cx, baseline, paint);
+        paint.setFakeBoldText(false);
+        paint.setTextAlign(Paint.Align.LEFT);
+    }
+}

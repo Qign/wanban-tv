@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.hardware.input.InputManager;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
@@ -30,14 +31,84 @@ final class ArcadeView extends View {
     private final GamepadInput gamepadInput = new GamepadInput();
     private final RemoteMiniGames remoteGames = new RemoteMiniGames();
     private int screen = MENU, selected = 0, highScore;
+
+    // Startup self-check banner: empty when every card matches the game it launches.
+    private String hallWarning = "";
+
+    // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
+    private static final float MENU_TOP = 150f, MENU_BOTTOM = 640f, MENU_DRAG_SLOP = 22f;
+    private float menuScroll, menuDownY, menuLastY;
+    private boolean menuDragging;
     private final GameViewport viewport = new GameViewport();
     private final ArcadeInput input = new ArcadeInput();
     private long repeatAt;
     private int repeatAction = -1, pointerDownScreen = -1, pointerDownCard = -1;
+    /* v0.2.5.1: 按下时命中的 Tab 序号，抬起时要求同一个 Tab 才算一次点击。 */
+    private int pointerDownTab = -1;
     private boolean pointerDown;
     private long lastMove;
     private boolean paused, over, tankWon;
     private int tankLevel=1;
+
+    // A2: one pause panel shared by every game. B1-B4: phone-only virtual buttons.
+    private final PauseDialog pauseDialog = new PauseDialog();
+    private final VirtualPadInput virtualPad = new VirtualPadInput();
+    private final VirtualPadInput.Sink virtualSink = new VirtualPadInput.Sink() {
+        @Override public void onVirtualKey(int keyCode, boolean down) { injectVirtualKey(keyCode, down); }
+    };
+    private int padScreen = -2;
+
+    // ④: on a television an NES session gets a focusable handset overlay, because a
+    // remote has no A/B/START/SELECT and no touch surface. Phone play keeps virtualPad.
+    private final TvGamepadOverlay tvPad = new TvGamepadOverlay();
+    private final TvGamepadOverlay.Sink tvPadSink = new TvGamepadOverlay.Sink() {
+        @Override public void onPadKey(int keyCode, boolean down) { injectNesVirtualKey(keyCode, down); }
+
+        /* v0.2.5.4: 浮层上的「关闭」= 把电视这一套虚拟按键关掉并记住。 */
+        @Override public void onPadOff() { closeTvPad(); }
+    };
+    private boolean television;
+    /* ④: 自动 / 强制开 / 强制关 三态，外加一个"当前有没有真手柄"的实时探测结果。 */
+    private int tvPadMode = TvPadPolicy.MODE_AUTO;
+    private boolean gamepadPresent;
+    private long lastGamepadProbe;
+    /* ⑤: 大厅返回键先弹「取消 / 退出」，确认「退出」才结束应用。 */
+    private final HallExitPrompt hallExit = new HallExitPrompt();
+    private Runnable exitHost;
+
+    // A3-A7: NES module (FCEUmm core) plus the START tap/hold timer that decides
+    // between "pass through to the game" and "open the pause panel".
+    private final NesGameModule nes;
+    // A5: 在线 ROM 白名单与下载状态；大厅卡片第二行、加速开关都从这里取。
+    private final RomLibrary library;
+    /* v0.2.5.1: 大厅三 Tab 的纯逻辑（Tab/焦点/收藏/命中），绘制与按键只做转发。 */
+    private final HallModel hall;
+    /* v0.2.5.1: 市场卡片的下载介绍卡（未下载/下载中/就绪/失败 四态）。 */
+    private final DownloadIntroCard intro = new DownloadIntroCard();
+    /* v0.2.5.2: 大厅菜单键呼出的卡片详情（收藏/取消收藏 · 进入游戏 · 移除游戏）。 */
+    private final GameCardMenu cardMenu = new GameCardMenu();
+    /* v0.2.5.2: 两套虚拟按键（电视浮层 / 手机虚拟键）共用的显隐开关，落盘 pad_on。 */
+    /* v0.2.5.4: 电视三键浮层与手机九键虚拟键彻底分家，各一个开关、各一个落盘 key。 */
+    private boolean phonePadOn = true;
+    private boolean tvPadOn = false;
+    /* v0.2.5.6（1219 反馈 1）：菜单键按下后自动抬手的时间点。
+     * 菜单别名键不论按多久都只发一次 START 短按，按住期间不重发、不续发，也不弹暂停面板。 */
+    private static final long MENU_TAP_MS = NesGameModule.TAP_HOLD_MS;
+    private long menuTapAt;
+    /* v0.2.5.4: 卡片详情的长按计时（手机按住 500ms / 手柄长按 A 500ms）。 */
+    private long cardHoldAt;
+    /* v0.2.5.5: 卡片详情弹出时刻，紧跟其后的抬手不算关闭手势。 */
+    private static final long CARD_MENU_GRACE_MS = 450;
+    private long cardMenuOpenedAt;
+    private boolean cardHoldArmed;
+    private boolean cardHoldFired;
+    private boolean cardHoldTouch;
+    /* v0.2.5.1: 音效总开关。暂停面板与设置页共用这一个值，落盘到 wanban_local。 */
+    private boolean soundOn = true;
+    /* A5.1: 最近一次按键的 keyCode，页脚常驻显示，遥控器到底发了哪个键一眼可见。 */
+    private int lastKeyCode;
+    private long startDownAt;
+    private boolean startPauseFired;
 
     // Snake state
     private final ArrayList<Integer> snake = new ArrayList<>();
@@ -57,8 +128,45 @@ final class ArcadeView extends View {
         prefs = context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
         highScore = prefs.getInt("snake_best", 0);
         remoteGames.setPreferences(prefs);
+        nes = new NesGameModule(context);
+        library = RomLibrary.load(context);
+        library.setTarget(this);
+        hall = new HallModel(prefs.getString("fav_ids", null));
+        /* v0.2.5.6（1219 反馈 2）：全新安装默认静音、电视三键浮层默认收起。
+         * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
+        soundOn = prefs.getBoolean("sound_on", false);
+        /* v0.2.5.2: 虚拟按键显隐与手机按键样式（方向键/摇杆）都跨游戏保留。 */
+        /* v0.2.5.4: 两套虚拟按键各记各的开关；手机开关首次升级时沿用旧的 pad_on。 */
+        phonePadOn = prefs.getBoolean("phone_pad_on", prefs.getBoolean("pad_on", true));
+        tvPadOn = prefs.getBoolean("tv_pad_shown", false);
+        virtualPad.setMode(prefs.getInt("pad_mode", VirtualPadInput.MODE_DPAD));
+        nes.setSound(soundOn);
+        hallRefresh();
+        virtualPad.setEnabled(VirtualPadInput.shouldActivate(context));
+        television = !VirtualPadInput.shouldActivate(context);
+        tvPadMode = TvPadPolicy.initialMode(prefs.getInt("tv_pad_mode", TvPadPolicy.UNKNOWN),
+                prefs.contains("tv_pad_on"), prefs.getBoolean("tv_pad_on", true));
+        gamepadPresent = hasPhysicalGamepad();
+        hallWarning = runHallSelfCheck(context);
         setFocusable(true);
         setClickable(true);
+    }
+
+    /**
+     * Startup self-check: every hall slot must paint the same game it launches,
+     * and every emulator card must own an existing ROM asset. Failures are logged
+     * in full and surfaced as one red line on the hall, never silently swallowed.
+     */
+    private static String runHallSelfCheck(Context context) {
+        java.util.List<String> problems = HallConsistencyCheck.problems(new HallConsistencyCheck.AssetProbe() {
+            @Override public boolean exists(String assetPath) {
+                try { context.getAssets().open(assetPath).close(); return true; }
+                catch (Exception e) { return false; }
+            }
+        });
+        for (int i = 0; i < problems.size(); i++) android.util.Log.e("WanbanHall", problems.get(i));
+        if (problems.isEmpty()) return "";
+        return "大厅自检 " + problems.size() + " 项不一致：" + problems.get(0);
     }
 
     @Override protected void onDraw(Canvas raw) {
@@ -72,28 +180,257 @@ final class ArcadeView extends View {
         remoteGames.setMovement(stronger(input.x(), gamepadInput.movementX()), stronger(input.y(), gamepadInput.movementY()));
         if (screen == SNAKE) drawSnake(raw, now);
         else if (screen == TANKS) drawTanks(raw, now);
+        else if (NesGameModule.isNes(screen)) {
+            /* v0.2.5.7（修法B）：手柄摇杆每帧采样一次电平，推住就一直是这个方向。 */
+            nes.setAxes(NesGameModule.axesBits(gamepadInput.movementX(),gamepadInput.movementY()));
+            tickStartHold(now);
+            nes.draw(raw, now);
+            /* v0.2.5.1: 核心/ROM 在运行期挂掉时不再停在黑屏，直接回大厅并给出可读提示。 */
+            if (nes.blocked()) {
+                hallWarning = nes.message();
+                screen = MENU; menuScroll = 0f; pointerDownTab = -1;
+                hall.setTabFocused(false);
+                invalidate();
+            }
+        }
         else if (screen >= RemoteMiniGames.TETRIS) remoteGames.draw(raw, screen, now);
-        else drawMenu(raw);
+        else {
+            drawMenu(raw);
+            if (intro.visible()) drawIntroCard(raw);
+            /* v0.2.5.2: 大厅卡片详情的覆盖层，画在介绍卡之后。 */
+            if (cardMenu.visible()) drawCardMenu(raw);
+        }
         if (screen != MENU && GameCatalog.mouse(screen)) drawMouseButtons(raw);
+        if (screen != padScreen) {
+            padScreen = screen; virtualPad.configure(screen); tvPad.reset();
+            tvPadHeldKeys.clear();
+            gamepadPresent = hasPhysicalGamepad();
+            syncPadState();
+        }
+        /* v0.2.5.6（1219 反馈 1）：菜单键的 START 由这里按时自动抬手，与按住时长无关。 */
+        tickMenuTap(SystemClock.uptimeMillis());
+        /* v0.2.5.4: 长按 500ms 的统一计时 —— START 呼出暂停面板、卡片呼出详情。 */
+        hookKeyHold();
+        if (!pauseDialog.visible()) {
+            /* v0.2.5.4: 电视只画三键浮层，手机只画九键虚拟键，两个开关各管各的。 */
+            if (phonePadVisible()) virtualPad.draw(raw, false);
+            if (tvPadVisible()) tvPad.draw(raw, keyDebugOn());
+        }
+        pauseDialog.draw(raw);
+        hallExit.draw(raw);
         raw.restore();
         postInvalidateDelayed(32);
     }
 
     private void drawMenu(Canvas c) {
         text(c, "玩伴 TV", 78, 82, 44, MINT, true);
-        text(c, "方向键 / WASD 选择 · OK / Enter 进入 · 鼠标点击", 80, 125, 21, 0xffa5b3a6, false);
-        String[] titles = GameCatalog.TITLES, icons = GameCatalog.ICONS;
-        int[] accents = {MINT, GOLD, 0xff94b0a5, 0xffb3ac8b, 0xffa2b7a0, 0xffb9ac9d, 0xffa8b98d, 0xffb8aa91, 0xff9bac8d, 0xff9aa88d, 0xffb5aa86, 0xff99aa91, 0xffb7a680};
-        for (int i = 0; i < titles.length; i++) {
-            float x = GameCatalog.cardX(i), y = GameCatalog.cardY(i);
-            card(c, x, y, 370, 90, selected == i);
-            p.setColor(accents[i]); c.drawRoundRect(x+14,y+25,x+72,y+83,14,14,p);
-            p.setColor(BG); p.setTextSize(icons[i].length() > 2 ? 17 : 25); p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
-            c.drawText(icons[i],x+43-p.measureText(icons[i])/2,y+61,p);
-            text(c, titles[i], x+88, y+43, 23, WHITE, true);
-            drawDevices(c, GameCatalog.devices(i+1), x+90, y+72);
+        hallRefresh();
+        drawHallTabs(c);
+        menuScroll = Math.max(0f, Math.min(menuLimit(), menuScroll));
+        int stack = c.save();
+        c.clipRect(0, MENU_TOP - 10, 1280, MENU_BOTTOM);
+        c.translate(0, -menuScroll);
+        if (hall.tab() == HallModel.TAB_SETTINGS) drawSettingsRows(c); else drawHallCards(c);
+        c.restoreToCount(stack);
+        drawMenuScrollbar(c);
+        /* v0.2.5.2: 下载在后台跑完也要把介绍卡/卡片状态拉齐，不能停在「下载中」。 */
+        syncIntroCard();
+        drawMenuFooter(c);
+    }
+
+    /* v0.2.5.1: 大厅顶栏三 Tab —— 我的游戏 / 市场 / 设置。 */
+    private void drawHallTabs(Canvas c) {
+        float x = 78f, w = 156f;
+        for (int i = 0; i < HallModel.TAB_COUNT; i++) {
+            boolean on = hall.tab() == i, focused = on && hall.tabFocused();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(on ? 0xff1d3b2e : 0xff121c17);
+            c.drawRoundRect(x, 100f, x + w, 144f, 14f, 14f, p);
+            if (focused) {
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(MINT);
+                c.drawRoundRect(x, 100f, x + w, 144f, 14f, 14f, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            text(c, HallModel.title(i), x + 24f, 130f, 21, on ? MINT : 0xff8fa396, on);
+            x += w + 14f;
         }
-        text(c, "设备图标：遥控器 / 键盘 / 手柄 / 鼠标 · Esc / 返回键回大厅", 80, 665, 16, 0xff899c8d, false);
+        /* v0.2.5.4: 大厅顶部这行操作提示默认不显示，只有「按键调试」开着才给。 */
+        if (keyDebugOn())
+            text(c, "方向键选择 · OK 进入 · 菜单键卡片详情", 640f, 130f, 18, 0xff61705f, false);
+    }
+
+    /* v0.2.5.3: 网页游戏没有 ROM，卡片第二行写它们自己的操作方式。 */
+    private String cardSubtitle(int gameId) {
+        return WebGameModule.isWeb(gameId) ? WebGameModule.cardText(gameId) : library.cardText(gameId);
+    }
+
+    private void drawHallCards(Canvas c) {
+        int[] ids = hall.ids();
+        if (ids.length == 0) {
+            text(c, "这一栏还是空的：到「市场」按 OK 收藏游戏", 86f, 320f, 24, 0xffa5b3a6, false);
+            return;
+        }
+        int[] accents = {MINT, GOLD, 0xff94b0a5, 0xffb3ac8b, 0xffa2b7a0, 0xffb9ac9d};
+        boolean focusOnCard = !hall.tabFocused();
+        for (int i = 0; i < ids.length; i++) {
+            int id = ids[i];
+            GameMetadata meta = metaOf(id);
+            if (meta == null) continue;
+            float x = hall.cardX(i), y = hall.cardY(i);
+            card(c, x, y, GameCatalog.CARD_W, GameCatalog.CARD_H, focusOnCard && hall.cardIndex() == i);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(accents[i % accents.length]);
+            c.drawRoundRect(x + 18, y + 24, x + 88, y + 94, 16, 16, p);
+            String icon = meta.icon;
+            p.setColor(BG);
+            p.setTextSize(icon.length() > 2 ? 17 : 25);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            c.drawText(icon, x + 53 - p.measureText(icon) / 2, y + 70, p);
+            text(c, meta.name, x + 110, y + 50, 25, WHITE, true);
+            /* A5.3: 第二行继续全部来自 ROM 文件本身，收藏只加一颗星。 */
+            text(c, cardSubtitle(id), x + 110, y + 84, 17, 0xffa5b3a6, false);
+            if (hall.isFavorite(id)) text(c, "★", x + GameCatalog.CARD_W - 46, y + 46, 26, GOLD, true);
+            drawDevices(c, meta.devices, x + 112, y + 120);
+        }
+    }
+
+    private void drawSettingsRows(Canvas c) {
+        String version = BuildConfig.VERSION_NAME;
+        boolean accelerator = library.accelerator();
+        boolean keyDebug = keyDebugOn();
+        /* v0.2.5.2: 这一行显示的是手机虚拟按键的样式，来源改成 virtualPad 自己的模式。 */
+        boolean stick = virtualPad.mode() == VirtualPadInput.MODE_JOYSTICK;
+        boolean focusOnRow = !hall.tabFocused();
+        for (int row = 0; row < SettingsPage.ROW_COUNT; row++) {
+            float top = SettingsPage.rowTop(row);
+            boolean on = focusOnRow && hall.cardIndex() == row;
+            card(c, 78f, top, 1124f, SettingsPage.rowHeight(), on);
+            text(c, SettingsPage.title(row), 112f, top + 37f, 22, WHITE, on);
+            text(c, SettingsPage.value(row, version, accelerator, keyDebug, soundOn, stick),
+                    720f, top + 37f, 22, on ? MINT : 0xffa5b3a6, on);
+        }
+    }
+
+    private void drawMenuFooter(Canvas c) {
+        text(c, library.acceleratorLine(), 80, 654, 16, 0xff9fc4a6, false);
+        String busyLine = library.downloadLine();
+        if (!busyLine.isEmpty()) text(c, busyLine, 700, 654, 16, 0xffd9c48b, false);
+        if (!hallWarning.isEmpty()) text(c, hallWarning, 80, 676, 16, 0xffd98b8b, false);
+        /* v0.2.5.4: 操作提示与"最近按键"只在设置页「按键调试」打开时出现，默认干净。 */
+        else if (keyDebugOn()) text(c, "收藏会落盘 · 返回键回大厅 · 最近按键 " + KeyDiagnostics.name(lastKeyCode),
+                80, 676, 16, 0xff899c8d, false);
+    }
+
+    /* v0.2.5.2: 后台下载跑完以后把介绍卡的状态/进度/按钮一起拉齐。 */
+    private void syncIntroCard() {
+        if (!intro.visible()) return;
+        int id = intro.gameId();
+        intro.sync(library.state(id), library.percent(id), library.error(id));
+    }
+
+    /* v0.2.5.2: 大厅卡片详情覆盖层（收藏/取消收藏 · 进入游戏 · 移除游戏）。 */
+    private void drawCardMenu(Canvas c) {
+        int id = cardMenu.gameId();
+        GameMetadata meta = metaOf(id);
+        /* v0.2.5.9: 弹窗里也要给出手柄/遥控器的按键说明，遥控器可玩只给人工确认过的条目。 */
+        cardMenu.draw(c, meta == null ? ("游戏 " + id) : meta.name,
+                cardSubtitle(id), hall.isFavorite(id),
+                library.controls(id), meta != null && meta.remotePlayable);
+    }
+
+    /* v0.2.5.1: 下载介绍卡覆盖层，四态各给一组按钮。 */
+    private void drawIntroCard(Canvas c) {
+        int id = intro.gameId();
+        GameMetadata meta = metaOf(id);
+        boolean remote = meta != null && meta.remotePlayable;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xcc000000); c.drawRect(0, 0, 1280, 720, p);
+        /* v0.2.5.9: 市场引导卡放大到 (300,96)-(980,586)，给遥控器提示与按键说明腾出位置。 */
+        card(c, 300f, 96f, 680f, 490f, true);
+        text(c, meta == null ? ("游戏 " + id) : meta.name, 340f, 158f, 32, MINT, true);
+        text(c, meta == null ? "" : cardSubtitle(id), 340f, 196f, 19, 0xffa5b3a6, false);
+        /* v0.2.5.9: 只有人工确认过「方向键 + A」的条目才标遥控器可玩。 */
+        if (remote) text(c, GameCardMenu.REMOTE_HINT, 340f, 232f, 20, MINT, true);
+        float lineY = 272f;
+        for (String line : GameCardMenu.wrap(library.controls(id), 19f, 600f, 3)) {
+            text(c, line, 340f, lineY, 19, 0xffcfe0d2, false);
+            lineY += 30f;
+        }
+        text(c, DownloadIntroCard.statusLine(intro.state(), intro.percent(), intro.error()),
+                340f, 378f, 21, intro.state() == HallCardText.FAILED ? 0xffd98b8b : 0xffcfe0d2, false);
+        if (intro.state() == HallCardText.DOWNLOADING) {
+            p.setColor(0xff1d2a22); c.drawRoundRect(340f, 400f, 940f, 416f, 8f, 8f, p);
+            p.setColor(MINT);
+            float fill = 600f * Math.max(0, Math.min(100, intro.percent())) / 100f;
+            c.drawRoundRect(340f, 400f, 340f + fill, 416f, 8f, 8f, p);
+        }
+        int[] actions = intro.actions();
+        float w = DownloadIntroCard.buttonWidth(actions.length);
+        for (int i = 0; i < actions.length; i++) {
+            float left = DownloadIntroCard.buttonX(i, actions.length);
+            boolean on = intro.focused() == i;
+            p.setColor(on ? 0xff22402f : 0xff141e18);
+            c.drawRoundRect(left + 6f, DownloadIntroCard.BUTTON_Y,
+                    left + w - 6f, DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H, 14f, 14f, p);
+            if (on) {
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(MINT);
+                c.drawRoundRect(left + 6f, DownloadIntroCard.BUTTON_Y,
+                        left + w - 6f, DownloadIntroCard.BUTTON_Y + DownloadIntroCard.BUTTON_H, 14f, 14f, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            String label = DownloadIntroCard.label(actions[i], hall.isFavorite(id));
+            text(c, label, left + w / 2f - label.length() * 11f, DownloadIntroCard.BUTTON_Y + 42f,
+                    22, on ? MINT : 0xffa5b3a6, on);
+        }
+    }
+
+    private int cardAtHall(float x, float y) { return hall.cardAt(x, y, menuScroll); }
+
+    /**
+     * v0.2.5.1: 三 Tab 的触摸命中，几何与 {@link #drawHallTabs(Canvas)} 完全一致
+     * （起点 x=78、宽 156、y 100~144、间距 14）。手机没有方向键，只能靠这里切 Tab。
+     */
+    private int hallTabAt(float x, float y) {
+        if (y < 100f || y > 144f) return -1;
+        for (int i = 0; i < HallModel.TAB_COUNT; i++) {
+            float left = 78f + i * (156f + 14f);
+            if (x >= left && x <= left + 156f) return i;
+        }
+        return -1;
+    }
+
+    /** 手机点 Tab：切过去、清焦点、回到顶部并重画；同 Tab 重复点不重置滚动。 */
+    private void selectHallTab(int tab) {
+        boolean changed = hall.tab() != tab;
+        hall.setTab(tab);
+        hall.setTabFocused(false);
+        if (changed) { hall.setCardIndex(0); menuScroll = 0f; }
+        menuDragging = false;
+        selected = hall.cardIndex();
+        scrollToSelected();
+        invalidate();
+    }
+
+    /* Farthest scroll offset the current card stack allows. */
+    private float menuLimit() {
+        return Math.max(0f, hallContentHeight() - (MENU_BOTTOM - MENU_TOP));
+    }
+
+    private void scrollMenu(float delta) {
+        float limit = menuLimit();
+        if (limit <= 0f) return;
+        float next = Math.max(0f, Math.min(limit, menuScroll + delta));
+        if (next != menuScroll) { menuScroll = next; invalidate(); }
+    }
+
+    private void drawMenuScrollbar(Canvas c) {
+        float limit = menuLimit();
+        if (limit <= 0f) return;
+        float track = MENU_BOTTOM - MENU_TOP, height = hallContentHeight();
+        float thumb = Math.max(72f, track * (track / height));
+        float top = MENU_TOP + (track - thumb) * (menuScroll / limit);
+        p.setColor(0x33ffffff); c.drawRoundRect(1246, MENU_TOP, 1254, MENU_BOTTOM, 4, 4, p);
+        p.setColor(0xff7f9b84); c.drawRoundRect(1246, top, 1254, top + thumb, 4, 4, p);
     }
 
     private void card(Canvas c, float x, float y, float w, float h, boolean focus) {
@@ -133,8 +470,9 @@ final class ArcadeView extends View {
             float inset = i == food || snake.contains(i) ? 3 : 13;
             c.drawRoundRect(x + inset, y + inset, x + cw - inset, y + ch - inset, 7, 7, p);
         }
-        text(c, "方向键 / WASD 移动    OK / Enter 暂停    Esc / 返回回大厅", 300, 650, 19, 0xffafbfaf, false);
-        if (paused || over) {
+        if (keyDebugOn())
+            text(c, "方向键 / WASD 移动    OK / Enter 暂停    Esc / 返回回大厅", 300, 650, 19, 0xffafbfaf, false);
+        if ((paused && !pauseDialog.visible()) || over) {
             overlay(c, paused ? "已暂停" : "游戏结束", over ? "OK 再来一局     返回 回大厅" : "OK 继续     返回 回大厅");
         }
     }
@@ -171,15 +509,17 @@ final class ArcadeView extends View {
         for (int x=40;x<1240;x+=48) c.drawLine(x,90,x,650,p);
         for (int y=100;y<650;y+=48) c.drawLine(40,y,1240,y,p);
         text(c,"坦克大战",40,58,28,GOLD,true);
-        text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,WHITE,false);
+        if(keyDebugOn())
+            text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,WHITE,false);
         block(c,540,275); block(c,588,275); block(c,540,323); block(c,780,420);
         if(!paused&&!over) updateTanks(now); else lastTankStep=now;
         tank(c,playerX,playerY,playerAngle,0xff8aab8c,true);
         for(Enemy enemy:enemies) tank(c,enemy.x,enemy.y,enemy.angle,0xffb39b87,false);
         for(Bullet bullet:bullets){p.setColor(GOLD);c.drawCircle(bullet.x,bullet.y,7,p);}
-        text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,0xffafbfaf,false);
+        if(keyDebugOn())
+            text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,0xffafbfaf,false);
         if(enemies.isEmpty()){over=true;tankWon=true;}
-        if(paused||over) overlay(c,over?(tankWon?(tankLevel<6?"本关完成！":"全部通关！"):"被击中了"):"已暂停",over&&tankWon&&tankLevel<6?"OK / A / Enter 下一关":"OK / A / Enter 继续或重玩 · 返回回大厅");
+        if((paused && !pauseDialog.visible()) || over) overlay(c,over?(tankWon?(tankLevel<6?"本关完成！":"全部通关！"):"被击中了"):"已暂停",over&&tankWon&&tankLevel<6?"OK / A / Enter 下一关":"OK / A / Enter 继续或重玩 · 返回回大厅");
     }
 
     private void updateTanks(long now) {
@@ -272,12 +612,239 @@ final class ArcadeView extends View {
     private float clamp(float v,float lo,float hi) { return Math.max(lo,Math.min(hi,v)); }
     private float dist(float x1,float y1,float x2,float y2) { return (float)Math.hypot(x1-x2,y1-y2); }
 
+    /** ④: the handset overlay only exists for NES on a big screen. */
+    private boolean tvPadAvailable() {
+        return television && NesGameModule.isNes(screen);
+    }
+
+    /**
+     * v0.2.5.4 回归修复：电视浮层的显隐只认 tv_pad_shown 这一个开关。
+     * 0.2.5.3 里它被 TvPadPolicy 的自动判定掐着（检测到"手柄/遥控器"就当有手柄而不画），
+     * 电视上的遥控器本身常被认成 gamepad，于是浮层再也不出来 —— 这就是"TV 上不能显示"的根因。
+     */
+    private boolean tvPadVisible() {
+        return tvPadOn && tvPadAvailable() && !pauseDialog.visible();
+    }
+
+    /** v0.2.5.4: 手机虚拟键的显隐只看 phone_pad_on，跨游戏记住。 */
+    private boolean phonePadVisible() {
+        return phonePadOn && !television && screen > 0 && !pauseDialog.visible();
+    }
+
+    /** v0.2.5.4: 暂停面板那一格开关，操作的是"当前设备"这一套。 */
+    private boolean padOnForDevice() { return television ? tvPadOn : phonePadOn; }
+
+    private boolean phoneLayout() { return !television; }
+
+    /** v0.2.5.4: 设置页「按键调试」，默认关；开着才显示按键提示与最近按键。 */
+    private boolean keyDebugOn() { return prefs.getBoolean("key_debug", false); }
+
+    /** ④: 有没有"真手柄"——有 SOURCE_GAMEPAD 且不是虚拟输入设备即算。 */
+    private boolean hasPhysicalGamepad() {
+        InputManager im = (InputManager) getContext().getSystemService(Context.INPUT_SERVICE);
+        if (im == null) return false;
+        return TvPadPolicy.hasPhysicalGamepad(im.getInputDeviceIds(), id -> {
+            InputDevice device = im.getInputDevice(id);
+            if (device == null) return null;
+            return new TvPadPolicy.DeviceInfo(
+                    (device.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD,
+                    device.isVirtual());
+        });
+    }
+
+    /** ④: 手柄插拔后立刻重算显隐，暂停面板里的开关文案同步刷新。 */
+    void onGamepadChanged() {
+        gamepadPresent = hasPhysicalGamepad();
+        syncPadState();
+        invalidate();
+    }
+
+    /** v0.2.5.2: 暂停面板「按键样式」显示的是手机虚拟按键当前模式（方向键 / 摇杆）。 */
+    private boolean padShown() { return virtualPad.mode() == VirtualPadInput.MODE_JOYSTICK; }
+
+    /**
+     * v0.2.5.4: 显隐开关按设备分开落盘 —— 电视写 tv_pad_shown，手机写 phone_pad_on，
+     * 互不覆盖；两套都跨游戏记住，都从暂停面板这一格进。
+     */
+    private void setPadOn(boolean on) {
+        if (television) {
+            tvPadOn = on;
+            prefs.edit().putBoolean("tv_pad_shown", on).apply();
+        } else {
+            phonePadOn = on;
+            prefs.edit().putBoolean("phone_pad_on", on).apply();
+        }
+        syncPadState();
+        resetController();
+        invalidate();
+    }
+
+    /** v0.2.5.4: 电视三键浮层上的「关闭」—— 关掉这一套并记住，下次进游戏不再出现。 */
+    private void closeTvPad() {
+        tvPadOn = false;
+        prefs.edit().putBoolean("tv_pad_shown", false).apply();
+        syncPadState();
+        resetController();
+        invalidate();
+    }
+
+    /** v0.2.5.4: 暂停面板与当前设备的虚拟按键状态对齐（可用性/样式/开关/布局）。 */
+    private void syncPadState() {
+        pauseDialog.setPad(tvPadAvailable(), padShown(), padOnForDevice(), phoneLayout());
+        /* v0.2.5.4: 暂停面板底部的操作提示同样归「按键调试」管。 */
+        pauseDialog.setKeyDebug(keyDebugOn());
+    }
+
+    /** v0.2.5.4: 进入"可能长按"状态；500ms 由 hookKeyHold 统一判定。 */
+    private void armCardHold(boolean touch) {
+        cardHoldAt = SystemClock.uptimeMillis();
+        cardHoldArmed = true;
+        cardHoldFired = false;
+        cardHoldTouch = touch;
+    }
+
+    private void clearCardHold() {
+        cardHoldAt = 0; cardHoldArmed = false; cardHoldFired = false; cardHoldTouch = false;
+    }
+
+    /** v0.2.5.4: 500ms 长按统一判定 —— START 呼出暂停面板，卡片呼出详情。 */
+    private void hookKeyHold() {
+        long now = SystemClock.uptimeMillis();
+        tickStartHold(now);
+        if (!cardHoldArmed || cardHoldFired) return;
+        if (now - cardHoldAt < 500) return;
+        cardHoldFired = true;
+        cardHoldAt = 0;
+        openCardMenu();
+        invalidate();
+    }
+
+    /** v0.2.5.2: 手机虚拟按键样式切换 —— 真正调用 virtualPad，并落盘，下次进游戏仍然是这个样式。 */
+    private void togglePadStickStyle() {
+        virtualPad.toggleMode();
+        prefs.edit().putInt("pad_mode", virtualPad.mode()).apply();
+        syncPadState();
+        resetController();
+        invalidate();
+    }
+
+    /** ④: 手动值优先——用户在暂停面板切过就不再用自动判定结果。 */
+    private void setTvPadMode(int mode) {
+        tvPadMode = TvPadPolicy.normalize(mode);
+        prefs.edit().putInt("tv_pad_mode", tvPadMode).apply();
+        syncPadState();
+        resetController();
+        invalidate();
+    }
+
+    /** ⑤: 大厅返回键先弹「取消 / 退出」。 */
+    private boolean handleHallBack() {
+        if (hallExit.isVisible()) {
+            hallExit.close();
+            invalidate();
+            return true;
+        }
+        hallExit.open();
+        invalidate();
+        return true;
+    }
+
+    /** ⑤: MainActivity 注入"真正退出应用"的动作，View 自己不持有 Activity。 */
+    void setExitHost(Runnable host) {
+        exitHost = host;
+    }
+
+    boolean isHallExitVisible() {
+        return hallExit.isVisible();
+    }
+
+    /** ⑤: 确认框自己的按键语义——左右换项、OK 确认、返回键当取消。 */
+    private void handleHallExitKey(int keyCode) {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            hallExit.close();
+            invalidate();
+            return;
+        }
+        if (isDirection(keyCode)) {
+            hallExit.move(keyCode);
+            invalidate();
+            return;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            activateHallExit();
+        }
+    }
+
+    private void handleHallExitTouch(MotionEvent event, float x, float y) {
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            int item = hallExit.itemAt(x, y);
+            if (item >= 0) {
+                hallExit.select(item);
+                activateHallExit();
+            }
+        } else if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            int item = hallExit.itemAt(x, y);
+            if (item >= 0) {
+                hallExit.select(item);
+                invalidate();
+            }
+        }
+    }
+
+    private void activateHallExit() {
+        int result = hallExit.activate();
+        hallExit.close();
+        invalidate();
+        if (result == HallExitPrompt.RESULT_EXIT && exitHost != null) exitHost.run();
+    }
+
     boolean handleBack() {
-        if(screen==MENU)return false;
-        resetController();screen=MENU;paused=over=false;invalidate();return true;
+        /* A5.2: 大厅里还有下载在飞时，返回键先取消下载，而不是弹退出确认。 */
+        if(screen==MENU&&library.cancelAll()){invalidate();return true;}
+        if(hallExit.isVisible()){hallExit.close();invalidate();return true;}
+        if(pauseDialog.visible()){closePause();return true;}
+        if(screen==MENU)return handleHallBack();
+        openPause();
+        return true;
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        lastKeyCode=keyCode;
+        if(hallExit.isVisible()){handleHallExitKey(keyCode);return true;}
+        if(cardMenu.visible()){handleCardMenuKey(keyCode);return true;}
+        /* v0.2.5.2(1219 定义): 大厅菜单键只弹卡片详情，不再切加速通道；未下载的市场卡不响应。 */
+        if(screen==MENU&&event.getRepeatCount()==0&&KeyDiagnostics.isMenuAlias(keyCode)){
+            openCardMenu();return true;
+        }
+        /*
+         * v0.2.5.4 菜单键根因修复（一）：菜单别名必须排在所有浮层之前直投 nesKeyDown。
+         * 0.2.5.3 的顺序是 电视浮层 → NES，而六键浮层会把 DPAD_LEFT/RIGHT/OK 全吃掉改作
+         * "挪焦点/按焦点键"，菜单键虽然能穿透浮层，但浮层可见时遥控器在模拟器里的实际
+         * 输入早被改写；再加上 Activity 侧先 super 派发，View 一丢焦点就被 DecorView 的
+         * options-menu 分支吞掉，于是出现"大厅能按、进模拟器按了没反应"。
+         */
+        if(NesGameModule.isNes(screen)&&!pauseDialog.visible()&&KeyDiagnostics.isMenuAlias(keyCode)){
+            /* v0.2.5.6（1219 反馈 1）：菜单别名键不管短按还是长按，都只等价于一次 START 短按——
+             * 按下立即发 START down，{@link #MENU_TAP_MS} 后自动抬手；按住期间不重发，抬手不补发，
+             * 也不会被 tickStartHold 抢去弹暂停面板。真手柄的 START 仍按原样走短按/长按两套。 */
+            if(keyCode==KeyEvent.KEYCODE_BUTTON_START)return nesKeyDown(keyCode,event);
+            return menuTapStart(event);
+        }
+        /* v0.2.5.6（1219 反馈 3）：电视三键浮层可见时，遥控器的方向键与确认键交给浮层挪焦点/注入，
+         * 游戏这一侧暂时收不到。想恢复操作就选中「关闭」按确认，浮层收起后遥控器立刻直连游戏。
+         * 真手柄事件不走这条路，仍旧直通游戏。 */
+        if(tvPadKeyDown(keyCode,event))return true;
+        /*
+         * v0.2.5.4: 手柄 A 在大厅卡片上支持长短按（长按 500ms 弹详情、短按进游戏）。
+         * 只在大厅生效，游戏内 A 依旧按下即响应，遥控器 OK 也不受影响。
+         */
+        if(screen==MENU&&keyCode==KeyEvent.KEYCODE_BUTTON_A&&GamepadInput.isControllerKeyEvent(event)
+                &&!intro.visible()&&!hallExit.isVisible()&&!cardMenu.visible()){
+            if(event.getRepeatCount()==0)armCardHold(false);
+            return true;
+        }
+        if(NesGameModule.isNes(screen)&&!pauseDialog.visible())return nesKeyDown(keyCode,event);
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean controllerHandled=controller && gamepadInput.onKeyDown(event);
         int action=ArcadeInput.map(screen,keyCode,controller);
@@ -290,30 +857,156 @@ final class ArcadeView extends View {
         }
         input.press(event.getDeviceId(),keyCode,action);
         repeatAt=now;repeatAction=action;
-        if(action==KeyEvent.KEYCODE_BACK && screen==MENU)return super.onKeyDown(keyCode,event);
-        boolean wasPaused=screen>=RemoteMiniGames.TETRIS?remoteGames.isPaused():paused;
+        // ⑤: 大厅的返回键不再直接交给系统退出，统一由 handleBack() 先弹确认框。
+        boolean remote=screen>=RemoteMiniGames.TETRIS && !NesGameModule.isNes(screen);
+        boolean wasPaused=remote?remoteGames.isPaused():paused;
         boolean handled=dispatchAction(action,now);
-        if(wasPaused || (screen>=RemoteMiniGames.TETRIS?remoteGames.isPaused():paused))resetController();
+        if(wasPaused || (remote?remoteGames.isPaused():paused))resetController();
         return handled || controllerHandled || super.onKeyDown(keyCode,event);
     }
 
+    /**
+     * A4: NES keys bypass {@link ArcadeInput} so B/A/START keep their console meaning.
+     * v0.2.5.6（1219 反馈 1）：遥控器菜单别名键不再走这里，改由 {@link #menuTapStart} 发一次短按。
+     */
+    private boolean nesKeyDown(int keyCode,KeyEvent event){
+        long now=SystemClock.uptimeMillis();
+        int bit=NesGameModule.bit(keyCode,GamepadInput.isControllerKeyEvent(event));
+        if(bit==NesGameModule.KEY_NONE)return super.onKeyDown(keyCode,event);
+        if(bit==NesGameModule.KEY_CANCEL){handleBack();return true;}
+        if(event.getRepeatCount()>0)return true;
+        if(bit==NesGameModule.BIT_START){
+            /* v0.2.5.6（1219 反馈 1）：走到这里的 START 只来自真手柄，按住时长仍按原规则计；
+               遥控器菜单别名键已经改由 menuTapStart 发一次短按，不再经过本方法。 */
+            startDownAt=now;
+            startPauseFired=false;
+        }
+        nes.onKeyDown(bit,now);
+        return true;
+    }
+
+    private boolean nesKeyUp(int keyCode,KeyEvent event){
+        long now=SystemClock.uptimeMillis();
+        int bit=NesGameModule.bit(keyCode,GamepadInput.isControllerKeyEvent(event));
+        if(bit==NesGameModule.KEY_NONE)return super.onKeyUp(keyCode,event);
+        if(bit==NesGameModule.KEY_CANCEL)return true;
+        if(bit==NesGameModule.BIT_START)startDownAt=0;
+        nes.onKeyUp(bit,now);
+        return true;
+    }
+
+    /* v0.2.5.6（1219 反馈 3）：被电视三键浮层吃掉的遥控器按键，抬手时要配对还给浮层。 */
+    private final java.util.HashSet<Integer> tvPadHeldKeys = new java.util.HashSet<>();
+
+    /** v0.2.5.6（1219 反馈 1）：菜单别名键 = 一次 START 短按，按住期间不重发。 */
+    private boolean menuTapStart(KeyEvent event){
+        if(menuTapAt!=0||event.getRepeatCount()>0)return true;
+        long now=SystemClock.uptimeMillis();
+        menuTapAt=now;
+        startDownAt=0;
+        startPauseFired=false;
+        nes.onKeyDown(NesGameModule.BIT_START,now);
+        invalidate();
+        return true;
+    }
+
+    /** v0.2.5.6（1219 反馈 1）：到点自动抬手 —— 菜单键按多久都只有这一次短按。 */
+    private void tickMenuTap(long now){
+        if(menuTapAt==0)return;
+        long due=menuTapAt+MENU_TAP_MS;
+        if(now<due)return;
+        menuTapAt=0;
+        nes.onKeyUp(NesGameModule.BIT_START,due);
+        invalidate();
+    }
+
+    /** v0.2.5.6: 浮层认的方向键/确认键这一族。 */
+    private boolean isTvPadNavKey(int keyCode){
+        switch(keyCode){
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:return true;
+            default:return false;
+        }
+    }
+
+    /**
+     * v0.2.5.6（1219 反馈 3）：浮层可见时，遥控器方向键挪焦点、确认键注入当前格。
+     * 这一路会暂时顶掉游戏操作，是用户明确接受的取舍：选中「关闭」按确认后浮层收起，遥控器恢复直连。
+     */
+    private boolean tvPadKeyDown(int keyCode,KeyEvent event){
+        if(!tvPadVisible())return false;
+        if(GamepadInput.isControllerKeyEvent(event))return false;
+        if(event.getRepeatCount()>0)return isTvPadNavKey(keyCode);
+        switch(keyCode){
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_UP:tvPad.moveFocus(-1,tvPadSink);break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_DOWN:tvPad.moveFocus(1,tvPadSink);break;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:tvPad.confirm(true,tvPadSink);break;
+            default:return false;
+        }
+        tvPadHeldKeys.add(keyCode);
+        invalidate();
+        return true;
+    }
+
+    /** v0.2.5.6（1219 反馈 3）：抬手配对 —— 只有被浮层吃过的键在这里收尾。 */
+    private boolean tvPadKeyUp(int keyCode,KeyEvent event){
+        if(!tvPadHeldKeys.remove(keyCode))return false;
+        if(tvPadVisible()&&!GamepadInput.isControllerKeyEvent(event)){
+            switch(keyCode){
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:tvPad.confirm(false,tvPadSink);break;
+                default:break;
+            }
+        }
+        invalidate();
+        return true;
+    }
+
+    /** A4: START held past 500 ms opens the shared panel, shorter presses stay in-game. */
+    private void tickStartHold(long now){
+        if(startDownAt==0||startPauseFired)return;
+        if(now-startDownAt<500)return;
+        startPauseFired=true;startDownAt=0;
+        nes.onKeyUp(NesGameModule.BIT_START,now);
+        if(!pauseDialog.visible())openPause();
+    }
+
+    private int directionBit(int action){
+        if(action==KeyEvent.KEYCODE_DPAD_UP)return NesGameModule.BIT_UP;
+        if(action==KeyEvent.KEYCODE_DPAD_DOWN)return NesGameModule.BIT_DOWN;
+        if(action==KeyEvent.KEYCODE_DPAD_LEFT)return NesGameModule.BIT_LEFT;
+        if(action==KeyEvent.KEYCODE_DPAD_RIGHT)return NesGameModule.BIT_RIGHT;
+        return 0;
+    }
+
     private boolean dispatchAction(int action,long now) {
+        if(pauseDialog.visible())return handlePauseAction(action,now);
         if(action==KeyEvent.KEYCODE_BACK)return handleBack();
+        /* v0.2.5.1: 游戏内菜单键不再直接开面板 —— 短按透传 START，长按 500ms 才呼出（tickStartHold）。 */
         if(screen==MENU){
             if(action==KeyEvent.KEYCODE_DPAD_CENTER){startSelected();return true;}
             if(isDirection(action)){moveMenuSelection(action);return true;}
             return false;
         }
+        if(NesGameModule.isNes(screen)){
+            /* v0.2.5.7（修法B）：方向只走标准键事件与摇杆电平采样，这里不再代发方向。 */
+            return true;
+        }
         if(screen==TANKS || screen==SNAKE){
-            if(action==KeyEvent.KEYCODE_MENU){
-                if(over){if(screen==TANKS){if(tankWon&&tankLevel<6){tankLevel++;startTankLevel();}else startTanks();}else startSnake();}
-                else {paused=!paused;lastTankStep=lastMove=now;resetController();}
-                return true;
-            }
             if(action==KeyEvent.KEYCODE_DPAD_CENTER){
                 if(over){if(screen==TANKS){if(tankWon&&tankLevel<6){tankLevel++;startTankLevel();}else startTanks();}else startSnake();}
-                else if(paused){paused=false;lastTankStep=lastMove=now;resetController();}
-                else if(screen==TANKS)fire();else {paused=true;resetController();}
+                else if(paused){closePause();}
+                else if(screen==TANKS)fire();else openPause();
                 return true;
             }
             if(isDirection(action)){
@@ -325,25 +1018,215 @@ final class ArcadeView extends View {
         return remoteGames.onKeyDown(screen,action,now);
     }
 
+    /* ---------- v0.2.5.1 大厅：三 Tab（我的游戏 / 市场 / 设置）+ 下载介绍卡 ---------- */
+
+    private GameMetadata metaOf(int gameId) {
+        int slot=GameCatalog.slotOfGame(gameId);
+        return slot<0?null:GameCatalog.metaOfSlot(slot);
+    }
+
+    /** 「我的游戏」：收藏优先，其后是其余可玩的游戏；在线 ROM 只有就绪才出现。 */
+    private int[] hallMineIds() {
+        ArrayList<Integer> registered=new ArrayList<>();
+        for(int slot=0;slot<GameCatalog.slots();slot++)registered.add(GameCatalog.gameOfSlot(slot));
+        ArrayList<Integer> available=new ArrayList<>();
+        for(Integer id:registered){
+            if(metaOf(id)==null)continue;
+            if(RomLibrary.isOnlineId(id)&&library.state(id)!=HallCardText.READY)continue;
+            available.add(id);
+        }
+        return HallModel.order(registered,hall.favorites(),available);
+    }
+
+    /** 「市场」：在线 ROM 白名单的全部条目，含已就绪（就绪卡给的是「进入游戏」）。 */
+    private int[] hallMarketIds() {
+        ArrayList<Integer> ids=new ArrayList<>();
+        for(int id=RomLibrary.BASE_ID;id<RomLibrary.BASE_ID+RomLibrary.CAPACITY;id++){
+            if(RomLibrary.entry(id)!=null)ids.add(id);
+        }
+        int[] out=new int[ids.size()];
+        for(int i=0;i<out.length;i++)out[i]=ids.get(i);
+        return out;
+    }
+
+    private void hallRefresh() {
+        if(hall==null)return;
+        hall.setMineIds(hallMineIds());
+        hall.setMarketIds(hallMarketIds());
+        hall.setReadyIds(hallMarketIds());
+        int count=hall.cardCount();
+        if(count==0)hall.setCardIndex(0);
+        else if(hall.cardIndex()>=count)hall.setCardIndex(count-1);
+        selected=hall.cardIndex();
+    }
+
+    private void hallToggleFavorite(int id) {
+        hall.toggleFavorite(id);
+        prefs.edit().putString("fav_ids",hall.persist()).apply();
+        hallRefresh();
+    }
+
+    /** 音效总开关：暂停面板与设置页写的是同一个 sound_on。 */
+    private void setGameSound(boolean on) {
+        soundOn=on;
+        prefs.edit().putBoolean("sound_on",on).apply();
+        nes.setSound(on);
+        pauseDialog.setSound(on);
+        invalidate();
+    }
+
     private void startSelected() {
-        resetController();screen=selected+1;
+        if(intro.visible()){handleIntroAction();return;}
+        if(hall.tabFocused()){hall.setTabFocused(false);scrollToSelected();invalidate();return;}
+        if(hall.tab()==HallModel.TAB_SETTINGS){
+            activateSettingRow(hall.cardIndex());
+            scrollToSelected();
+            invalidate();
+            return;
+        }
+        int id=hall.selectedId();
+        if(id<=0)return;
+        if(RomLibrary.isOnlineId(id)&&library.state(id)!=HallCardText.READY){
+            /* v0.2.5.1: 没下载先进介绍卡，不再直接跳进模拟器报「ROM 不存在」。 */
+            intro.open(id,library.state(id));
+            intro.sync(library.state(id),library.percent(id),library.error(id));
+            invalidate();
+            return;
+        }
+        startGame(id);
+    }
+
+    private void startGame(int id) {
+        resetController();screen=id;
         if(screen==SNAKE)startSnake();else if(screen==TANKS)startTanks();
+        else if(!WebGameModule.isWeb(screen)&&NesGameModule.isNes(screen)){
+            /* A5.2: 只有文件落盘且体积与索引一致才启动；否则先下载，卡片自己显示进度。 */
+            if(RomLibrary.isOnlineId(screen)&&!library.prepare(screen)){invalidate();return;}
+            nes.setRom(screen);nes.start(SystemClock.uptimeMillis());
+            /* v0.2.5.1: 启动失败（核心缺失/ROM 损坏/原生库异常）就直接回大厅，不再让玩家看到黑屏。 */
+            if(nes.blocked()){
+                hallWarning=nes.message();
+                screen=MENU;menuScroll=0f;
+                invalidate();
+            }
+        }
+        else if(WebGameModule.isWeb(screen)){
+            /* v0.2.5.4: 3 款网页游戏（小恐龙 / GamesOnTV / Surf；17 Flappy Bird 已下架）—— 主路径内嵌 WebView，失败才退到系统浏览器。 */
+            if(!WebGameModule.openEmbedded(getContext(),screen))WebGameModule.openExternal(getContext(),screen);
+            screen=MENU;
+        }
         else remoteGames.start(screen,SystemClock.uptimeMillis());
         invalidate();
     }
-    private void moveMenuSelection(int key) {
-        if(key==KeyEvent.KEYCODE_DPAD_LEFT&&selected%3>0)selected--;
-        else if(key==KeyEvent.KEYCODE_DPAD_RIGHT&&selected%3<2)selected++;
-        else if(key==KeyEvent.KEYCODE_DPAD_UP&&selected>=3)selected-=3;
-        else if(key==KeyEvent.KEYCODE_DPAD_DOWN&&selected<12)selected=Math.min(12,selected+3);
+
+    private void handleIntroAction() {
+        int id=intro.gameId();
+        switch(intro.activate()){
+            case DownloadIntroCard.ACT_DOWNLOAD:
+            case DownloadIntroCard.ACT_RETRY:
+                library.prepare(id);
+                intro.sync(library.state(id),library.percent(id),library.error(id));
+                break;
+            case DownloadIntroCard.ACT_CANCEL:
+                library.cancel(id);
+                intro.close();
+                break;
+            case DownloadIntroCard.ACT_BACKGROUND:
+            case DownloadIntroCard.ACT_CLOSE:
+                intro.close();
+                break;
+            case DownloadIntroCard.ACT_ENTER:
+                intro.close();
+                startGame(id);
+                break;
+            case DownloadIntroCard.ACT_FAVORITE:
+                hallToggleFavorite(id);
+                intro.sync(library.state(id),library.percent(id),library.error(id));
+                break;
+            default:break;
+        }
+        hallRefresh();
         invalidate();
     }
+
+    private void activateSettingRow(int row) {
+        if(SettingsPage.action(row)==SettingsPage.ACTION_CHECK_UPDATE){
+            hallWarning="当前版本 v"+BuildConfig.VERSION_NAME+"（已是最新）";
+            invalidate();
+            return;
+        }
+        if(!SettingsPage.toggle(row))return;
+        if(row==SettingsPage.ROW_ACCELERATOR)library.toggleAccelerator();
+        else if(row==SettingsPage.ROW_KEY_DEBUG){
+            /* v0.2.5.4: 默认关；开/关互切必须与 keyDebugOn() 用同一个默认值。 */
+            prefs.edit().putBoolean("key_debug",!prefs.getBoolean("key_debug",false)).apply();
+            syncPadState();
+        }
+        else if(row==SettingsPage.ROW_SOUND)setGameSound(!soundOn);
+        /* v0.2.5.2: 设置页这一行改的是手机虚拟按键样式，和暂停面板同一套状态。 */
+        else if(row==SettingsPage.ROW_PAD_STYLE)togglePadStickStyle();
+        invalidate();
+    }
+
+    private void moveMenuSelection(int key) {
+        if(intro.visible()){
+            if(key==KeyEvent.KEYCODE_DPAD_LEFT)intro.moveLeft();
+            else if(key==KeyEvent.KEYCODE_DPAD_RIGHT)intro.moveRight();
+            invalidate();
+            return;
+        }
+        if(key==KeyEvent.KEYCODE_DPAD_LEFT)hall.moveLeft();
+        else if(key==KeyEvent.KEYCODE_DPAD_RIGHT)hall.moveRight();
+        else if(key==KeyEvent.KEYCODE_DPAD_UP)hall.moveUp();
+        else if(key==KeyEvent.KEYCODE_DPAD_DOWN)hall.moveDown();
+        selected=hall.cardIndex();
+        scrollToSelected();
+        invalidate();
+    }
+
+    private float hallContentHeight() {
+        if(hall.tab()==HallModel.TAB_SETTINGS)
+            return SettingsPage.rowTop(SettingsPage.ROW_COUNT-1)+SettingsPage.rowHeight();
+        return HallModel.contentHeight(hall.ids().length);
+    }
+
+    /* Keep the focused card inside the visible window while the hall scrolls. */
+    private void scrollToSelected() {
+        float top,bottom,limit=menuLimit();
+        if(hall.tab()==HallModel.TAB_SETTINGS){
+            top=SettingsPage.rowTop(hall.cardIndex());
+            bottom=top+SettingsPage.rowHeight();
+        }else{
+            top=hall.cardY(hall.cardIndex());
+            bottom=top+GameCatalog.CARD_H;
+        }
+        if(top-menuScroll<MENU_TOP+12f)menuScroll=Math.max(0f,Math.min(limit,top-MENU_TOP-12f));
+        else if(bottom-menuScroll>MENU_BOTTOM-12f)menuScroll=Math.max(0f,Math.min(limit,bottom-MENU_BOTTOM+12f));
+    }
     @Override public boolean onKeyUp(int key,KeyEvent event) {
+        if(hallExit.isVisible())return true;
+        if(cardMenu.visible())return true;
+        /* v0.2.5.4: 手柄 A 抬起 —— 没触发长按才算"单击进入游戏"，长按已经弹过卡片详情。 */
+        if(screen==MENU&&key==KeyEvent.KEYCODE_BUTTON_A&&cardHoldArmed&&!cardHoldTouch){
+            boolean fired=cardHoldFired;
+            clearCardHold();
+            if(!fired)startSelected();
+            invalidate();
+            return true;
+        }
+        /* v0.2.5.6（1219 反馈 1）：菜单键的抬手由 tickMenuTap 负责，这里不重复送一次 up。 */
+        if(NesGameModule.isNes(screen)&&!pauseDialog.visible()&&KeyDiagnostics.isMenuAlias(key)){
+            if(key!=KeyEvent.KEYCODE_BUTTON_START && menuTapAt!=0)return true;
+            return nesKeyUp(key,event);
+        }
+        /* v0.2.5.6（1219 反馈 3）：被浮层吃掉的遥控器方向键/确认键，抬手也必须由浮层收尾。 */
+        if(tvPadKeyUp(key,event))return true;
+        if(NesGameModule.isNes(screen)&&!pauseDialog.visible())return nesKeyUp(key,event);
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean handled=gamepadInput.onKeyUp(event);
         input.release(event.getDeviceId(),key);
         int action=ArcadeInput.map(screen,key,controller);
-        if(screen>=RemoteMiniGames.TETRIS && action!=ArcadeInput.NONE)
+        if(screen>=RemoteMiniGames.TETRIS && !NesGameModule.isNes(screen) && action!=ArcadeInput.NONE)
             handled=remoteGames.onKeyUp(screen,action,SystemClock.uptimeMillis()) || handled;
         return handled || action!=ArcadeInput.NONE || super.onKeyUp(key,event);
     }
@@ -353,17 +1236,45 @@ final class ArcadeView extends View {
 
     @Override public boolean onGenericMotionEvent(MotionEvent event) {
         if(event.isFromSource(InputDevice.SOURCE_MOUSE)){
+            if(event.getActionMasked()==MotionEvent.ACTION_SCROLL && screen==MENU){
+                scrollMenu(-event.getAxisValue(MotionEvent.AXIS_VSCROLL)*70f);
+                return true;
+            }
             if(event.getActionMasked()==MotionEvent.ACTION_HOVER_MOVE || event.getActionMasked()==MotionEvent.ACTION_MOVE)
                 return pointerMove(event) || super.onGenericMotionEvent(event);
             return super.onGenericMotionEvent(event);
         }
         if(gamepadInput.onGenericMotionEvent(event)){
-            if(screen!=TANKS && screen!=RemoteMiniGames.PLANE_WARS && screen!=RemoteMiniGames.BRICK_BREAKER){
+            /* v0.2.5.9: 管理弹窗可见时方向键只用来切按钮，必须在这里先返回；
+               否则 MENU 屏的 dispatchAction 会把方向变成大厅移动/切 Tab。 */
+            if(cardMenu.visible()){
+                float mx=gamepadInput.movementX(),my=gamepadInput.movementY();
+                int next=Math.max(Math.abs(mx),Math.abs(my))<.45f?-1:Math.abs(mx)>=Math.abs(my)?
+                    (mx>0?KeyEvent.KEYCODE_DPAD_RIGHT:KeyEvent.KEYCODE_DPAD_LEFT):
+                    (my>0?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);
+                if(next!=-1&&next!=navigationDirection){
+                    /* 弹窗按钮只有一行，上下与左右等价：向上/向左为前一个，向下/向右为后一个。 */
+                    cardMenu.move(next==KeyEvent.KEYCODE_DPAD_LEFT||next==KeyEvent.KEYCODE_DPAD_UP?-1:1);
+                }
+                navigationDirection=next;
+                invalidate();
+                return true;
+            }
+            /* v0.2.5.8（修法A）：暂停面板可见时方向优先归面板，任何游戏屏都必须走到这里，
+               否则 TANKS / PLANE_WARS / BRICK_BREAKER 面板里摇杆同样失灵。 */
+            if(pauseDialog.visible()||(screen!=TANKS && screen!=RemoteMiniGames.PLANE_WARS && screen!=RemoteMiniGames.BRICK_BREAKER)){
                 float x=gamepadInput.movementX(),y=gamepadInput.movementY();
                 int next=Math.max(Math.abs(x),Math.abs(y))<.45f?-1:Math.abs(x)>=Math.abs(y)?
                     (x>0?KeyEvent.KEYCODE_DPAD_RIGHT:KeyEvent.KEYCODE_DPAD_LEFT):
                     (y>0?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);
-                if(next!=navigationDirection&&next!=-1)dispatchAction(ArcadeInput.map(screen,next,true),SystemClock.uptimeMillis());
+                /* v0.2.5.7（修法B）：NES 的方向不再靠轴事件续命，由 onDraw 每帧采样电平驱动，
+                   这里只保留大厅 / 小游戏的方向跳格。
+                   v0.2.5.8（修法A）：暂停面板可见时方向归面板，不能再被 NES 分支吞掉。 */
+                if(NesGameModule.isNes(screen)&&!pauseDialog.visible()){
+                    /* 摇杆方向交给电平采样，事件本身不再派发动作。 */
+                }else if(next!=navigationDirection&&next!=-1){
+                    dispatchAction(ArcadeInput.map(screen,next,true),SystemClock.uptimeMillis());
+                }
                 navigationDirection=next;
             }
             return true;
@@ -375,9 +1286,12 @@ final class ArcadeView extends View {
         return super.onHoverEvent(event);
     }
     private boolean pointerMove(MotionEvent event) {
+        if(pauseDialog.visible())return true;
         viewport.resize(getWidth(),getHeight());
         float x=viewport.x(event.getX()),y=viewport.y(event.getY());
-        if(screen==MENU){int card=GameCatalog.cardAt(x,y);if(card>=0){selected=card;invalidate();}return true;}
+        /* v0.2.5.1: 悬停命中也按当前 Tab 走 hall，避免三 Tab 下高亮落到别的列表。 */
+        if(screen==MENU){int card=cardAtHall(x,y);if(card>=0){selected=card;invalidate();}return true;}
+        if(NesGameModule.isNes(screen))return true;
         return remoteGames.onPointerMove(screen,x,y);
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -386,32 +1300,74 @@ final class ArcadeView extends View {
         if(!mouse&&!touch)return super.onTouchEvent(event);
         viewport.resize(getWidth(),getHeight());
         float x=viewport.x(event.getX()),y=viewport.y(event.getY());
+        if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
+        if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
+        if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
+        /* v0.2.5.4: 两套虚拟按键各按各的开关接触摸；电视三键浮层在触摸/鼠标下也能点。 */
+        if(tvPadVisible()&&tvPad.handleTouch(x,y,event.getActionMasked(),tvPadSink)){invalidate();return true;}
+        if(phonePadVisible()&&virtualPad.handleTouch(event,viewport,virtualSink))return true;
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 if(mouse&&!event.isButtonPressed(MotionEvent.BUTTON_PRIMARY))return false;
-                requestFocus();pointerDown=true;pointerDownScreen=screen;pointerDownCard=GameCatalog.cardAt(x,y);
+                requestFocus();pointerDown=true;pointerDownScreen=screen;
+                pointerDownTab=(screen==MENU&&!intro.visible())?hallTabAt(x,y):-1;
+                pointerDownCard=pointerDownTab>=0?-3:(intro.visible()?-2:cardAtHall(x,y));
+                menuDownY=menuLastY=y;menuDragging=false;
+                /* v0.2.5.4: 手指按在游戏卡片上就进入长按监视，500ms 后弹详情（hookKeyHold）。 */
+                if(screen==MENU&&pointerDownCard>=0)armCardHold(true);else clearCardHold();
                 pointerMove(event);return true;
-            case MotionEvent.ACTION_MOVE: return pointerMove(event) || pointerDown;
+            case MotionEvent.ACTION_MOVE:
+                if(screen==MENU){
+                    if(Math.abs(y-menuDownY)>MENU_DRAG_SLOP)menuDragging=true;
+                    if(menuDragging){clearCardHold();scrollMenu(menuLastY-y);menuLastY=y;return true;}
+                }
+                return pointerMove(event) || pointerDown;
             case MotionEvent.ACTION_UP:
                 if(!pointerDown)return false;
                 pointerDown=false;
+                if(menuDragging){menuDragging=false;return true;}
                 if(screen!=pointerDownScreen)return true;
-                if(screen==MENU){int card=GameCatalog.cardAt(x,y);if(card>=0&&card==pointerDownCard){performClick();selected=card;startSelected();}return true;}
+                if(screen==MENU){
+                    /* v0.2.5.4: 长按已经弹过卡片详情，抬手就不要再进游戏。 */
+                    boolean longFired=cardHoldFired;
+                    clearCardHold();
+                    if(longFired)return true;
+                    /* v0.2.5.1: 下载介绍卡是覆盖层，先让它吃触摸；卡不在时才把触摸交给 Tab。 */
+                    if(intro.visible()){
+                        int slot=intro.buttonAt(x,y);
+                        if(slot>=0){performClick();intro.focus(slot);startSelected();}
+                        return true;
+                    }
+                    int tapTab=hallTabAt(x,y);
+                    if(tapTab>=0){
+                        if(tapTab==pointerDownTab){performClick();selectHallTab(tapTab);}
+                        return true;
+                    }
+                    int card=cardAtHall(x,y);
+                    if(card>=0&&card==pointerDownCard){performClick();hall.setTabFocused(false);hall.setCardIndex(card);selected=card;startSelected();}
+                    return true;
+                }
                 if(GameCatalog.mouse(screen)){
-                    if(GameCatalog.inside(x,y,990,662,108,40)){performClick();handleBack();return true;}
-                    if(GameCatalog.inside(x,y,1112,662,128,40)){performClick();remoteGames.onKeyDown(screen,KeyEvent.KEYCODE_MENU,SystemClock.uptimeMillis());resetController();return true;}
+                    if(GameCatalog.inside(x,y,1112,662,128,40)){performClick();openPause();return true;}
                     return remoteGames.onPointerClick(screen,x,y,SystemClock.uptimeMillis());
                 }
                 return false;
-            case MotionEvent.ACTION_CANCEL: pointerDown=false;return true;
+            case MotionEvent.ACTION_CANCEL: pointerDown=false;clearCardHold();return true;
             default:return super.onTouchEvent(event);
         }
     }
     @Override public boolean performClick(){super.performClick();return true;}
+    private void handlePauseTouch(MotionEvent event,float x,float y) {
+        if(event.getActionMasked()!=MotionEvent.ACTION_UP)return;
+        int item=pauseDialog.itemAt(x,y);
+        if(item<0)return;
+        performClick();
+        pauseDialog.select(item);
+        activatePauseItem(SystemClock.uptimeMillis());
+    }
     private void drawMouseButtons(Canvas c) {
-        card(c,990,662,108,40,false);card(c,1112,662,128,40,false);
-        text(c,"回大厅",1010,689,18,MINT,false);
-        text(c,remoteGames.isPaused()?"继续":"暂停",1154,689,18,MINT,false);
+        card(c,1112,662,128,40,false);
+        text(c,"菜单",1154,689,18,MINT,false);
     }
     private void drawDevices(Canvas c,int mask,float x,float y) {
         for(int kind:new int[]{GameCatalog.REMOTE,GameCatalog.KEYBOARD,GameCatalog.GAMEPAD,GameCatalog.MOUSE}){
@@ -424,14 +1380,266 @@ final class ArcadeView extends View {
             p.setStyle(Paint.Style.FILL);x+=43;
         }
     }
+    /**
+     * A5.1: Activity 层兜底投递 —— 系统或厂商把菜单键吞掉时，这里按"菜单别名"再处理一次。
+     * 不伪造修复：只有 Activity 未消费时才走到这里，投递次数由 MainActivity 记进诊断日志。
+     */
+    boolean deliverMenuKey(KeyEvent event) {
+        if (event == null) return false;
+        int keyCode = event.getKeyCode();
+        if (!KeyDiagnostics.isMenuAlias(keyCode)) return false;
+        lastKeyCode = keyCode;
+        KeyDiagnostics.countSwallow();
+        /* v0.2.5.4: 兜底投递也走 onKeyDown/onKeyUp 那条路，这样 START 的短按透传与
+           长按 500ms 弹面板在"主路径"和"兜底路径"上完全一致（以前这里只发 START down，
+           长按永远等不到计时，等于模拟器里按菜单没有反馈）。 */
+        if (screen == MENU) {
+            if (event.getAction() == KeyEvent.ACTION_UP) { invalidate(); return true; }
+            openCardMenu();
+            return true;
+        }
+        if (NesGameModule.isNes(screen) && !pauseDialog.visible()) {
+            /* v0.2.5.6（1219 反馈 1）：兜底路径直接复用主路径，菜单键"只算一次 START 短按"
+               在两条路上行为一致，不再各写一套。 */
+            return event.getAction() == KeyEvent.ACTION_UP
+                    ? onKeyUp(keyCode, event)
+                    : onKeyDown(keyCode, event);
+        }
+        if (event.getAction() == KeyEvent.ACTION_UP) { invalidate(); return true; }
+        openPause();
+        return true;
+    }
+
     void pauseForBackground() {
         long now=SystemClock.uptimeMillis();
-        if(screen!=MENU)paused=true;
-        remoteGames.pause(now);resetController();invalidate();
+        if(screen!=MENU){paused=true;pauseDialog.open();}
+        remoteGames.pause(now);
+        if(NesGameModule.isNes(screen))nes.pause(now);
+        resetController();invalidate();
     }
     void resetController() {
         gamepadInput.reset();input.clear();navigationDirection=-1;pointerDown=false;
+        virtualPad.releaseAll(virtualSink);
+        tvPad.releaseAll(tvPadSink);
+        tvPadHeldKeys.clear();
+        menuTapAt=0;
         remoteGames.releaseInputs();
+        nes.releaseInputs();
+    }
+
+    /* ---------------- v0.2.5.2: 大厅菜单键 → 卡片详情 ---------------- */
+
+    /**
+     * 1219 定义：大厅里菜单键只用来打开「已安装游戏」的卡片详情。
+     * 未下载 / 下载中的市场卡片不响应；介绍卡、退出提示开着时也不抢焦点。
+     */
+    private void openCardMenu() {
+        if (intro.visible() || hallExit.isVisible()) return;
+        if (hall.tab() == HallModel.TAB_SETTINGS) return;
+        if (hall.tabFocused()) return;
+        int id = hall.selectedId();
+        if (id <= 0 || metaOf(id) == null) return;
+        if (RomLibrary.isOnlineId(id) && library.state(id) != HallCardText.READY) return;
+        cardMenu.open(id);
+        /* v0.2.5.5: 记下呼出时刻，紧跟其后的那次抬手不算"点空白关闭"。 */
+        cardMenuOpenedAt = SystemClock.uptimeMillis();
+        invalidate();
+    }
+
+    private void handleCardMenuKey(int keyCode) {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE
+                || KeyDiagnostics.isMenuAlias(keyCode)) {
+            cardMenu.close(); invalidate(); return;
+        }
+        /* v0.2.5.9: 上下左右都能切按钮，只有上下键的遥控器也能操作弹窗。 */
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            cardMenu.move(-1); invalidate(); return;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            cardMenu.move(1); invalidate(); return;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            activateCardMenuItem();
+        }
+    }
+
+    private void handleCardMenuTouch(MotionEvent event, float x, float y) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            int item = cardMenu.tapAt(x, y);
+            if (item >= 0) invalidate();
+            else if (cardMenu.outside(x, y)) { cardMenu.close(); invalidate(); }
+            return;
+        }
+        if (action != MotionEvent.ACTION_UP) return;
+        /*
+         * v0.2.5.5: 呼出弹窗的那一根手指抬手，不能被当成"点了空白处"。
+         * 以前长按 500ms 弹出详情、手指一松弹窗立刻关掉，用户根本来不及点。
+         */
+        if (SystemClock.uptimeMillis() - cardMenuOpenedAt < CARD_MENU_GRACE_MS) return;
+        int item = cardMenu.itemAt(x, y);
+        if (item < 0) {
+            if (cardMenu.outside(x, y)) { cardMenu.close(); invalidate(); }
+            return;
+        }
+        performClick();
+        activateCardMenuItem();
+    }
+
+    private void activateCardMenuItem() {
+        int id = cardMenu.gameId();
+        int result = cardMenu.activate();
+        if (result == GameCardMenu.RESULT_TOGGLE_FAVORITE) {
+            hallToggleFavorite(id);
+            cardMenu.close();
+        } else if (result == GameCardMenu.RESULT_ENTER) {
+            cardMenu.close();
+            startGame(id);
+        } else if (result == GameCardMenu.RESULT_CONFIRM_REMOVE) {
+            /* 二次确认之后才真正删本机 ROM；确认前只是把面板切成确认态。 */
+            cardMenu.close();
+            removeGame(id);
+        }
+        invalidate();
+    }
+
+    /** v0.2.5.2: 移除已安装游戏 —— 删本机 ROM 与残留 .part，卡片回到「未下载」，市场可再下载。 */
+    private void removeGame(int id) {
+        GameMetadata meta = metaOf(id);
+        String name = meta == null ? ("游戏 " + id) : meta.name;
+        if (!RomLibrary.isOnlineId(id)) {
+            /* 预置 ROM 随包发布，删了补不回来，这里只提示不真删。 */
+            hallWarning = name + " 是预置游戏，不能移除";
+            hallRefresh();
+            invalidate();
+            return;
+        }
+        if (library.remove(id)) hallWarning = "已移除 " + name + "（市场里可重新下载）";
+        else hallWarning = "移除失败 " + name + "：本机 ROM 没有删掉";
+        hallRefresh();
+        invalidate();
+    }
+
+    /** A2: opening the panel freezes the game and drops every held button. */
+    private void openPause() {
+        if(screen==MENU)return;
+        long now=SystemClock.uptimeMillis();
+        syncPadState();
+        pauseDialog.setSound(soundOn);
+        pauseDialog.open();
+        paused=true;lastTankStep=lastMove=now;
+        remoteGames.pause(now);
+        if(NesGameModule.isNes(screen))nes.pause(now);
+        resetController();
+        invalidate();
+    }
+
+    /** A2: closing the panel means continue; only 返回大厅 leaves the game. */
+    private void closePause() {
+        long now=SystemClock.uptimeMillis();
+        pauseDialog.close();
+        paused=false;lastTankStep=lastMove=now;
+        if(NesGameModule.isNes(screen))nes.resume(now);
+        else if(screen>=RemoteMiniGames.TETRIS)remoteGames.resume(now);
+        resetController();
+        invalidate();
+    }
+
+    private void restartGame(long now) {
+        pauseDialog.close();
+        paused=false;over=false;tankWon=false;
+        resetController();
+        if(screen==SNAKE)startSnake();
+        else if(screen==TANKS){tankLevel=1;startTanks();}
+        else if(NesGameModule.isNes(screen)){nes.setRom(screen);nes.restart(now);invalidate();}
+        else{remoteGames.start(screen,now);invalidate();}
+    }
+
+    private void exitToHall() {
+        pauseDialog.close();
+        if(NesGameModule.isNes(screen))nes.stop();
+        resetController();
+        screen=MENU;paused=over=false;
+        scrollToSelected();
+        invalidate();
+    }
+
+    private boolean handlePauseAction(int action,long now) {
+        if(action==KeyEvent.KEYCODE_MENU)return true;
+        if(isDirection(action)){
+            int dx=action==KeyEvent.KEYCODE_DPAD_LEFT?-1:(action==KeyEvent.KEYCODE_DPAD_RIGHT?1:0);
+            int dy=action==KeyEvent.KEYCODE_DPAD_UP?-1:(action==KeyEvent.KEYCODE_DPAD_DOWN?1:0);
+            pauseDialog.move(dx,dy);invalidate();return true;
+        }
+        if(action==KeyEvent.KEYCODE_DPAD_CENTER){activatePauseItem(now);return true;}
+        return true;
+    }
+
+    private void activatePauseItem(long now) {
+        switch(pauseDialog.activate()){
+            case PauseDialog.RESULT_CONTINUE: closePause(); break;
+            case PauseDialog.RESULT_RESTART: restartGame(now); break;
+            case PauseDialog.RESULT_EXIT_KEEP: exitToHall(); break;
+            case PauseDialog.RESULT_EXIT_FRESH:
+                /* 「返回大厅·重新」：先丢存档再退出，下次进游戏从标题画面开始。 */
+                if(NesGameModule.isNes(screen))nes.discardState();
+                exitToHall();
+                break;
+            case PauseDialog.RESULT_TOGGLE_SOUND:
+                setGameSound(!soundOn);
+                pauseDialog.setSound(soundOn);
+                break;
+            case PauseDialog.RESULT_TOGGLE_PAD:
+                /* v0.2.5.2: 这一格就是一个显隐开关，同时管电视浮层与手机虚拟键。 */
+                /* v0.2.5.4: 电视上管三键浮层，手机上管九键虚拟键。 */
+                setPadOn(!padOnForDevice());
+                break;
+            case PauseDialog.RESULT_TOGGLE_PAD_STYLE:
+                /* v0.2.5.2: 手机虚拟按键在方向键 / 摇杆之间切换（旧版切了没反应，因为改的是电视三态）。 */
+                togglePadStickStyle();
+                break;
+            default: break;
+        }
+        invalidate();
+    }
+
+    /** B4: virtual buttons reuse the hardware key path, so the input layer never knows the source. */
+    private void injectVirtualKey(int keyCode,boolean down) {
+        if(NesGameModule.isNes(screen)){injectNesVirtualKey(keyCode,down);return;}
+        int action=ArcadeInput.map(screen,keyCode,false);
+        if(action==ArcadeInput.NONE)return;
+        if(!down){
+            input.release(VirtualPadInput.VIRTUAL_DEVICE,keyCode);
+            if(screen>=RemoteMiniGames.TETRIS)remoteGames.onKeyUp(screen,action,SystemClock.uptimeMillis());
+            return;
+        }
+        long now=SystemClock.uptimeMillis();
+        input.press(VirtualPadInput.VIRTUAL_DEVICE,keyCode,action);
+        dispatchAction(action,now);
+        invalidate();
+    }
+
+    /**
+     * A4 on the phone: the virtual pad repeats the same B/A/START meaning instead of
+     * falling through {@link ArcadeInput}, where B would degrade into BACK.
+     */
+    private void injectNesVirtualKey(int keyCode,boolean down) {
+        long now=SystemClock.uptimeMillis();
+        if(pauseDialog.visible()){
+            /* A2 on the phone: while the panel is open the pad drives the menu, as a remote would */
+            if(down){
+                int action=keyCode==KeyEvent.KEYCODE_BUTTON_A?KeyEvent.KEYCODE_DPAD_CENTER:keyCode;
+                handlePauseAction(action,now);
+            }
+            return;
+        }
+        int bit=NesGameModule.bit(keyCode,false);
+        if(bit==NesGameModule.KEY_NONE)return;
+        if(bit==NesGameModule.KEY_CANCEL){if(down)handleBack();return;}
+        if(bit==NesGameModule.BIT_START){if(down){startDownAt=now;startPauseFired=false;}else startDownAt=0;}
+        if(down)nes.onKeyDown(bit,now);else nes.onKeyUp(bit,now);
+        invalidate();
     }
 
     private static final class Bullet {
