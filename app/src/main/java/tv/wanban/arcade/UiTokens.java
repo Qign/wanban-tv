@@ -151,7 +151,8 @@ final class UiTokens {
     /* ---------- 由规范值派生的布局，避免各绘制类各算一套 ---------- */
 
     /** 内容区左边线 = 导航栏宽 + 内容区左内边距。 */
-    static final float CONTENT_LEFT = NAV_RAIL_W + CONTENT_PAD_LEFT;
+    /* v4：左侧竖排导航取消，内容左线直接取设计稿的 128px 画板边距（= 64dp）。 */
+    static final float CONTENT_LEFT = 128f * BOARD_TO_DESIGN;
     /** 内容区右边线 = 画板宽 - 页面安全边距。 */
     static final float CONTENT_RIGHT = DESIGN_W - PAGE_MARGIN;
     /** 内容区宽度。 */
@@ -225,4 +226,36 @@ final class UiTokens {
     static final int PAD_FILL_SOFT = 0x8D2C3341;
     /** 按键描边：OUTLINE 60%。 */
     static final int PAD_EDGE = 0x992C3341;
+
+    /* ---------- 顶部横向导航栏（v4 · 88px 画板高，替换左侧 104px 竖排 rail） ---------- */
+    /** 顶栏高度：88px 画板 = 58.67 设计 px（44dp）。 */
+    static final float TOPBAR_H = 88f * BOARD_TO_DESIGN;
+    /** 顶栏底部分隔线厚度。 */
+    static final float TOPBAR_LINE_H = 1f;
+    /** 顶栏底色 #0D1017，比背景略亮一档。 */
+    static final int TOPBAR_BG = 0xFF0D1017;
+    /** 顶栏底部分隔线 #1A1F29。 */
+    static final int TOPBAR_LINE = 0xFF1A1F29;
+    /** logo 方块：(32,22) 44×44，圆角 12。 */
+    static final float TOPBAR_LOGO_X = 32f * BOARD_TO_DESIGN;
+    static final float TOPBAR_LOGO_Y = 22f * BOARD_TO_DESIGN;
+    static final float TOPBAR_LOGO_SIZE = 44f * BOARD_TO_DESIGN;
+    static final float TOPBAR_LOGO_RADIUS = 12f * BOARD_TO_DESIGN;
+    static final float TOPBAR_LOGO_TEXT = 22f * BOARD_TO_DESIGN;
+    /** 品牌名「玩伴 TV」左线 x=88。 */
+    static final float TOPBAR_BRAND_X = 88f * BOARD_TO_DESIGN;
+    /** 顶栏文字基线：54 画板 px。 */
+    static final float TOPBAR_TEXT_Y = 54f * BOARD_TO_DESIGN;
+    /** 导航项文字左线：我的游戏 216 / 市场 328 / 设置 408。 */
+    static final float TOPBAR_ITEM_X_0 = 216f * BOARD_TO_DESIGN;
+    static final float TOPBAR_ITEM_X_1 = 328f * BOARD_TO_DESIGN;
+    static final float TOPBAR_ITEM_X_2 = 408f * BOARD_TO_DESIGN;
+    /** 导航项触摸热区上下留白。 */
+    static final float TOPBAR_HIT_PAD = 12f * BOARD_TO_DESIGN;
+    /** 选中指示条：48×3，位于导航项文字下方 y=85。 */
+    static final float TOPBAR_UNDERLINE_W = 48f * BOARD_TO_DESIGN;
+    static final float TOPBAR_UNDERLINE_H = 3f * BOARD_TO_DESIGN;
+    static final float TOPBAR_UNDERLINE_Y = 85f * BOARD_TO_DESIGN;
+    /** 时钟右线 x=1822。 */
+    static final float TOPBAR_CLOCK_RIGHT = 1822f * BOARD_TO_DESIGN;
 }

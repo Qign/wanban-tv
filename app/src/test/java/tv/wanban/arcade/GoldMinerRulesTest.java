@@ -116,11 +116,15 @@ public class GoldMinerRulesTest {
         assertEquals("黄金矿工",GameCatalog.titleOfSlot(slot));
         assertEquals("金",GameCatalog.iconOfSlot(slot));
         assertEquals(13,GameCatalog.gameOfSlot(slot));
-        /* v0.2.4 grew the card to fit a second line, so derive the row instead of
-           hardcoding it: 8 rows of CARD_H plus the row gap, top edge included. */
-        float rowY=GameCatalog.CARD_TOP+7*(GameCatalog.CARD_H+GameCatalog.CARD_GAP_Y);
+        /* v0.2.6.4 switched to the v4 four-column grid, so derive the row from COLUMNS
+           instead of hardcoding it. */
+        int row=slot/GameCatalog.COLUMNS;
+        int col=slot%GameCatalog.COLUMNS;
+        float rowY=GameCatalog.CARD_TOP+row*(GameCatalog.CARD_H+GameCatalog.CARD_GAP_Y);
         assertEquals(rowY,GameCatalog.cardY(slot),0f);
-        assertEquals(slot,GameCatalog.cardAt(232,rowY+40f,0f));
+        assertEquals(slot,GameCatalog.cardAt(
+                GameCatalog.CARD_LEFT+col*(GameCatalog.CARD_W+GameCatalog.CARD_GAP_X)+40f,
+                rowY+40f,0f));
         assertEquals(GameCatalog.meta(13).devices,GameCatalog.devicesOfSlot(slot));
         assertTrue((GameCatalog.devices(13)&GameCatalog.REMOTE)!=0);
         assertFalse(GameCatalog.immersive(13));assertFalse(GameCatalog.mouse(13));

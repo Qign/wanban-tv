@@ -1,6 +1,5 @@
 package tv.wanban.arcade;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -14,8 +13,9 @@ import java.nio.file.Files;
 import org.junit.Test;
 
 /**
- * v0.3.0 UI v4：导航文字按控件中心居中、C 板筛选 chips、Hero 让位、手机虚拟按键黄金区。
- * <p>只测纯数据、纯几何与源码语义断言（沿用 HallConsistencyTest 的读源码方式），不依赖 Android 运行时。
+ * v0.2.6.4 UI v4（C 板）：顶部横向导航、收藏/全部两分区、322×253 紧凑卡、
+ * 分类角标、无封面水印名、右下支持方式图标组，以及手机虚拟按键黄金区。
+ * <p>只测纯数据、纯几何与源码语义断言，不依赖 Android 运行时。
  */
 public class V030ChangesTest {
 
@@ -55,149 +55,175 @@ public class V030ChangesTest {
         throw new IllegalStateException("方法没有闭合：" + signature);
     }
 
-    /* ---------- 必修 bug：导航文字不再按整屏居中 ---------- */
+    /* ---------- 顶部横向导航取代左侧 rail ---------- */
 
-    @Test public void navRailTitlesCenterOnButtonNotOnScreen() {
-        String body = methodBody(read(ARCADE_VIEW), "void drawNavRail(Canvas c)");
-        assertTrue("导航文字必须走按控件中心居中的 textCenter", body.contains("textCenter("));
-        assertFalse("drawNavRail 不能再传旧的双 boolean center=true（那是按整屏 W 居中）",
-                body.contains("TYPE_CAPTION, on ? PRIMARY : TEXT_MUTED, on, true"));
-    }
-
-    @Test public void textCenterMovesXByHalfTextWidth() {
-        String body = methodBody(read(ARCADE_VIEW),
-                "private void textCenter(Canvas c, String s, float centerX, float y, float size, int color, boolean bold)");
-        assertTrue("textCenter 必须以传入中心点左移半个文字宽度",
-                body.contains("centerX - p.measureText(s) / 2f"));
-    }
-
-    @Test public void wholeScreenCenterCenterHelperIsGone() {
+    @Test public void leftRailIsReplacedByTopBar() {
         String source = read(ARCADE_VIEW);
-        assertFalse("旧的按整屏宽度的居中实现必须消失", source.contains("(W - p.measureText(s)) / 2f"));
-        assertFalse("不应再存在双 boolean 的 text 重载调用",
-                source.matches("(?s).*text\\(c,[^;]*?,\\s*(?:true|false),\\s*true\\s*\\).*"));
-    }
-
-    @Test public void navRailGeometryStillMatchesHitTest() {
-        String draw = methodBody(read(ARCADE_VIEW), "void drawNavRail(Canvas c)");
-        String hit = methodBody(read(ARCADE_VIEW), "int hallTabAt(float x, float y)");
-        for (String token : new String[] {"RAIL_TOP", "RAIL_ITEM_H", "RAIL_ITEM_GAP"}) {
-            assertTrue("绘制缺 " + token, draw.contains(token));
-            assertTrue("命中缺 " + token, hit.contains(token));
+        assertFalse("左侧竖排 rail 绘制必须整体移除", source.contains("private void drawNavRail("));
+        String bar = methodBody(source, "private void drawTopBar(Canvas c)");
+        for (String token : new String[] {"TOPBAR_H", "TOPBAR_LOGO", "TOPBAR_BRAND_X", "TOPBAR_UNDERLINE"}) {
+            assertTrue("顶部导航绘制缺 " + token, bar.contains(token));
         }
+        assertTrue("导航项文案必须走 HallModel.title", bar.contains("HallModel.title(i)"));
     }
 
-    /* ---------- C 板：筛选 chips ---------- */
-
-    @Test public void hallModelExposesFiveCategoryFilters() throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
-        assertEquals(5, readStaticInt(c, "FILTER_COUNT"));
-        assertEquals(0, readStaticInt(c, "FILTER_ALL"));
-        assertEquals(1, readStaticInt(c, "FILTER_FC"));
-        assertEquals(2, readStaticInt(c, "FILTER_WEB"));
-        assertEquals(3, readStaticInt(c, "FILTER_NES"));
-        assertEquals(4, readStaticInt(c, "FILTER_BOARD"));
-        Field titles = c.getDeclaredField("FILTER_TITLES");
-        titles.setAccessible(true);
-        String[] arr = (String[]) titles.get(null);
-        assertEquals(5, arr.length);
-        assertEquals("全部", arr[0]);
-        assertEquals("FC 经典", arr[1]);
-        assertEquals("Web 小游戏", arr[2]);
-        assertEquals("NES", arr[3]);
-        assertEquals("棋牌对战", arr[4]);
+    @Test public void topBarHitTestMatchesDrawGeometry() {
+        String source = read(ARCADE_VIEW);
+        String hit = methodBody(source, "int hallTabAt(float x, float y)");
+        assertTrue("命中必须先卡在导航栏高度内", hit.contains("TOPBAR_H"));
+        assertTrue("命中宽度按实际文字量算", hit.contains("navItemWidth("));
+        assertTrue("命中起点与绘制一致", hit.contains("navItemLeft("));
+        assertTrue("命中要留出触摸余量", hit.contains("TOPBAR_HIT_PAD"));
+        assertFalse("命中不得再引用旧 rail 坐标", hit.contains("RAIL_"));
     }
 
-    @Test public void filterKeepsOnlySameCategoryGames() throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
-        Object model = c.getDeclaredConstructor(String.class).newInstance("");
-        /* 1 = FC 经典（贪吃蛇）、9 = Web 小游戏（小恐龙）、6 = 棋牌（五子棋）、14 = NES ROM。 */
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {1, 9, 6, 14});
-        Method ids = c.getDeclaredMethod("ids");
-        ids.setAccessible(true);
-        assertEquals("默认全部不过滤", 4, ((int[]) ids.invoke(model)).length);
-
-        Method setFilter = c.getDeclaredMethod("setFilter", int.class);
-        setFilter.setAccessible(true);
-        setFilter.invoke(model, readStaticInt(c, "FILTER_FC"));
-        assertArrayEquals(new int[] {1}, (int[]) ids.invoke(model));
-        setFilter.invoke(model, readStaticInt(c, "FILTER_WEB"));
-        assertArrayEquals(new int[] {9}, (int[]) ids.invoke(model));
-        setFilter.invoke(model, readStaticInt(c, "FILTER_NES"));
-        assertArrayEquals(new int[] {14}, (int[]) ids.invoke(model));
-        setFilter.invoke(model, readStaticInt(c, "FILTER_BOARD"));
-        assertArrayEquals(new int[] {6}, (int[]) ids.invoke(model));
-
-        setFilter.invoke(model, readStaticInt(c, "FILTER_ALL"));
-        assertEquals(4, ((int[]) ids.invoke(model)).length);
-    }
-
-    @Test public void chipsTitleFollowsDesignPerTab() throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
-        Object model = c.getDeclaredConstructor(String.class).newInstance("");
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {1, 2, 3});
-        c.getDeclaredMethod("setMarketIds", int[].class).invoke(model, (Object) new int[] {1, 2, 3, 4});
-        Method title = c.getDeclaredMethod("filterTitle", int.class);
-        title.setAccessible(true);
-        Method setTab = c.getDeclaredMethod("setTab", int.class);
-        setTab.setAccessible(true);
-        assertEquals("大厅第一枚 chip 带收藏总数", "全部 3", title.invoke(model, 0));
-        assertEquals("分类 chip 文案与设计稿一致", "FC 经典", title.invoke(model, 1));
-        setTab.invoke(model, 1);
-        assertEquals("市场第一枚 chip 按设计稿写作推荐", "推荐", title.invoke(model, 0));
-        assertEquals("市场分类 chip 与大厅同一维度", "棋牌对战", title.invoke(model, 4));
-    }
-
-    @Test public void switchingFilterReturnsCursorToFirstCard() throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
-        Object model = c.getDeclaredConstructor(String.class).newInstance("");
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {1, 2, 3});
-        c.getDeclaredMethod("setCardIndex", int.class).invoke(model, 2);
-        Method setFilter = c.getDeclaredMethod("setFilter", int.class);
-        setFilter.setAccessible(true);
-        setFilter.invoke(model, 1);
-        assertEquals("换筛选后光标回到第一张", 0, c.getDeclaredMethod("cardIndex").invoke(model));
-    }
-
-    @Test public void navRailMatchesDesignSixtyHeightAndSolidPrimarySelected() throws Exception {
-        String tokens = read(SRC + "UiTokens.java");
-        assertTrue("导航项高必须按设计稿 76px 画板换算", tokens.contains("RAIL_ITEM_H = 76f * BOARD_TO_DESIGN"));
-        assertTrue("导航项宽按设计稿 72px", tokens.contains("RAIL_ITEM_W = 72f * BOARD_TO_DESIGN"));
-        assertTrue("导航项圆角按设计稿 14px", tokens.contains("RAIL_RADIUS = 14f * BOARD_TO_DESIGN"));
-        assertTrue("必须新增 rail 底色 token", tokens.contains("RAIL_BG"));
-        String rail = methodBody(read(ARCADE_VIEW), "private void drawNavRail(Canvas c)");
-        assertTrue("rail 整列要铺底色", rail.contains("RAIL_BG"));
-        assertTrue("选中态必须是主色实心块", rail.contains("on ? PRIMARY : RAIL_BG"));
-        assertTrue("选中态文字为白字", rail.contains("RAIL_ITEM_TEXT_ON"));
-    }
-
-    @Test public void lobbyHeaderHasNoPinnedContinueBar() throws Exception {
+    @Test public void drawMenuUsesTopBarAndSections() {
         String menu = methodBody(read(ARCADE_VIEW), "private void drawMenu(Canvas c)");
-        int title = menu.indexOf("\"玩伴 TV\"");
-        int rail = menu.indexOf("drawNavRail");
-        int hero = menu.indexOf("drawHeroBand");
-        assertTrue("标题应在最前", title >= 0 && title < rail);
-        assertTrue("结构与设计稿一致：标题 → 导航 → chips/hero → 卡片", rail < hero);
+        assertTrue("大厅绘制要走顶部导航", menu.contains("drawTopBar(c)"));
+        assertTrue("我的游戏页要画两个分区", menu.contains("drawSections(c)"));
+        assertTrue("市场页保留单独网格", menu.contains("drawMarketGrid(c)"));
+        assertTrue("页面标题跟随导航", menu.contains("drawPageHead(c)"));
+        assertFalse("旧 Hero 区必须移除", menu.contains("drawHeroBand"));
+        assertFalse("旧 rail 必须移除", menu.contains("drawNavRail"));
+    }
+
+    @Test public void lobbyHeaderHasNoPinnedContinueBar() {
+        String menu = methodBody(read(ARCADE_VIEW), "private void drawMenu(Canvas c)");
         assertFalse("头部不得再有置顶继续游戏条", menu.contains("继续游戏"));
     }
 
-    @Test public void chipsSitAboveCardRows() throws Exception {
-        String view = read(ARCADE_VIEW);
-        assertTrue("chips 必须在 Hero 之上绘制", view.contains("CHIP_TOP"));
-        assertTrue("chips 左边从内容区左边界起排", methodBody(view, "private float chipLeft(int index)")
-                .contains("float x = CONTENT_LEFT"));
-        assertTrue("chips 命中要考虑 Tab 是设置页时不可点", methodBody(view, "private int chipAt(float x, float y)")
-                .contains("TAB_SETTINGS"));
+    /* ---------- 收藏 / 全部 两分区 ---------- */
+
+    @Test public void hallModelExposesTwoSections() throws Exception {
+        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        assertEquals(2, readStaticInt(c, "SECTION_COUNT"));
+        assertEquals(0, readStaticInt(c, "SECTION_FAVORITE"));
+        assertEquals(1, readStaticInt(c, "SECTION_ALL"));
+        Field titles = c.getDeclaredField("SECTION_TITLES");
+        titles.setAccessible(true);
+        String[] arr = (String[]) titles.get(null);
+        assertEquals("收藏", arr[0]);
+        assertEquals("全部", arr[1]);
     }
 
-    @Test public void heroBandPushesCardsDown() throws Exception {
+    @Test public void favoritesComeFirstAndSectionsPartitionThem() throws Exception {
+        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        /* 传 null 表示首次使用，回落到默认收藏 9(小恐龙)/16(GamesOnTV)/18(Surf)。 */
+        Object model = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
+        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {9, 16, 14, 6});
+
+        Method ids = c.getDeclaredMethod("ids");
+        ids.setAccessible(true);
+        int[] all = (int[]) ids.invoke(model);
+        assertEquals(4, all.length);
+
+        Method fav = c.getDeclaredMethod("favoriteCount");
+        fav.setAccessible(true);
+        int favCount = (Integer) fav.invoke(model);
+        assertEquals("前置的收藏数量", 2, favCount);
+
+        Method sectionOf = c.getDeclaredMethod("sectionOf", int.class);
+        sectionOf.setAccessible(true);
+        assertEquals("前两张属于收藏区", 0, sectionOf.invoke(model, 0));
+        assertEquals(0, sectionOf.invoke(model, 1));
+        assertEquals("第三张进入全部区", 1, sectionOf.invoke(model, 2));
+
+        Method sectionCount = c.getDeclaredMethod("sectionCount", int.class);
+        sectionCount.setAccessible(true);
+        assertEquals("收藏区数量", favCount, sectionCount.invoke(model, 0));
+        assertEquals("全部区只放除收藏外的其余游戏", 4 - favCount, sectionCount.invoke(model, 1));
+        assertEquals("两区数量之和等于总数", 4,
+                (Integer) sectionCount.invoke(model, 0) + (Integer) sectionCount.invoke(model, 1));
+
+        /* 收藏没有置顶时不算收藏区，避免把夹在中间的收藏误算成前缀 */
+        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {14, 9, 16, 6});
+        assertEquals("收藏必须前置才算收藏区", 0, fav.invoke(model));
+    }
+
+    @Test public void sectionHeaderYFollowsDesignBoards() throws Exception {
+        String model = read(HALL_MODEL);
+        assertTrue("收藏区标题基线按画板 194", model.contains("SECTION_Y_0 = 194f * UiTokens.BOARD_TO_DESIGN"));
+        assertTrue("全部区标题基线按画板 501", model.contains("SECTION_Y_1 = 501f * UiTokens.BOARD_TO_DESIGN"));
+
+        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        Object hall = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
+        c.getDeclaredMethod("setMineIds", int[].class).invoke(hall, (Object) new int[] {9, 16, 14, 6});
+
+        Method headerY = c.getDeclaredMethod("sectionHeaderY", int.class);
+        headerY.setAccessible(true);
+        float favY = (Float) headerY.invoke(hall, 0);
+        float restY = (Float) headerY.invoke(hall, 1);
+        assertTrue("两个分区标题必须上下分离", restY > favY);
+
+        /* 收藏两枚只占一行，两区标题与卡片顶必须精确落在画板 194 / 501 / 531。 */
+        float scale = Class.forName("tv.wanban.arcade.UiTokens")
+                .getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
+        assertEquals(194f * scale, favY, 0.5f);
+        assertEquals(501f * scale, restY, 0.5f);
+
+        Method cardY = c.getDeclaredMethod("cardY", int.class);
+        cardY.setAccessible(true);
+        float firstFavCard = (Float) cardY.invoke(hall, 0);
+        assertTrue("收藏区卡片在收藏标题之下", firstFavCard > favY);
+        float firstAllCard = (Float) cardY.invoke(hall, favCount(c, hall));
+        assertTrue("全部区卡片在全部标题之下", firstAllCard > restY);
+        assertEquals("全部区卡片顶应等于画板 531", 531f * scale, firstAllCard, 0.5f);
+    }
+
+    private static int favCount(Class<?> c, Object hall) throws Exception {
+        Method fav = c.getDeclaredMethod("favoriteCount");
+        fav.setAccessible(true);
+        return (Integer) fav.invoke(hall);
+    }
+
+    /* ---------- v4 紧凑卡片 ---------- */
+
+    @Test public void cardGeometryMatchesV4Spec() throws Exception {
         Class<?> catalog = Class.forName("tv.wanban.arcade.GameCatalog");
-        Field top = catalog.getDeclaredField("CARD_TOP");
-        top.setAccessible(true);
-        float cardTop = top.getFloat(null);
-        Class<?> tokens = Class.forName("tv.wanban.arcade.UiTokens");
-        float contentTop = tokens.getDeclaredField("CONTENT_TOP").getFloat(null);
-        assertTrue("卡片行必须给 Hero 区让出空间", cardTop > contentTop);
+        float scale = readStaticFloat(Class.forName("tv.wanban.arcade.UiTokens"), "BOARD_TO_DESIGN");
+        assertEquals(4, readStaticInt(catalog, "COLUMNS"));
+        assertEquals(322f * scale, readStaticFloat(catalog, "CARD_W"), 0.01f);
+        assertEquals(253f * scale, readStaticFloat(catalog, "CARD_H"), 0.01f);
+        assertEquals(306f * scale, readStaticFloat(catalog, "COVER_W"), 0.01f);
+        assertEquals(172f * scale, readStaticFloat(catalog, "COVER_H"), 0.01f);
+        assertEquals(24f * scale, readStaticFloat(catalog, "CARD_GAP_X"), 0.01f);
+        assertEquals(16f / 9f,
+                readStaticFloat(catalog, "COVER_W") / readStaticFloat(catalog, "COVER_H"), 0.02f);
+    }
+
+    @Test public void cardDrawsBadgeCoverNameAndSupportIcons() {
+        String card = methodBody(read(ARCADE_VIEW), "private void drawHallCard(Canvas c, int index, int gameId)");
+        assertTrue("卡片必须画分类角标", card.contains("drawBadge("));
+        assertTrue("无封面要写完整游戏名水印", card.contains("drawCoverName("));
+        assertTrue("右下角叠支持方式图标组", card.contains("drawSupportIcons("));
+        assertFalse("卡片不得再出现旧单字图标占位", card.contains("meta.icon"));
+        assertFalse("卡片不得再画收藏星号", card.contains("★"));
+        assertFalse("卡片不得再写遥控器/手柄等文字说明", card.contains("遥控器"));
+    }
+
+    @Test public void supportIconsKeepFixedOrderAndGreyOutUnsupported() {
+        String icons = methodBody(read(ARCADE_VIEW),
+                "private void drawSupportIcons(Canvas c, int mask, float right, float bottom)");
+        int remote = icons.indexOf("GameCatalog.REMOTE");
+        int gamepad = icons.indexOf("GameCatalog.GAMEPAD");
+        int keyboard = icons.indexOf("GameCatalog.KEYBOARD");
+        int mouse = icons.indexOf("GameCatalog.MOUSE");
+        assertTrue("图标顺序固定为 遥控器 → 手柄 → 键盘 → 鼠标",
+                remote >= 0 && remote < gamepad && gamepad < keyboard && keyboard < mouse);
+        assertTrue("不支持的方式画灰态而不是隐藏", icons.contains("(mask & kinds[i]) != 0"));
+        String one = methodBody(read(ARCADE_VIEW),
+                "private void drawSupportIcon(Canvas c, int kind, float x, float y, float size, boolean on)");
+        assertTrue("支持态用主色", one.contains("PRIMARY"));
+        assertTrue("不支持态用灰态", one.contains("5F6A7D"));
+    }
+
+    @Test public void chipsAreGone() {
+        String source = read(ARCADE_VIEW);
+        for (String gone : new String[] {"CHIP_TOP", "chipAt(", "chipWidth(", "drawFilterChips", "HallModel.FILTER_COUNT"}) {
+            assertFalse("v4 已取消分类 chips，仍残留 " + gone, source.contains(gone));
+        }
+        assertTrue("分类只用于卡片角标", read(HALL_MODEL).contains("角标"));
+        assertTrue("GameCatalog 仍保留四列几何", read(GAME_CATALOG).contains("COLUMNS"));
     }
 
     /* ---------- I 板：手机虚拟按键黄金区 ---------- */
@@ -217,13 +243,18 @@ public class V030ChangesTest {
 
     @Test public void phonePadUsesTokensOnly() {
         String source = read(VIRTUAL_PAD);
-        assertFalse("虚拟按键不应残留旧绿灰硬编码色值",
-                source.matches("(?s).*0x[0-9a-fA-F]{8}.*"));
+        assertFalse("虚拟按键不应残留硬编码色值", source.matches("(?s).*0x[0-9a-fA-F]{8}.*"));
     }
 
     private static int readStaticInt(Class<?> c, String name) throws Exception {
         Field f = c.getDeclaredField(name);
         f.setAccessible(true);
         return f.getInt(null);
+    }
+
+    private static float readStaticFloat(Class<?> c, String name) throws Exception {
+        Field f = c.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.getFloat(null);
     }
 }

@@ -37,14 +37,47 @@ final class GameCatalog {
 
     /* ---------------- hall layout ---------------- */
 
-    /** Two wide cards per row: readable names, and enough rows to actually scroll. */
-    static final int COLUMNS = 2;
-    /* v0.3.0：卡片几何全部取自 UiTokens —— 内容区左线 = 导航栏 + 内容左内边距，
-       卡片间距 24px，两列刚好铺满「画板宽 - 两侧安全边距」。 */
-    static final float CARD_W = UiTokens.CARD_COL_W, CARD_H = 150f;
-    /* v0.3.0（C 板）：内容区顶部让给 Hero 推荐区（150px），卡片行从 Hero 下沿开始。 */
- static final float CARD_LEFT = UiTokens.CONTENT_LEFT, CARD_TOP = UiTokens.CONTENT_TOP + 150f;
-    static final float CARD_GAP_X = UiTokens.CARD_GAP, CARD_GAP_Y = UiTokens.CARD_GAP;
+    /** v4：大厅改四列紧凑卡，一行四张，横向刚好铺满设计稿的 128→1488 画板区间。 */
+    static final int COLUMNS = 4;
+    /* v4（C 板 322×253）：卡片 322×253 画板 px，封面 306×172，卡与卡横向 24、纵向 54。 */
+    static final float CARD_W = 322f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_H = 253f * UiTokens.BOARD_TO_DESIGN;
+    /* 卡片行起点：第一区标题 (128,194)，卡片行 (128,224)。 */
+    static final float CARD_LEFT = 128f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_TOP = 224f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_GAP_X = 24f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_GAP_Y = 54f * UiTokens.BOARD_TO_DESIGN;
+    /** 分区标题基线与卡片行之间留白：画板 194 → 224。 */
+    static final float SECTION_HEAD_GAP = 30f * UiTokens.BOARD_TO_DESIGN;
+    /** 卡片内边距：封面相对卡内 (8,8)。 */
+    static final float CARD_PAD = 8f * UiTokens.BOARD_TO_DESIGN;
+    /** 封面 306×172，圆角 14，16:9 cover 居中裁切。 */
+    static final float COVER_W = 306f * UiTokens.BOARD_TO_DESIGN;
+    static final float COVER_H = 172f * UiTokens.BOARD_TO_DESIGN;
+    static final float COVER_RADIUS = 14f * UiTokens.BOARD_TO_DESIGN;
+    /** 分类角标：相对卡内 (14,14)、96×24，胶囊形。 */
+    static final float BADGE_X = 14f * UiTokens.BOARD_TO_DESIGN;
+    static final float BADGE_Y = 14f * UiTokens.BOARD_TO_DESIGN;
+    static final float BADGE_W = 96f * UiTokens.BOARD_TO_DESIGN;
+    static final float BADGE_H = 24f * UiTokens.BOARD_TO_DESIGN;
+    static final float BADGE_TEXT = 26f * UiTokens.BOARD_TO_DESIGN;
+    /** 卡内文字：游戏名 (22,194)、元信息 (22,224)（相对卡片左上角）。 */
+    static final float CARD_NAME_X = 22f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_NAME_Y = 194f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_NAME_SIZE = 30f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_META_Y = 224f * UiTokens.BOARD_TO_DESIGN;
+    static final float CARD_META_SIZE = 22f * UiTokens.BOARD_TO_DESIGN;
+    /** 无封面水印：封面内基线 y=56 画板 px，字号 48。 */
+    static final float COVER_NAME_Y = 56f * UiTokens.BOARD_TO_DESIGN;
+    static final float COVER_NAME_SIZE = 48f * UiTokens.BOARD_TO_DESIGN;
+    /** 支持方式图标组：32×32、间距 6，右下距封面边 10。 */
+    static final float DEVICE_ICON = 32f * UiTokens.BOARD_TO_DESIGN;
+    static final float DEVICE_GAP = 6f * UiTokens.BOARD_TO_DESIGN;
+    static final float DEVICE_INSET = 10f * UiTokens.BOARD_TO_DESIGN;
+    /** 分区标题字号：画板 24。 */
+    static final float SECTION_TITLE_SIZE = 34f * UiTokens.BOARD_TO_DESIGN;
+    /** 分区计数标签字号：画板 18。 */
+    static final float SECTION_COUNT_SIZE = 26f * UiTokens.BOARD_TO_DESIGN;
 
     /**
      * Hall display order: the two built-in FC titles lead, the rest keep the registry

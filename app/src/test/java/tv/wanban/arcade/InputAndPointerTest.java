@@ -50,11 +50,13 @@ public class InputAndPointerTest {
             }
             assertEquals(-1,GameCatalog.cardAt(v.x(0),v.y(0),0f));
         }
-        /* the two-column grid leaves a 64px gutter between cards and a 30px gap between rows */
-        assertEquals(-1,GameCatalog.cardAt(640,200,0f));
-        /* the gutter is horizontal, so the "gap" y has to follow the taller v0.2.4 card */
-        assertEquals(-1,GameCatalog.cardAt(200,
-                GameCatalog.CARD_TOP+GameCatalog.CARD_H+GameCatalog.CARD_GAP_Y/2f,0f));
+        /* v0.2.6.4: the v4 four-column grid leaves a CARD_GAP_X gutter between cards and a
+           CARD_GAP_Y gap between rows; both dead zones must reject the hit. */
+        assertEquals(-1,GameCatalog.cardAt(
+                GameCatalog.CARD_LEFT+GameCatalog.CARD_W+GameCatalog.CARD_GAP_X/2f,
+                GameCatalog.cardY(0)+GameCatalog.CARD_H/2f,0f));
+        assertEquals(-1,GameCatalog.cardAt(GameCatalog.CARD_LEFT+GameCatalog.CARD_W/2f,
+                GameCatalog.cardY(0)+GameCatalog.CARD_H+GameCatalog.CARD_GAP_Y/2f,0f));
         assertFalse(GameCatalog.mouse(13));assertFalse(GameCatalog.immersive(13));assertFalse(GameCatalog.mouse(12));assertTrue(GameCatalog.mouse(8));assertTrue(GameCatalog.mouse(9));
         assertEquals(0,GameCatalog.devices(2)&GameCatalog.REMOTE);
     }

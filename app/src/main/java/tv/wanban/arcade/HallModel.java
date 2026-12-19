@@ -17,12 +17,24 @@ final class HallModel {
     static final int TAB_SETTINGS = 2;
     static final int TAB_COUNT = 3;
 
-    /** 2 列卡片；设置页是单列列表。 */
-    static final int COLUMNS = 2;
+    /** v4：四列紧凑卡；设置页是单列列表。 */
+    static final int COLUMNS = 4;
 
     private static final String[] TITLES = {"我的游戏", "市场", "设置"};
     /** v0.3.0：左侧导航栏只有 104px 宽，两字标签才放得下。 */
     private static final String[] RAIL_TITLES = {"游戏", "市场", "设置"};
+
+    /*
+     * v4（C 板）：我的游戏页内分「收藏」「全部」两区，不再做类型分类。
+     * 收藏区置顶，全部区放除收藏外的其余游戏；两区标题右侧都标数量。
+     */
+    static final int SECTION_FAVORITE = 0, SECTION_ALL = 1, SECTION_COUNT = 2;
+    static final String[] SECTION_TITLES = {"收藏", "全部"};
+    /** 分区标题基线：收藏 (128,194)、全部 (128,501)，画板坐标。 */
+    static final float SECTION_Y_0 = 194f * UiTokens.BOARD_TO_DESIGN;
+    static final float SECTION_Y_1 = 501f * UiTokens.BOARD_TO_DESIGN;
+    /** 计数标签基线比标题低 4px。 */
+    static final float SECTION_COUNT_DY = 4f * UiTokens.BOARD_TO_DESIGN;
 
     // 首次进大厅的默认收藏：v0.2.5.4 起是 3 款网页游戏（小恐龙 + GamesOnTV + Surf）。
     static final int[] DEFAULT_FAVORITES = {
@@ -40,17 +52,10 @@ final class HallModel {
     private final LinkedHashSet<Integer> favoriteSet = new LinkedHashSet<Integer>();
 
     /*
-     * v0.3.0（v4 设计稿 C 板 / E 板）：大厅与市场的 chips 都改成「分类维度」，
-     * 设计稿里没有「收藏」「已就绪」两个 chip。
-     * 大厅：全部 N / FC 经典 / Web 小游戏 / NES / 棋牌对战
-     * 市场：推荐 / FC 经典 / Web 小游戏 / NES / 棋牌对战
-     * 两个页面共用同一组下标，只有第 0 项的文案不同（见 {@link #filterTitle(int)}）。
+     * v4（C 板）：分类不再作为筛选维度（chips 已取消），只用来出卡片左上角的角标。
      */
-    static final int FILTER_ALL = 0, FILTER_FC = 1, FILTER_WEB = 2, FILTER_NES = 3, FILTER_BOARD = 4;
-    static final int FILTER_COUNT = 5;
-    static final String[] FILTER_TITLES = {"全部", "FC 经典", "Web 小游戏", "NES", "棋牌对战"};
-    /** 市场页第 0 项在设计稿里写的是「推荐」，与大厅的「全部 N」同义。 */
-    static final String MARKET_FILTER_ALL_TITLE = "推荐";
+    static final int KIND_BUILTIN = 0, KIND_FC = 1, KIND_WEB = 2, KIND_NES = 3, KIND_BOARD = 4;
+    static final String[] KIND_TITLES = {"内置", "FC 经典", "网页", "NES", "棋牌"};
 
     /** 棋牌对战：五子棋 6、斗地主·练习 8（其余内置游戏归 FC 经典）。 */
     private static final int BOARD_GOMOKU = 6;
@@ -59,7 +64,6 @@ final class HallModel {
     private int tab = TAB_MINE;
     private boolean tabFocused;
     private int card;
-    private int filter = FILTER_ALL;
     private int[] mineIds = new int[0];
     private int[] marketIds = new int[0];
     private int[] readyIds = new int[0];
@@ -125,20 +129,10 @@ final class HallModel {
 
     int[] marketIds() { return marketIds; }
 
-    /** 当前 Tab 真正要画的卡片 id（设置页返回空数组；分类 chip 只留同类游戏）。 */
+    /** 当前 Tab 真正要画的卡片 id（设置页返回空数组；v4 取消分类筛选）。 */
     int[] ids() {
         if (tab == TAB_SETTINGS) return EMPTY;
-        int[] base = tab == TAB_MINE ? mineIds : marketIds;
-        if (filter == FILTER_ALL) return base;
-        int[] out = new int[base.length];
-        int n = 0;
-        for (int id : base) {
-            if (categoryOf(id) == filter) out[n++] = id;
-        }
-        if (n == out.length) return out;
-        int[] trimmed = new int[n];
-        System.arraycopy(out, 0, trimmed, 0, n);
-        return trimmed;
+        return tab == TAB_MINE ? mineIds : marketIds;
     }
 
     /**
@@ -146,29 +140,131 @@ final class HallModel {
      * 顺序不能反：NES ROM 卡的 id 段与内置游戏不重叠，但 Web 判定优先可避免将来重叠。
      */
     static int categoryOf(int gameId) {
-        if (WebGameModule.isWeb(gameId)) return FILTER_WEB;
-        if (gameId >= NesRom.FIRST_ID && gameId <= NesRom.LAST_ID) return FILTER_NES;
-        if (gameId == BOARD_GOMOKU || gameId == BOARD_DOUDIZHU) return FILTER_BOARD;
-        return FILTER_FC;
+        if (WebGameModule.isWeb(gameId)) return KIND_WEB;
+        if (gameId >= NesRom.FIRST_ID && gameId <= NesRom.LAST_ID) return KIND_NES;
+        if (gameId == BOARD_GOMOKU || gameId == BOARD_DOUDIZHU) return KIND_BOARD;
+        return KIND_FC;
     }
 
-    int filter() { return filter; }
-
-    /** chips 文案：大厅第 0 项带总数（「全部 8」），市场第 0 项按设计稿写「推荐」。 */
-    String filterTitle(int index) {
-        int i = Math.max(0, Math.min(FILTER_COUNT - 1, index));
-        if (i != FILTER_ALL) return FILTER_TITLES[i];
-        if (tab == TAB_MARKET) return MARKET_FILTER_ALL_TITLE;
-        int total = tab == TAB_MINE ? mineIds.length : marketIds.length;
-        return FILTER_TITLES[FILTER_ALL] + " " + total;
+    /** 卡片左上角角标文案（v4：分类只用于角标，不再用于筛选）。 */
+    static String badgeText(int gameId) {
+        return KIND_TITLES[categoryOf(gameId)];
     }
 
-    /** 切换筛选项；筛选项真的变化时把焦点收回第一张卡，避免停在已被筛掉的卡上。 */
-    void setFilter(int next) {
-        int v = ((next % FILTER_COUNT) + FILTER_COUNT) % FILTER_COUNT;
-        if (v == filter) return;
-        filter = v;
-        card = 0;
+    /** 角标配色索引：与 {@link #categoryOf(int)} 对齐，由绘制层映射成具体颜色。 */
+    static int badgeKind(int gameId) { return categoryOf(gameId); }
+
+    /* ---------------- v4：我的游戏页内「收藏」「全部」两区几何 ---------------- */
+
+    /** 页内是否有分区：只有「我的游戏」分收藏/全部两区，市场仍是单一网格。 */
+    boolean sections() { return tab == TAB_MINE; }
+
+    /** 某分区在 ids() 里的起始下标。 */
+    int sectionStart(int section) {
+        ensureSections();
+        return section == SECTION_ALL ? sectionStart[1] : 0;
+    }
+
+    /** 某分区的卡片数量；收藏区可能为 0（此时整区不画）。 */
+    int sectionCount(int section) {
+        ensureSections();
+        int total = ids().length;
+        if (!sections()) return section == SECTION_ALL ? total : 0;
+        return section == SECTION_ALL ? total - sectionStart[1] : sectionStart[1];
+    }
+
+    /** 收藏数量（= 全部区起点）；市场/设置页没有收藏分区，恒为 0。 */
+    int favoriteCount() {
+        ensureSections();
+        return sections() ? sectionStart[1] : 0;
+    }
+
+    private final int[] sectionStart = new int[SECTION_COUNT];
+
+    /** 收藏项按 order() 已置顶，这里只需数出「前多少张是收藏」；收藏一变就重算。 */
+    private void ensureSections() {
+        int[] ids = ids();
+        int fav = 0;
+        for (int i = 0; i < ids.length; i++) {
+            if (!isFavorite(ids[i])) break;
+            fav++;
+        }
+        sectionStart[0] = 0;
+        sectionStart[1] = fav;
+    }
+
+    /** 某张卡片属于哪个分区（市场/设置页恒为 SECTION_ALL）。 */
+    int sectionOf(int index) {
+        if (!sections()) return SECTION_ALL;
+        ensureSections();
+        return index < sectionStart[1] ? SECTION_FAVORITE : SECTION_ALL;
+    }
+
+    /** 分区标题基线（画板坐标换算后的设计 px）。 */
+    static float sectionTitleY(int section) {
+        return section == SECTION_ALL ? SECTION_Y_1 : SECTION_Y_0;
+    }
+
+    static String sectionTitle(int section) { return SECTION_TITLES[Math.max(0, Math.min(1, section))]; }
+
+    /** 分区第一行卡片的 top：收藏区恒为 CARD_TOP，全部区接在收藏区之后。 */
+    float sectionTop(int section) {
+        if (section == SECTION_FAVORITE) return GameCatalog.CARD_TOP;
+        return allSectionTop();
+    }
+
+    /** 分区标题基线：卡片行上沿再留 SECTION_HEAD_GAP。 */
+    float sectionHeaderY(int section) {
+        return sectionTop(section) - GameCatalog.SECTION_HEAD_GAP;
+    }
+
+    /**
+     * 全部区起点：收藏区为空时上移占位，否则接在收藏区最后一行之后。
+     *
+     * <p>画板里「收藏」标题 194、卡片 224，「全部」标题 501、卡片 531，
+     * 正好是 224 + 253 + 54（一行卡 + 行间距），标题再由卡片顶回退 SECTION_HEAD_GAP 得到，
+     * 所以这里只需按整行行距顺延，不再额外加留白。
+     */
+    float allSectionTop() {
+        ensureSections();
+        int rows = rowsOf(sectionStart[1]);
+        if (rows == 0) return GameCatalog.CARD_TOP;
+        return GameCatalog.CARD_TOP + rows * (GameCatalog.CARD_H + GameCatalog.CARD_GAP_Y);
+    }
+
+    /** 收藏区占几行；收藏为空时 0 行。 */
+    int favoriteRows() {
+        ensureSections();
+        return rowsOf(sectionStart[1]);
+    }
+
+    /** 卡片在网格里的行号：两个分区各自从整行起排，绝不跨区填空位。 */
+    int displayRow(int index) {
+        int slot = Math.max(0, index);
+        if (!sections()) return slot / columns();
+        ensureSections();
+        int fav = sectionStart[1];
+        if (slot < fav) return slot / COLUMNS;
+        return rowsOf(fav) + (slot - fav) / COLUMNS;
+    }
+
+    /** 卡片在所在分区里的列号。 */
+    int displayColumn(int index) {
+        int slot = Math.max(0, index);
+        if (!sections()) return slot % columns();
+        ensureSections();
+        int fav = sectionStart[1];
+        return slot < fav ? slot % COLUMNS : (slot - fav) % COLUMNS;
+    }
+
+    /** 卡片在自己分区内的行号（0 起）。 */
+    private int rowInSection(int index) {
+        if (!sections()) return displayRow(index);
+        return sectionOf(index) == SECTION_FAVORITE ? displayRow(index) : displayRow(index) - favoriteRows();
+    }
+
+    private static int rowsOf(int count) {
+        return count <= 0 ? 0 : (count + COLUMNS - 1) / COLUMNS;
     }
 
     private static final int[] EMPTY = new int[0];
@@ -273,7 +369,7 @@ final class HallModel {
             setTab((tab + TAB_COUNT - 1) % TAB_COUNT);
             return;
         }
-        if (card % columns() > 0) card--;
+        if (displayColumn(card) > 0) card--;
     }
 
     void moveRight() {
@@ -281,14 +377,24 @@ final class HallModel {
             setTab((tab + 1) % TAB_COUNT);
             return;
         }
-        int cols = columns();
-        if (card % cols < cols - 1 && card + 1 < cardCount()) card++;
+        if (displayColumn(card) >= columns() - 1) return;
+        if (card + 1 >= cardCount()) return;
+        /* 只在同一分区内横移，不跨区串行。 */
+        if (displayRow(card + 1) != displayRow(card)) return;
+        card++;
     }
 
     void moveUp() {
         if (tabFocused) return;
-        if (card - columns() >= 0) card -= columns();
-        else tabFocused = true;
+        int row = displayRow(card);
+        if (row > 0) {
+            int target = indexAt(sectionOf(card), row - 1, displayColumn(card));
+            if (target >= 0) {
+                card = target;
+                return;
+            }
+        }
+        tabFocused = true;
     }
 
     void moveDown() {
@@ -296,24 +402,49 @@ final class HallModel {
             tabFocused = false;
             return;
         }
-        if (card + columns() < cardCount()) card += columns();
+        int target = indexAt(sectionOf(card), displayRow(card) + 1, displayColumn(card));
+        if (target >= 0) card = target;
+    }
+
+    /** 分区内 (row, col) 上的卡片下标；空白位返回 -1。 */
+    private int indexAt(int section, int row, int col) {
+        int from = 0, to = cardCount();
+        if (sections()) {
+            ensureSections();
+            if (section == SECTION_FAVORITE) to = sectionStart[1];
+            else from = sectionStart[1];
+        }
+        for (int i = from; i < to; i++) {
+            if (displayRow(i) == row && displayColumn(i) == col) return i;
+        }
+        return -1;
     }
 
     /** 卡片区左上角，供绘图层复用；索引越界时按 0 处理。 */
     float cardX(int index) {
         int slot = Math.max(0, index);
-        return GameCatalog.CARD_LEFT + (slot % COLUMNS) * (GameCatalog.CARD_W + GameCatalog.CARD_GAP_X);
+        return GameCatalog.CARD_LEFT + displayColumn(slot) * (GameCatalog.CARD_W + GameCatalog.CARD_GAP_X);
     }
 
     float cardY(int index) {
         int slot = Math.max(0, index);
-        return GameCatalog.CARD_TOP + (slot / COLUMNS) * (GameCatalog.CARD_H + GameCatalog.CARD_GAP_Y);
+        if (tab == TAB_SETTINGS)
+            return GameCatalog.CARD_TOP + slot * (GameCatalog.CARD_H + GameCatalog.CARD_GAP_Y);
+        float top = sectionTop(sectionOf(slot));
+        return top + rowInSection(slot) * (GameCatalog.CARD_H + GameCatalog.CARD_GAP_Y);
     }
 
     static float contentHeight(int count) {
         int rows = (Math.max(0, count) + COLUMNS - 1) / COLUMNS;
         if (rows == 0) return 0f;
         return GameCatalog.CARD_TOP + rows * GameCatalog.CARD_H + (rows - 1) * GameCatalog.CARD_GAP_Y;
+    }
+
+    /** 当前页的真实内容高度：分区页要把「全部」区的额外留白与标题行算进去。 */
+    float contentHeight() {
+        int count = cardCount();
+        if (count <= 0) return 0f;
+        return cardY(count - 1) + GameCatalog.CARD_H;
     }
 
     /** 命中测试：返回卡片索引，未命中 -1。 */

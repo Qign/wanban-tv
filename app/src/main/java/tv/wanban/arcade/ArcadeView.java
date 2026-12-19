@@ -39,13 +39,21 @@ final class ArcadeView extends View {
     // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
     private static final float MENU_TOP = CONTENT_TOP - 20f, MENU_BOTTOM = CONTENT_BOTTOM,
             MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
-    /* v0.3.0 C 板：筛选 chips 在标题下方，Hero 推荐区占内容区顶部 150px，卡片行从 Hero 下沿开始。 */
-    private static final float CHIP_TOP = 104f, CHIP_H = 40f, CHIP_GAP = 10f * BOARD_TO_DESIGN;
-    private static final float HERO_TOP = CONTENT_TOP, HERO_H = 150f, HERO_THUMB_W = 213f, HERO_THUMB_H = 120f;
 
-    /** 当前 Tab 的滚动窗口上沿：设置页仍从标题下沿开始，卡片页从 Hero 下沿开始。 */
+    /*
+     * v4（C 板）：大厅排版全部按画板坐标换算。顶部 88px 导航、页面标题 (128,104)、
+     * 副标题 (128,152)，卡片区从 SECTION_HEAD_GAP 之上开始。
+     */
+    private static final float PAGE_TITLE_Y = 104f * BOARD_TO_DESIGN;
+    private static final float PAGE_SUB_Y = 152f * BOARD_TO_DESIGN;
+    private static final float PAGE_TITLE_SIZE = 56f * BOARD_TO_DESIGN;
+    private static final float PAGE_SUB_SIZE = 26f * BOARD_TO_DESIGN;
+    private static final float NAV_TEXT_SIZE = 32f * BOARD_TO_DESIGN;
+    private static final float BRAND_TEXT_SIZE = 34f * BOARD_TO_DESIGN;
+
+    /** 当前 Tab 的滚动窗口上沿：v4 统一从顶部导航下沿开始，标题与卡片一起滚。 */
     private float menuTop() {
-        return hall.tab() == HallModel.TAB_SETTINGS ? MENU_TOP : GameCatalog.CARD_TOP - 12f;
+        return TOPBAR_H;
     }
     private float menuScroll, menuDownY, menuLastY;
     private boolean menuDragging;
@@ -233,72 +241,107 @@ final class ArcadeView extends View {
     }
 
     private void drawMenu(Canvas c) {
-        text(c, "玩伴 TV", CONTENT_LEFT, 84f, TYPE_DISPLAY, TEXT_PRIMARY, true);
         hallRefresh();
-        drawNavRail(c);
-        if (hall.tab() != HallModel.TAB_SETTINGS) drawHeroBand(c);
+        drawTopBar(c);
         menuScroll = Math.max(0f, Math.min(menuLimit(), menuScroll));
         int stack = c.save();
-        c.clipRect(0, menuTop() - 10, 1280, MENU_BOTTOM);
-        c.translate(0, -menuScroll);
-        if (hall.tab() == HallModel.TAB_SETTINGS) drawSettingsRows(c); else drawHallCards(c);
+        c.clipRect(0f, menuTop(), W, MENU_BOTTOM);
+        c.translate(0f, -menuScroll);
+        drawPageHead(c);
+        if (hall.tab() == HallModel.TAB_SETTINGS) drawSettingsRows(c);
+        else if (hall.tab() == HallModel.TAB_MINE) drawSections(c);
+        else drawMarketGrid(c);
         c.restoreToCount(stack);
         drawMenuScrollbar(c);
         /* v0.2.5.2: 下载在后台跑完也要把介绍卡/卡片状态拉齐，不能停在「下载中」。 */
         syncIntroCard();
-        drawMenuFooter(c);
+        /* v4：大厅不再有底部分类 tiles 与提示条，只有设置页保留状态行。 */
+        if (hall.tab() == HallModel.TAB_SETTINGS) drawMenuFooter(c);
     }
 
     /**
-     * v0.3.0（v4 设计稿 C 板）：大厅导航从顶部横排改成左侧竖排 rail。
+     * v4（C 板）：顶部 88px 横向导航。
      *
-     * <p>整列铺 #0D1017（RAIL_BG），单项 72×76、圆角 14、步长 88；选中态是主色
-     * PRIMARY 实心块 + 白字 + 左侧激活竖条，非选中是 rail 底色 + 次要字色 #939EB2。
-     * 获得焦点时额外加描边上浮 3px，与卡片的焦点语言保持一致。
+     * <p>44×44 主色圆角 logo + 品牌字 + 三项一级入口 + 右上时钟；选中项白字 +
+     * 48×3 主色下划线，焦点用中性浮起底托住，不再整块主色实心，与 v4 语言一致。
      */
-    private void drawNavRail(Canvas c) {
+    private void drawTopBar(Canvas c) {
         p.setStyle(Paint.Style.FILL);
-        p.setColor(RAIL_BG);
-        c.drawRect(0f, 0f, NAV_RAIL_W, H, p);
-        /* v4 设计稿：rail 顶部 44×44 主色圆角方块 + 白色「玩」，替代旧的纯文字品牌位。 */
+        p.setColor(TOPBAR_BG);
+        c.drawRect(0f, 0f, W, TOPBAR_H, p);
+        p.setColor(TOPBAR_LINE);
+        c.drawRect(0f, TOPBAR_H - TOPBAR_LINE_H, W, TOPBAR_H, p);
         p.setColor(PRIMARY);
-        c.drawRoundRect(RAIL_LOGO_X, RAIL_LOGO_Y, RAIL_LOGO_X + RAIL_LOGO_SIZE,
-                RAIL_LOGO_Y + RAIL_LOGO_SIZE, RAIL_LOGO_RADIUS, RAIL_LOGO_RADIUS, p);
-        textCenter(c, "玩", RAIL_LOGO_X + RAIL_LOGO_SIZE / 2f,
-                RAIL_LOGO_Y + RAIL_LOGO_SIZE / 2f + RAIL_LOGO_TEXT * 0.36f,
-                RAIL_LOGO_TEXT, RAIL_ITEM_TEXT_ON, true);
+        c.drawRoundRect(TOPBAR_LOGO_X, TOPBAR_LOGO_Y, TOPBAR_LOGO_X + TOPBAR_LOGO_SIZE,
+                TOPBAR_LOGO_Y + TOPBAR_LOGO_SIZE, TOPBAR_LOGO_RADIUS, TOPBAR_LOGO_RADIUS, p);
+        textCenter(c, "玩", TOPBAR_LOGO_X + TOPBAR_LOGO_SIZE / 2f,
+                TOPBAR_LOGO_Y + TOPBAR_LOGO_SIZE / 2f + TOPBAR_LOGO_TEXT * 0.36f,
+                TOPBAR_LOGO_TEXT, TEXT_PRIMARY, true);
+        text(c, "玩伴 TV", TOPBAR_BRAND_X, TOPBAR_TEXT_Y, BRAND_TEXT_SIZE, TEXT_PRIMARY, true);
+        float pad = TOPBAR_HIT_PAD;
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
+            float left = navItemLeft(i), w = navItemWidth(i);
             boolean on = hall.tab() == i, focused = on && hall.tabFocused();
-            float top = RAIL_TOP + i * (RAIL_ITEM_H + RAIL_ITEM_GAP) - (focused ? FOCUS_LIFT : 0f);
-            float left = RAIL_X, right = RAIL_X + RAIL_ITEM_W, bottom = top + RAIL_ITEM_H;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? PRIMARY : RAIL_BG);
-            c.drawRoundRect(left, top, right, bottom, RAIL_RADIUS, RAIL_RADIUS, p);
             if (focused) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(FOCUS_STROKE);
-                p.setColor(RAIL_ITEM_TEXT_ON);
-                c.drawRoundRect(left, top, right, bottom, RAIL_RADIUS, RAIL_RADIUS, p);
                 p.setStyle(Paint.Style.FILL);
+                p.setColor(SURFACE_ELEVATED);
+                c.drawRoundRect(left - pad, TOPBAR_TEXT_Y - NAV_TEXT_SIZE,
+                        left + w + pad, TOPBAR_TEXT_Y + pad * 0.6f,
+                        RADIUS_CARD, RADIUS_CARD, p);
             }
-            /* 选中项左侧 3×56 激活竖条，贴在 rail 左沿。 */
+            text(c, HallModel.title(i), left, TOPBAR_TEXT_Y, NAV_TEXT_SIZE,
+                    on ? TEXT_PRIMARY : TEXT_SECONDARY, on);
             if (on) {
+                p.setStyle(Paint.Style.FILL);
                 p.setColor(PRIMARY);
-                c.drawRoundRect(RAIL_ACTIVE_BAR_X, RAIL_ACTIVE_BAR_Y,
-                        RAIL_ACTIVE_BAR_X + RAIL_ACTIVE_BAR_W,
-                        RAIL_ACTIVE_BAR_Y + RAIL_ACTIVE_BAR_H,
-                        RAIL_ACTIVE_BAR_W, RAIL_ACTIVE_BAR_W, p);
+                float ux = left + (w - TOPBAR_UNDERLINE_W) / 2f;
+                c.drawRoundRect(ux, TOPBAR_UNDERLINE_Y, ux + TOPBAR_UNDERLINE_W,
+                        TOPBAR_UNDERLINE_Y + TOPBAR_UNDERLINE_H,
+                        TOPBAR_UNDERLINE_H, TOPBAR_UNDERLINE_H, p);
             }
-            /* v0.3.0 修复：按按钮本身的中心居中，不再走整屏居中。 */
-            textCenter(c, HallModel.railTitle(i), (left + right) / 2f,
-                    top + RAIL_ITEM_H / 2f + TYPE_CAPTION * 0.36f,
-                    TYPE_CAPTION, on ? RAIL_ITEM_TEXT_ON : RAIL_ITEM_TEXT, on);
         }
-        /* v0.2.5.4: 这行操作提示默认不显示，只有「按键调试」开着才给。 */
-        if (keyDebugOn())
-            text(c, "方向键选择 · OK 进入 · 菜单键卡片详情",
-                    CONTENT_LEFT, 150f, TYPE_CAPTION, TEXT_MUTED, false);
+        drawClock(c, TOPBAR_CLOCK_RIGHT, TOPBAR_TEXT_Y);
     }
+
+    /** 导航项按实际文字量取宽，避免三项等宽时视觉间距不均。 */
+    private float navItemWidth(int tab) {
+        p.setTextSize(NAV_TEXT_SIZE);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        return p.measureText(HallModel.title(tab));
+    }
+
+    private float navItemLeft(int tab) {
+        int index = Math.max(0, Math.min(HallModel.TAB_COUNT - 1, tab));
+        return index == 0 ? TOPBAR_ITEM_X_0 : index == 1 ? TOPBAR_ITEM_X_1 : TOPBAR_ITEM_X_2;
+    }
+
+    /** 顶部导航命中：项宽度按实际文字量算，左右各留 TOPBAR_HIT_PAD；没命中返回 -1。 */
+    private int hallTabAt(float x, float y) {
+        if (y < 0f || y > TOPBAR_H) return -1;
+        for (int i = 0; i < HallModel.TAB_COUNT; i++) {
+            float left = navItemLeft(i);
+            if (x >= left - TOPBAR_HIT_PAD && x <= left + navItemWidth(i) + TOPBAR_HIT_PAD) return i;
+        }
+        return -1;
+    }
+
+    /** 页面标题 + 副标题：设置页不画副标题，其余页面按规格给计数文案。 */
+    private void drawPageHead(Canvas c) {
+        int tab = hall.tab();
+        text(c, HallModel.title(tab), CONTENT_LEFT, PAGE_TITLE_Y, PAGE_TITLE_SIZE, TEXT_PRIMARY, true);
+        String sub = pageSubtitle(tab);
+        if (!sub.isEmpty()) text(c, sub, CONTENT_LEFT, PAGE_SUB_Y, PAGE_SUB_SIZE, TEXT_SECONDARY, false);
+    }
+
+    private String pageSubtitle(int tab) {
+        if (tab == HallModel.TAB_SETTINGS) return "";
+        if (tab == HallModel.TAB_MARKET)
+            return "共 " + hall.ids().length + " 款游戏 · 收藏后进入「我的游戏」";
+        int total = hall.ids().length, fav = hall.favoriteCount();
+        return "共 " + total + " 款游戏 · 收藏 " + fav + " 款 · 其余 " + (total - fav) + " 款";
+    }
+
+    /* v0.2.6.4: 左侧竖排 rail 已被顶部横向导航取代，相关绘制整体移除。 */
 
     /* v0.2.5.3: 网页游戏没有 ROM，卡片第二行写它们自己的操作方式。 */
     private String cardSubtitle(int gameId) {
@@ -306,137 +349,196 @@ final class ArcadeView extends View {
     }
 
     /**
-     * v0.3.0（C 板）：筛选 chips + Hero 推荐区。固定在滚动窗口之上，不随卡片列表滚动。
+     * v4（C 板）：「我的游戏」页 —— 「收藏」置顶 + 「全部」两区，两区标题右侧都带数量。
+     * 收藏为空时整区不画，「全部」区直接上移到卡片区顶部。
      */
-    private void drawHeroBand(Canvas c) {
-        drawFilterChips(c);
-        drawHero(c);
-    }
-
-    private void drawFilterChips(Canvas c) {
-        for (int i = 0; i < HallModel.FILTER_COUNT; i++) {
-            float left = chipLeft(i), w = chipWidth(i), right = left + w;
-            boolean on = hall.filter() == i;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? PRIMARY : SURFACE);
-            c.drawRoundRect(left, CHIP_TOP, right, CHIP_TOP + CHIP_H, CHIP_H / 2f, CHIP_H / 2f, p);
-            if (!on) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1f);
-                p.setColor(OUTLINE);
-                c.drawRoundRect(left + 1f, CHIP_TOP + 1f, right - 1f, CHIP_TOP + CHIP_H - 1f,
-                        CHIP_H / 2f, CHIP_H / 2f, p);
-                p.setStyle(Paint.Style.FILL);
-            }
-            textCenter(c, hall.filterTitle(i), (left + right) / 2f,
-                    CHIP_TOP + CHIP_H / 2f + TYPE_CAPTION * 0.36f, TYPE_CAPTION,
-                    on ? RAIL_ITEM_TEXT_ON : TEXT_SECONDARY, on);
-        }
-    }
-
-    private float chipWidth(int index) {
-        p.setTextSize(TYPE_CAPTION);
-        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        return Math.max(92f, p.measureText(hall.filterTitle(index)) + 44f);
-    }
-
-    private float chipLeft(int index) {
-        float x = CONTENT_LEFT;
-        for (int k = 0; k < index; k++) x += chipWidth(k) + CHIP_GAP;
-        return x;
-    }
-
-    /** 命中当前 Tab 的筛选项；没命中返回 -1。 */
-    private int chipAt(float x, float y) {
-        if (hall.tab() == HallModel.TAB_SETTINGS) return -1;
-        if (y < CHIP_TOP - 8f || y > CHIP_TOP + CHIP_H + 8f) return -1;
-        for (int i = 0; i < HallModel.FILTER_COUNT; i++) {
-            float left = chipLeft(i);
-            if (x >= left && x <= left + chipWidth(i)) return i;
-        }
-        return -1;
-    }
-
-    private void drawHero(Canvas c) {
-        int[] ids = hall.ids();
-        int heroId = -1;
-        if (ids.length > 0) {
-            int slot = Math.max(0, Math.min(ids.length - 1, hall.cardIndex()));
-            heroId = ids[slot];
-        }
-        float x = CONTENT_LEFT, y = HERO_TOP, w = CONTENT_W;
-        card(c, x, y, w, HERO_H, heroId >= 0 && !hall.tabFocused());
-        if (heroId < 0) {
-            textCenter(c, hall.filter() == HallModel.FILTER_ALL ? "还没有游戏" : "这个筛选下还没有游戏",
-                    x + w / 2f, y + HERO_H / 2f + TYPE_CAPTION * 0.36f, TYPE_CAPTION, TEXT_MUTED, false);
-            return;
-        }
-        GameMetadata gm = metaOf(heroId);
-        String name = gm == null || gm.name == null ? "" : gm.name;
-        /* 16:9 缩略图（画板 320×180 → 213×120），无图时按游戏名做纯色兜底并居中写全名。 */
-        float tx = x + 16f, ty = y + (HERO_H - HERO_THUMB_H) / 2f;
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(SURFACE_ELEVATED);
-        c.drawRoundRect(tx, ty, tx + HERO_THUMB_W, ty + HERO_THUMB_H, RADIUS_CARD, RADIUS_CARD, p);
-        if (name.length() > 0) {
-            float size = TYPE_CAPTION * 0.8f;
-            p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            p.setTextSize(size);
-            p.setColor(TEXT_MUTED);
-            float tw = p.measureText(name);
-            if (tw > HERO_THUMB_W - 16f) {
-                size = size * (HERO_THUMB_W - 16f) / tw;
-                p.setTextSize(size);
-                tw = p.measureText(name);
-            }
-            c.drawText(name, tx + (HERO_THUMB_W - tw) / 2f, ty + HERO_THUMB_H / 2f + size * 0.36f, p);
-        }
-        float cx = tx + HERO_THUMB_W + 20f;
-        /* v0.3.0：hero 小标签跟随当前 chip（分类维度），「全部」时仍是本机推荐。 */
-        text(c, hall.filter() == HallModel.FILTER_ALL ? "本机推荐" : hall.filterTitle(hall.filter()),
-                cx, y + 42f, TYPE_CAPTION, PRIMARY, true);
-        text(c, name, cx, y + 84f, TYPE_TITLE, TEXT_PRIMARY, true);
-        text(c, cardSubtitle(heroId), cx, y + 118f, TYPE_CAPTION, TEXT_SECONDARY, false);
-        if (gm != null) drawDevices(c, gm.devices, x + w - 236f, y + HERO_H - 34f);
-        if (hall.isFavorite(heroId))
-            text(c, "★ 已收藏", x + w - 128f, y + 44f, TYPE_CAPTION, ACCENT, false);
-        textCenter(c, "OK 开始游戏", x + w - 88f, y + HERO_H - 28f, TYPE_CAPTION, TEXT_MUTED, false);
-    }
-
-    private void drawHallCards(Canvas c) {
+    private void drawSections(Canvas c) {
         int[] ids = hall.ids();
         if (ids.length == 0) {
             text(c, "这一栏还是空的：到「市场」按 OK 收藏游戏",
-                    CONTENT_LEFT, CONTENT_TOP + 150f, TYPE_BODY, TEXT_SECONDARY, false);
+                    CONTENT_LEFT, GameCatalog.CARD_TOP + 12f, TYPE_BODY, TEXT_SECONDARY, false);
             return;
         }
-        /* v0.3.0: 五档字号落到卡片。图标块尺寸不变，但文字区从
-           图标右侧 104 起排版，保证 Title + Caption 两行不压图标。 */
-        int[] accents = {PRIMARY, ACCENT, SUCCESS, SUCCESS, ACCENT, PRIMARY};
-        boolean focusOnCard = !hall.tabFocused();
-        for (int i = 0; i < ids.length; i++) {
-            int id = ids[i];
-            GameMetadata meta = metaOf(id);
-            if (meta == null) continue;
-            boolean focus = focusOnCard && hall.cardIndex() == i;
-            float x = hall.cardX(i), y = hall.cardY(i) - (focus ? FOCUS_LIFT : 0f);
-            card(c, x, y, GameCatalog.CARD_W, GameCatalog.CARD_H, focus);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(accents[i % accents.length]);
-            c.drawRoundRect(x + 16f, y + 20f, x + 86f, y + 90f, RADIUS_CARD, RADIUS_CARD, p);
-            String icon = meta.icon;
-            p.setColor(BACKGROUND);
-            p.setTextSize(icon.length() > 2 ? TYPE_BODY : TYPE_TITLE);
-            p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-            c.drawText(icon, x + 51f - p.measureText(icon) / 2, y + 68f, p);
-            text(c, meta.name, x + 104f, y + 52f, TYPE_TITLE, TEXT_PRIMARY, true);
-            /* A5.3: 第二行继续全部来自 ROM 文件本身，收藏只加一颗星。 */
-            text(c, cardSubtitle(id), x + 104f, y + 94f, TYPE_CAPTION, TEXT_SECONDARY, false);
-            if (hall.isFavorite(id))
-                text(c, "★", x + GameCatalog.CARD_W - 40f, y + 46f, TYPE_TITLE, ACCENT, true);
-            drawDevices(c, meta.devices, x + 106f, y + 118f);
+        int fav = hall.favoriteCount();
+        if (fav > 0) {
+            drawSectionHead(c, HallModel.SECTION_FAVORITE, fav, "款 · 置顶显示");
+            for (int i = 0; i < fav; i++) drawHallCard(c, i, ids[i]);
+        }
+        drawSectionHead(c, HallModel.SECTION_ALL, ids.length - fav, "款 · 除收藏外");
+        for (int i = fav; i < ids.length; i++) drawHallCard(c, i, ids[i]);
+    }
+
+    /** v4：市场页保持单一网格，不分收藏/全部。 */
+    private void drawMarketGrid(Canvas c) {
+        int[] ids = hall.ids();
+        if (ids.length == 0) {
+            text(c, "市场还没有可下载的游戏",
+                    CONTENT_LEFT, GameCatalog.CARD_TOP + 12f, TYPE_BODY, TEXT_SECONDARY, false);
+            return;
+        }
+        for (int i = 0; i < ids.length; i++) drawHallCard(c, i, ids[i]);
+    }
+
+    /** 分区标题 + 右侧数量：标题基线由 HallModel 给出，数量比标题低 4 画板 px。 */
+    private void drawSectionHead(Canvas c, int section, int count, String suffix) {
+        float y = hall.sectionHeaderY(section);
+        String title = HallModel.sectionTitle(section);
+        text(c, title, CONTENT_LEFT, y, GameCatalog.SECTION_TITLE_SIZE, TEXT_PRIMARY, true);
+        p.setTextSize(GameCatalog.SECTION_TITLE_SIZE);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        float x = CONTENT_LEFT + p.measureText(title) + 14f;
+        text(c, count + " " + suffix, x, y + HallModel.SECTION_COUNT_DY,
+                GameCatalog.SECTION_COUNT_SIZE, TEXT_SECONDARY, false);
+    }
+
+    /**
+     * v4 卡片：322×253、圆角 18；封面 306×172 内缩 8，左上分类角标，右下角叠支持方式图标组。
+     * 无真封面时按游戏名哈希取占位底色并居中写完整游戏名，不显示单字占位。
+     */
+    private void drawHallCard(Canvas c, int index, int gameId) {
+        GameMetadata meta = metaOf(gameId);
+        if (meta == null) return;
+        String name = meta.name == null ? "" : meta.name;
+        boolean focus = !hall.tabFocused() && hall.cardIndex() == index;
+        float x = hall.cardX(index), y = hall.cardY(index) - (focus ? FOCUS_LIFT : 0f);
+        float w = GameCatalog.CARD_W, h = GameCatalog.CARD_H;
+        card(c, x, y, w, h, focus);
+        float cx = x + GameCatalog.CARD_PAD, cy = y + GameCatalog.CARD_PAD;
+        float cw = GameCatalog.COVER_W, ch = GameCatalog.COVER_H;
+        int base = placeholderColor(name);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(base);
+        c.drawRoundRect(cx, cy, cx + cw, cy + ch,
+                GameCatalog.COVER_RADIUS, GameCatalog.COVER_RADIUS, p);
+        drawCoverName(c, name, cx, cy, liftColor(base));
+        /* 封面 8% 黑蒙层：保证角标与水印名压在封面上仍然读得清。 */
+        p.setColor(0x14000000);
+        c.drawRoundRect(cx, cy, cx + cw, cy + ch,
+                GameCatalog.COVER_RADIUS, GameCatalog.COVER_RADIUS, p);
+        drawBadge(c, gameId, x + GameCatalog.BADGE_X, y + GameCatalog.BADGE_Y);
+        drawSupportIcons(c, meta.devices,
+                cx + cw - GameCatalog.DEVICE_INSET, cy + ch - GameCatalog.DEVICE_INSET);
+        float textW = w - GameCatalog.CARD_NAME_X * 2f;
+        text(c, fitText(name, GameCatalog.CARD_NAME_SIZE, textW),
+                x + GameCatalog.CARD_NAME_X, y + GameCatalog.CARD_NAME_Y,
+                GameCatalog.CARD_NAME_SIZE, TEXT_PRIMARY, focus);
+        text(c, fitText(cardSubtitle(gameId), GameCatalog.CARD_META_SIZE, textW),
+                x + GameCatalog.CARD_NAME_X, y + GameCatalog.CARD_META_Y,
+                GameCatalog.CARD_META_SIZE, TEXT_MUTED, false);
+    }
+
+    /** 封面内水印名：居中写完整游戏名，宽度不够时先缩字号再截断。 */
+    private void drawCoverName(Canvas c, String name, float cx, float cy, int color) {
+        if (name.length() == 0) return;
+        float maxW = GameCatalog.COVER_W - 24f;
+        float size = GameCatalog.COVER_NAME_SIZE;
+        String shown = fitText(name, size, maxW);
+        /* 长名字优先缩字号，最低退到 70% 再截断。 */
+        while (shown.endsWith("…") && size > GameCatalog.COVER_NAME_SIZE * 0.7f) {
+            size -= 2f;
+            shown = fitText(name, size, maxW);
+        }
+        p.setTextSize(size);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        p.setColor(color);
+        p.setStyle(Paint.Style.FILL);
+        c.drawText(shown, cx + (GameCatalog.COVER_W - p.measureText(shown)) / 2f,
+                cy + GameCatalog.COVER_NAME_Y, p);
+    }
+
+    /** 按可用宽度截断并追加省略号；只做度量，不改变调用方的绘制状态。 */
+    private String fitText(String s, float size, float maxW) {
+        String str = s == null ? "" : s;
+        p.setTextSize(size);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        if (p.measureText(str) <= maxW) return str;
+        for (int n = str.length() - 1; n > 0; n--) {
+            String cut = str.substring(0, n) + "…";
+            p.setTextSize(size);
+            if (p.measureText(cut) <= maxW) return cut;
+        }
+        return "…";
+    }
+
+    /** 无封面占位底色：按游戏名哈希取四档深色，同一款游戏每次一致。 */
+    private int placeholderColor(String name) {
+        int[] palette = {0xFF232A3C, 0xFF2A2440, 0xFF33281C, 0xFF1C3138};
+        int hash = name == null ? 0 : Math.abs(name.hashCode());
+        return palette[hash % palette.length];
+    }
+
+    /** 占位底色提亮 60，作为水印名字色，保证在深底上可读。 */
+    private int liftColor(int color) {
+        int r = Math.min(0xFF, ((color >> 16) & 0xFF) + 60);
+        int g = Math.min(0xFF, ((color >> 8) & 0xFF) + 60);
+        int b = Math.min(0xFF, (color & 0xFF) + 60);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** 分类角标：内置/FC 用主色、网页用成功绿、NES 与棋牌用强调橙，20% 同色底 + 同色字。 */
+    private void drawBadge(Canvas c, int gameId, float x, float y) {
+        int ink = badgeColor(HallModel.badgeKind(gameId));
+        float textSize = Math.min(GameCatalog.BADGE_TEXT, GameCatalog.BADGE_H * 0.8f);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor((ink & 0x00FFFFFF) | 0x33000000);
+        c.drawRoundRect(x, y, x + GameCatalog.BADGE_W, y + GameCatalog.BADGE_H,
+                GameCatalog.BADGE_H / 2f, GameCatalog.BADGE_H / 2f, p);
+        textCenter(c, HallModel.badgeText(gameId), x + GameCatalog.BADGE_W / 2f,
+                y + GameCatalog.BADGE_H / 2f + textSize * 0.36f, textSize, ink, true);
+    }
+
+    private int badgeColor(int kind) {
+        if (kind == HallModel.KIND_BOARD) return PRIMARY;
+        if (kind == HallModel.KIND_WEB) return SUCCESS;
+        return ACCENT;
+    }
+
+    /**
+     * v4 支持方式图标组：顺序固定 遥控器 / 手柄 / 键盘 / 鼠标，每枚 32×32、间距 6，
+     * 右对齐到封面右下角内缩 DEVICE_INSET；不支持的方式画灰态，不再整枚隐藏。
+     */
+    private void drawSupportIcons(Canvas c, int mask, float right, float bottom) {
+        int[] kinds = {GameCatalog.REMOTE, GameCatalog.GAMEPAD,
+                GameCatalog.KEYBOARD, GameCatalog.MOUSE};
+        float icon = GameCatalog.DEVICE_ICON, gap = GameCatalog.DEVICE_GAP;
+        float left = right - (kinds.length * icon + (kinds.length - 1) * gap);
+        float top = bottom - icon;
+        for (int i = 0; i < kinds.length; i++) {
+            drawSupportIcon(c, kinds[i], left + i * (icon + gap), top, icon,
+                    (mask & kinds[i]) != 0);
         }
     }
+
+    /** 单枚支持方式图标：支持态主色 13% 填充 + 主色描边，不支持态深底 + 描边 + 灰色图形。 */
+    private void drawSupportIcon(Canvas c, int kind, float x, float y, float size, boolean on) {
+        float radius = size * 0.28f, u = size / 32f;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(on ? ((PRIMARY & 0x00FFFFFF) | 0x22000000) : 0xFF1A1F29);
+        c.drawRoundRect(x, y, x + size, y + size, radius, radius, p);
+        float cx = x + size / 2f, cy = y + size / 2f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, 2f * u));
+        p.setColor(on ? PRIMARY : 0xFF5F6A7D);
+        if (kind == GameCatalog.REMOTE) {
+            c.drawRoundRect(cx - 4 * u, cy - 8 * u, cx + 4 * u, cy + 8 * u, 3 * u, 3 * u, p);
+            c.drawCircle(cx, cy - 4 * u, 1.4f * u, p);
+        } else if (kind == GameCatalog.GAMEPAD) {
+            c.drawRoundRect(cx - 9 * u, cy - 4 * u, cx + 9 * u, cy + 7 * u, 5 * u, 5 * u, p);
+            c.drawLine(cx - 5 * u, cy + 1 * u, cx - 1 * u, cy + 1 * u, p);
+            c.drawLine(cx - 3 * u, cy - 1 * u, cx - 3 * u, cy + 3 * u, p);
+            c.drawCircle(cx + 5 * u, cy + 1 * u, 1.4f * u, p);
+        } else if (kind == GameCatalog.KEYBOARD) {
+            c.drawRoundRect(cx - 9 * u, cy - 5 * u, cx + 9 * u, cy + 5 * u, 2f * u, 2f * u, p);
+            c.drawLine(cx - 5 * u, cy, cx + 5 * u, cy, p);
+        } else {
+            c.drawRoundRect(cx - 5 * u, cy - 8 * u, cx + 5 * u, cy + 8 * u, 5 * u, 5 * u, p);
+            c.drawLine(cx, cy - 6 * u, cx, cy - 1 * u, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /* v0.2.6.4: 旧横排卡片（图标块 + 两行字 + 设备文字）已由 drawHallCard 的分区网格取代。 */
+
 
     private void drawSettingsRows(Canvas c) {
         String version = BuildConfig.VERSION_NAME;
@@ -539,18 +641,7 @@ final class ArcadeView extends View {
 
     private int cardAtHall(float x, float y) { return hall.cardAt(x, y, menuScroll); }
 
-    /**
-     * v0.3.0: 导航栏触摸命中，几何与 {@link #drawNavRail(Canvas)} 完全一致
-     * （左侧竖排，单项 RAIL_ITEM_W × RAIL_ITEM_H，间隔 RAIL_ITEM_GAP）。
-     */
-    private int hallTabAt(float x, float y) {
-        if (x < RAIL_X || x > RAIL_X + RAIL_ITEM_W) return -1;
-        for (int i = 0; i < HallModel.TAB_COUNT; i++) {
-            float top = RAIL_TOP + i * (RAIL_ITEM_H + RAIL_ITEM_GAP);
-            if (y >= top && y <= top + RAIL_ITEM_H) return i;
-        }
-        return -1;
-    }
+    /* v0.2.6.4: 导航命中已改为顶部横向项（见顶部 hallTabAt），旧左侧 rail 命中整体移除。 */
 
     /** 手机点 Tab：切过去、清焦点、回到顶部并重画；同 Tab 重复点不重置滚动。 */
     private void selectHallTab(int tab) {
@@ -1368,7 +1459,8 @@ final class ArcadeView extends View {
     private float hallContentHeight() {
         if(hall.tab()==HallModel.TAB_SETTINGS)
             return SettingsPage.rowTop(SettingsPage.ROW_COUNT-1)+SettingsPage.rowHeight();
-        return HallModel.contentHeight(hall.ids().length);
+        /* v0.2.6.4: 分区页的分区标题会占额外高度，按实例几何算真实内容高度。 */
+        return hall.contentHeight();
     }
 
     /* Keep the focused card inside the visible window while the hall scrolls. */
@@ -1525,19 +1617,7 @@ final class ArcadeView extends View {
                         if(tapTab==pointerDownTab){performClick();selectHallTab(tapTab);}
                         return true;
                     }
-                    /* v0.3.0（C 板）：筛选项点击，切换后回到列表顶部。 */
-                    int tapChip=chipAt(x,y);
-                    if(tapChip>=0){
-                        performClick();
-                        hall.setFilter(tapChip);
-                        hall.setTabFocused(false);
-                        hall.setCardIndex(0);
-                        selected=0;
-                        menuScroll=0f;
-                        clearCardHold();
-                        invalidate();
-                        return true;
-                    }
+                    /* v0.2.6.4: 分类 chips 已取消，点击直接落到卡片或空白。 */
                     int card=cardAtHall(x,y);
                     if(card>=0&&card==pointerDownCard){performClick();hall.setTabFocused(false);hall.setCardIndex(card);selected=card;startSelected();}
                     return true;
