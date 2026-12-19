@@ -330,7 +330,7 @@ final class ArcadeView extends View {
             }
             textCenter(c, hall.filterTitle(i), (left + right) / 2f,
                     CHIP_TOP + CHIP_H / 2f + TYPE_CAPTION * 0.36f, TYPE_CAPTION,
-                    on ? BACKGROUND : TEXT_SECONDARY, on);
+                    on ? RAIL_ITEM_TEXT_ON : TEXT_SECONDARY, on);
         }
     }
 
