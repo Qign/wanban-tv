@@ -40,13 +40,16 @@ final class HallModel {
     /** 计数标签基线比标题低 4px。 */
     static final float SECTION_COUNT_DY = 4f * UiTokens.BOARD_TO_DESIGN;
 
-    // 首次进大厅的默认收藏：v0.2.5.4 起是 3 款网页游戏（小恐龙 + GamesOnTV + Surf）。
+    /** 首次进大厅的默认收藏：v0.4.0 起是 3 条（小恐龙 + GamesOnTV + Surf，短视频网页应用已下线）。 */
     static final int[] DEFAULT_FAVORITES = {
             WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID, WebGameModule.SURF_ID,
     };
 
     /** v0.2.5.3 的默认收藏（带已下线的 17），升级时按"没动过"处理，换成新默认。 */
     private static final int LEGACY_WEB_COUNT = 4;
+
+    /** 0.2.5.4 起的默认收藏（9/16/18 三款，不含已下线的 17），同样按"没动过"迁移。 */
+    private static final int LEGACY_WEB_COUNT_3 = 3;
 
     /** v0.2.5.2 及更早的默认收藏（五子棋 6、贪吃蛇 1），升级时用来识别"没动过"。 */
     private static final int LEGACY_FAVORITE_A = 6;
@@ -88,8 +91,12 @@ final class HallModel {
             if (text.isEmpty()) continue;
             try {
                 int gameId = Integer.parseInt(text);
-                /* v0.2.5.4: 作废 id（17 Flappy Bird）不进收藏，避免下架游戏留在卡片堆里。 */
-                if (WebGameModule.isRetired(gameId)) continue;
+                /*
+                 * v0.2.5.4: 作废 id（17 Flappy Bird）不进收藏。
+                 * v0.3.0.10: 推广成通用防御——注册表里已经没有的 id（比如 v0.4.0 下线的快手 19）
+                 * 也从老库的 persist 串里剔掉，否则会生成一张查不到元数据的空卡片。
+                 */
+                if (!isKnownGame(gameId)) continue;
                 addFavorite(gameId);
             } catch (NumberFormatException ignored) {
                 // 脏数据忽略，不让一条坏 id 拖垮整个大厅
@@ -312,12 +319,36 @@ final class HallModel {
         if (ids.size() == 2
                 && ids.contains(Integer.valueOf(LEGACY_FAVORITE_A))
                 && ids.contains(Integer.valueOf(LEGACY_FAVORITE_B))) return true;
+        /* 0.2.5.4 的默认收藏就是 9/16/18 三款：用户没动过，升级后直接对齐当前默认（v0.4.0 起还是这三款）。 */
+        if (ids.size() == LEGACY_WEB_COUNT_3
+                && ids.contains(Integer.valueOf(WebGameModule.DINO_ID))
+                && ids.contains(Integer.valueOf(WebGameModule.GAMES_ON_TV_ID))
+                && ids.contains(Integer.valueOf(WebGameModule.SURF_ID))) return true;
+        /* v0.4.0: 19（快手web）/ 20（抖音web）已下线，老设备 9/16/18/19(/20) 的默认收藏会在
+           load 阶段被 isKnownGame 过滤成 9/16/18，不必再单独识别"没动过"的老默认。 */
         /* v0.2.5.4: 0.2.5.3 的默认收藏 9/16/17/18 里带着已下线的 17，同样视为"没动过"。 */
         return ids.size() == LEGACY_WEB_COUNT
                 && ids.contains(Integer.valueOf(WebGameModule.DINO_ID))
                 && ids.contains(Integer.valueOf(WebGameModule.GAMES_ON_TV_ID))
                 && ids.contains(Integer.valueOf(WebGameModule.RETIRED_ID))
                 && ids.contains(Integer.valueOf(WebGameModule.SURF_ID));
+    }
+
+    /**
+     * v0.3.0.10：这条收藏 id 现在还认不认。
+     *
+     * <p>网页应用会下线（v0.4.0 就把抖音 20、快手 19 一起摘了）、槽位会作废（17 Flappy Bird），
+     * 但用户设备上的 persist 串还是老内容。读回来时必须在进卡片堆之前就剔掉，
+     * 否则大厅会拿到查不到元数据的 id，生成一张空白卡片，画的时候还可能空指针。
+     *
+     * <p>唯一不能提前丢的是在线 ROM（100-299 号段）：它们要等 RomLibrary 加载完才进注册表，
+     * 这里靠号段放行，避免把用户真金白银存下来的收藏当成脏数据清掉。
+     */
+    static boolean isKnownGame(int gameId) {
+        if (gameId <= 0) return false;
+        if (WebGameModule.isRetired(gameId)) return false;
+        if (GameRegistry.get().find(gameId) != null) return true;
+        return RomLibrary.isOnlineId(gameId);
     }
 
     void addFavorite(int gameId) {

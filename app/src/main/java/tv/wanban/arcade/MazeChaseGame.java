@@ -1,6 +1,6 @@
 package tv.wanban.arcade;
 
-import static tv.wanban.arcade.UiTokens.*;
+import static tv.wanban.arcade.GamePalette.*;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;

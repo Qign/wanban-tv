@@ -25,8 +25,15 @@ final class HallConsistencyCheck {
     /** Assets are checked through this probe so the data check stays Android-free. */
     interface AssetProbe { boolean exists(String assetPath); }
 
-    /* v0.2.5.4: 17 号 Flappy Bird 下线，槽位从 18 减到 17。 */
-    static final int EXPECTED_COUNT = 17;
+    /* v0.2.5.4: 17 号 Flappy Bird 下线，槽位从 18 减到 17；
+   v0.3.0.10 / v0.3.0.11: 网页应用来回增删（19 快手web、20 抖音web 先上后下）；
+   v0.4.0: 19 / 20 两款短视频网页应用整体下线，网页应用回到 3 条，注册表总数 17。
+   EXPECTED_COUNT 是「id 上界」基准，EXPECTED_ROWS 是「行数下限」基准：
+   上界 = 18（末位网页游戏 Surf），行数下限 = 17（17 永久作废，18 个 id 里只有 17 行）。 */
+    static final int EXPECTED_COUNT = 18;
+
+    /** 注册表应有的内置行数下限：id 1..18 减掉永久作废的 17。 */
+    static final int EXPECTED_ROWS = 17;
 
     static final String[] EXPECTED_NAMES = {
             "贪吃蛇", "坦克大战", "俄罗斯方块", "2048", "打砖块", "五子棋", "推箱子",
@@ -91,8 +98,8 @@ final class HallConsistencyCheck {
         List<GameMetadata> all = GameRegistry.get().all();
         /* A5: the online whitelist registers ids 100+ after this table, so the built-in
            15 rows are the floor, not the ceiling. Extra rows are still vetted below. */
-        if (all.size() < EXPECTED_COUNT)
-            out.add("registry has " + all.size() + " games, expected at least " + EXPECTED_COUNT);
+        if (all.size() < EXPECTED_ROWS)
+            out.add("registry has " + all.size() + " games, expected at least " + EXPECTED_ROWS);
 
         Set<Integer> ids = new HashSet<>();
         for (GameMetadata meta : all) {
@@ -116,8 +123,8 @@ final class HallConsistencyCheck {
             } else if (meta.id > EXPECTED_COUNT) {
                 /* A5: rows added at runtime (the online FC library) must still dispatch
                    to the emulator module, or tapping the card would boot nothing.
-                   v0.2.5.4: 16 / 18 这些内嵌网页游戏也排在 EXPECTED_COUNT 之后，
-                   但它们本来就不该走 NesGameModule，先按 WebGameModule 放过。 */
+                   v0.4.0: 内嵌网页游戏（9 / 16 / 18）现在都落在 EXPECTED_COUNT 以内，
+                   这条分支只处理运行时新增的在线 FC 图书馆条目。 */
                 if (!WebGameModule.isWeb(meta.id) && meta.module != NesGameModule.class)
                     out.add("online game " + meta.id + " does not dispatch to NesGameModule");
             }

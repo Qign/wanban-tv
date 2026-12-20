@@ -12,10 +12,13 @@
         android:label="玩伴 TV"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- v0.3.0.10: 防多开——大厅固定 singleTask，从桌面/应用列表重复点击只会复用同一个
+             实例与同一个任务栈（走 onNewIntent），不会再叠出第二套大厅。 -->
         <activity
             android:name=".MainActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -26,10 +29,12 @@
 
         <!-- v0.2.5.1: 网页恐龙（WebView 封装 https://dinosaur.game/zh/dinosaur-game）。
              遥控器按键由这个 Activity 注入到页面，返回键退出并释放 WebView。 -->
+        <!-- v0.3.0.10: 内嵌网页容器同样只留一份实例；重复进入走 onNewIntent 换 URL，不叠窗口。 -->
         <activity
             android:name=".WebGameActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
             android:exported="false"
+            android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
     </application>

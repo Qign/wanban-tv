@@ -14,7 +14,9 @@ import static org.junit.Assert.*;
 public class HallConsistencyTest {
 
     @Test public void everySlotPaintsTheGameItLaunches() {
-        assertEquals(HallConsistencyCheck.EXPECTED_COUNT, GameCatalog.slots());
+        /* v0.4.0：EXPECTED_COUNT 是 id 上界（18 = Surf），实际注册行数用 EXPECTED_ROWS（17，
+           17 作废、19/20 下线），大厅槽位数与注册行数一一对应。 */
+        assertEquals(HallConsistencyCheck.EXPECTED_ROWS, GameCatalog.slots());
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         for (int slot = 0; slot < GameCatalog.slots(); slot++) {
             GameMetadata meta = GameCatalog.metaOfSlot(slot);

@@ -27,6 +27,13 @@ final class ArcadeView extends View {
     private static final float W = 1280, H = 720;
     /* v0.3.0：本类不再就地定义颜色，全部取自 {@link UiTokens}（唯一 token 源）。 */
     private final Paint p = new Paint(3);
+    /* v0.3.0.11：网页应用真封面/图标缓存（assets 相对路径 -> Bitmap）；读不到记进 missing，避免每帧重试。 */
+    private final java.util.HashMap<String, android.graphics.Bitmap> coverCache =
+            new java.util.HashMap<String, android.graphics.Bitmap>();
+    private final java.util.HashSet<String> coverMissing = new java.util.HashSet<String>();
+    private final Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    /** 封面右上角小图标的边长（设计像素）。 */
+    private static final float CARD_ICON_SIZE = 44f;
     private final SharedPreferences prefs;
     private final Random random = new Random();
     private final GamepadInput gamepadInput = new GamepadInput();
@@ -86,6 +93,107 @@ final class ArcadeView extends View {
         @Override public void onVirtualKey(int keyCode, boolean down) { injectVirtualKey(keyCode, down); }
     };
     private int padScreen = -2;
+
+    /*
+     * v0.3.0.1：手机 H5 虚拟手柄。
+     * TV 端内嵌局域网 HTTP + WebSocket 服务（端口固定 8765），手机浏览器扫码打开 H5；
+     * 手机上报的语义键/摇杆在这里注入既有 {@link GamepadInput}，不新增任何输入通道。
+     */
+    private PhonePadServer phonePadServer;
+    private final PhonePadDialog phonePadDialog = new PhonePadDialog();
+    /* 手机最近一次上报的摇杆量，按键引起 GamepadInput 切设备重置后按此值补回。 */
+    private float phonePadAxisX, phonePadAxisY;
+    /*
+     * v0.3.0.5：四层解耦后的手机手柄开关。
+     * 开关（设置页）只管服务与配对，浮层只做二维码/状态展示，输入层按通用手柄协议直通，
+     * 断开只有「设置页关掉开关」这一条路。默认关闭，并记住上次状态。
+     */
+    private boolean phonePadServiceOn = false;
+    /*
+     * v0.3.0.5：手机来源事件正在派发中。
+     * 置位期间浮层、暂停面板、弹窗都不许拦截，事件按通用 Android 手柄语义直通；
+     * 遥控器 / 键盘事件不受影响，保持原有按键处理。
+     */
+    private boolean phonePadDispatching;
+
+    /**
+     * v0.3.0.6：共享暂停面板当前是不是「手机请求打开的」。
+     *
+     * <p>置真后只要面板被关掉（电视遥控器点继续、重开、返回大厅），就回一条
+     * {@code control:pause_closed} 让手机那张本地暂停卡片同步收起。
+     */
+    private boolean phonePadPauseHeld;
+
+    /** 手机端事件一律投回 UI 线程，落到既有输入链上，串行且与遥控器同序。 */
+    private final PhonePadServer.Listener phonePadListener = new PhonePadServer.Listener() {
+        @Override public void onPhonePadKey(final int keyCode, final boolean down) {
+            post(new Runnable() { @Override public void run() { applyPhonePadKey(keyCode, down); } });
+        }
+        @Override public void onPhonePadAxis(final float x, final float y) {
+            post(new Runnable() { @Override public void run() { applyPhonePadAxis(x, y); } });
+        }
+        @Override public void onPhonePadChanged() {
+            /*
+             * v0.3.0.3：连接状态变化（握手成功 / 拒连 / 断开 / 超时）先就地重绘一帧，
+             * 再把二维码刷新交给编码支线。旧实现只走二维码这一条链，
+             * 状态变了而 url 没变时没有任何重绘触发，浮层就会一直停在二维码上。
+             */
+            postInvalidateOnAnimation();
+            deliverPhonePadUrl(phonePadServer == null ? "" : phonePadServer.url());
+            final PhonePadLink link = phonePadServer == null ? null : phonePadServer.link();
+            final boolean linked = link != null && link.connected();
+            post(new Runnable() {
+                @Override public void run() {
+                    /* v0.3.0.6：手机一连上就把二维码浮层收掉，不挡电视画面；
+                     * 只收浮层，服务、token、连接全部保持。 */
+                    if (linked && phonePadDialog.visible()) hidePhonePad();
+                }
+            });
+        }
+        @Override public void onPhonePadControl(final String action) {
+            post(new Runnable() { @Override public void run() { handlePhonePadControl(action); } });
+        }
+    };
+
+    /**
+     * v0.3.0.2：把「取地址 → 编二维码 → 交给浮层」整条链留在后台线程，
+     * UI 线程只接收编好的矩阵；主线程发起时也不在这里就地编码。
+     */
+    private void deliverPhonePadUrl(final String next) {
+        /* v0.3.0.4：地址没变且矩阵已在缓存里就直接复用——稳定态不重复编码，
+         * 也不让后台线程白跑一趟（IP 不变时二维码一直有效）。 */
+        if (next != null && !next.isEmpty()
+                && next.equals(phonePadDialog.cachedUrl()) && phonePadDialog.hasCode()) {
+            return;
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            Thread worker = new Thread(() -> deliverPhonePadUrl(next), "phonepad-qr-encode");
+            worker.setDaemon(true);
+            worker.start();
+            return;
+        }
+        final QrCode matrix = encodeQrQuietly(next);
+        post(new Runnable() {
+            @Override public void run() {
+                if (!phonePadDialog.visible()) return;
+                /* 编码期间可能已经换 token 或关过浮层：迟到的旧地址不许覆盖新二维码。 */
+                String current = phonePadServer == null ? "" : phonePadServer.url();
+                if (!current.equals(next)) return;
+                phonePadDialog.setCode(next, matrix);
+                invalidate();
+            }
+        });
+    }
+
+    /** 后台线程编码；内容为空或编码失败都退回 null，由浮层显示占位/错误。 */
+    private static QrCode encodeQrQuietly(String text) {
+        if (text == null || text.isEmpty()) return null;
+        try {
+            return QrCode.encode(text);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
 
     /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键整套删除，电视上不再画任何虚拟键。 */
     private boolean television;
@@ -162,6 +270,15 @@ final class ArcadeView extends View {
         television = !VirtualPadInput.shouldActivate(context);
         gamepadPresent = hasPhysicalGamepad();
         hallWarning = runHallSelfCheck(context);
+        /* v0.3.0.1：手机手柄服务只建对象不占端口，用户点入口时才真正监听 8765。 */
+        phonePadServer = new PhonePadServer(context, phonePadListener);
+        /*
+         * v0.3.0.5：开关状态落盘在 wanban_local.phone_pad_service_on，默认关闭。
+         * 上次开着就异步把服务恢复起来（requestStart 只在后台线程绑端口、探 IP、算 token），
+         * 这样二维码在开关开启期间长期有效，不因为切页面 / 重启视图而失效。
+         */
+        phonePadServiceOn = prefs.getBoolean("phone_pad_service_on", false);
+        if (phonePadServiceOn) phonePadServer.requestStart();
         setFocusable(true);
         setClickable(true);
     }
@@ -181,6 +298,13 @@ final class ArcadeView extends View {
         for (int i = 0; i < problems.size(); i++) android.util.Log.e("WanbanHall", problems.get(i));
         if (problems.isEmpty()) return "";
         return "大厅自检 " + problems.size() + " 项不一致：" + problems.get(0);
+    }
+
+    /** v0.3.0.1：视图销毁就把 8765 收掉，端口不留给下一次进程。 */
+    @Override protected void onDetachedFromWindow() {
+        if (phonePadServer != null) phonePadServer.requestStop();
+        phonePadDialog.close();
+        super.onDetachedFromWindow();
     }
 
     @Override protected void onDraw(Canvas raw) {
@@ -228,8 +352,17 @@ final class ArcadeView extends View {
             /* v0.2.6.4：电视版虚拟按键已删除，只剩手机九键虚拟键。 */
             if (phonePadVisible()) virtualPad.draw(raw, false);
         }
+        /* v0.3.0.6：手机按暂停 -> 电视开面板；电视侧把面板关掉（继续 / 重开 / 回大厅）
+         * 就回一条 pause_closed，手机那张本地暂停卡片跟着收起。 */
+        if (phonePadPauseHeld && !pauseDialog.visible()) {
+            phonePadPauseHeld = false;
+            if (phonePadServer != null) phonePadServer.sendControl("pause_closed");
+        }
         pauseDialog.draw(raw);
         hallExit.draw(raw);
+        /* v0.3.0.2：手机手柄浮层此前只改 visible 却没有绘制，导致"点了没反应、界面像卡死"。
+         * 现在固定画在最上层，任何入口点开都立即可见。 */
+        phonePadDialog.draw(raw, phonePadServer, SystemClock.uptimeMillis());
         raw.restore();
         postInvalidateDelayed(32);
     }
@@ -422,15 +555,30 @@ final class ArcadeView extends View {
         float cx = x + GameCatalog.CARD_PAD, cy = y + GameCatalog.CARD_PAD;
         float cw = GameCatalog.COVER_W, ch = GameCatalog.COVER_H;
         int base = placeholderColor(name);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(base);
-        c.drawRoundRect(cx, cy, cx + cw, cy + ch,
-                GameCatalog.COVER_RADIUS, GameCatalog.COVER_RADIUS, p);
-        drawCoverName(c, name, cx, cy, liftColor(base));
+        /* v0.4.0：有真封面的应用优先画图，没有才退回"占位底色 + 水印名"（当前三款网页应用都走占位）。 */
+        android.graphics.Bitmap cover = coverBitmap(WebGameModule.coverAsset(gameId));
+        if (cover != null) {
+            drawBitmapInRoundRect(c, cover, cx, cy, cw, ch, GameCatalog.COVER_RADIUS, true);
+        } else {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(base);
+            c.drawRoundRect(cx, cy, cx + cw, cy + ch,
+                    GameCatalog.COVER_RADIUS, GameCatalog.COVER_RADIUS, p);
+            drawCoverName(c, name, cx, cy, liftColor(base));
+        }
         /* 封面 8% 黑蒙层：保证角标与水印名压在封面上仍然读得清。 */
+        p.setStyle(Paint.Style.FILL);
         p.setColor(0x14000000);
         c.drawRoundRect(cx, cy, cx + cw, cy + ch,
                 GameCatalog.COVER_RADIUS, GameCatalog.COVER_RADIUS, p);
+        /* 右上角小图标（512×512 素材），与左上分类角标对称。 */
+        android.graphics.Bitmap icon = coverBitmap(WebGameModule.iconAsset(gameId));
+        if (icon != null) {
+            float iconSize = CARD_ICON_SIZE;
+            drawBitmapInRoundRect(c, icon,
+                    cx + cw - GameCatalog.DEVICE_INSET - iconSize, cy + GameCatalog.DEVICE_INSET,
+                    iconSize, iconSize, iconSize * 0.24f, false);
+        }
         drawBadge(c, gameId, x + GameCatalog.BADGE_X, y + GameCatalog.BADGE_Y);
         drawSupportIcons(c, meta.devices,
                 cx + cw - GameCatalog.DEVICE_INSET, cy + ch - GameCatalog.DEVICE_INSET);
@@ -441,6 +589,65 @@ final class ArcadeView extends View {
         text(c, fitText(cardSubtitle(gameId), GameCatalog.CARD_META_SIZE, textW),
                 x + GameCatalog.CARD_NAME_X, y + GameCatalog.CARD_META_Y,
                 GameCatalog.CARD_META_SIZE, TEXT_MUTED, false);
+    }
+
+    /**
+     * v0.3.0.11：把位图按圆角矩形裁切后画到指定位置。
+     *
+     * @param crop true = 居中裁切（封面 1280×720 与 306×172 同比例，实际不会被裁）；
+     *             false = 直接缩放铺满（图标 512×512 的正方形）。
+     */
+    private void drawBitmapInRoundRect(Canvas c, android.graphics.Bitmap bmp,
+                                       float x, float y, float w, float h,
+                                       float radius, boolean crop) {
+        if (bmp == null || w <= 0f || h <= 0f) return;
+        android.graphics.Path path = new android.graphics.Path();
+        path.addRoundRect(new android.graphics.RectF(x, y, x + w, y + h), radius, radius,
+                android.graphics.Path.Direction.CW);
+        c.save();
+        c.clipPath(path);
+        /* Canvas 只有 drawBitmap(Bitmap, Rect, Rect, Paint) 这一个戴 src/dst 的重载，
+           RectF 版本会编译不过，所以这里统一转成整数 Rect。 */
+        android.graphics.Rect dst = new android.graphics.Rect(
+                Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
+        float bw = bmp.getWidth(), bh = bmp.getHeight();
+        if (crop && bw > 0f && bh > 0f) {
+            float scale = Math.max(w / bw, h / bh);
+            float sw = w / scale, sh = h / scale;
+            float left = (bw - sw) / 2f, top = (bh - sh) / 2f;
+            android.graphics.Rect src = new android.graphics.Rect(
+                    Math.round(left), Math.round(top),
+                    Math.round(left + sw), Math.round(top + sh));
+            c.drawBitmap(bmp, src, dst, coverPaint);
+        } else {
+            c.drawBitmap(bmp, null, dst, coverPaint);
+        }
+        c.restore();
+    }
+
+    /** 读 assets 里的封面/图标并按路径缓存；资源缺失或解码失败时静默退回占位绘制。 */
+    private android.graphics.Bitmap coverBitmap(String assetPath) {
+        if (assetPath == null || assetPath.isEmpty()) return null;
+        android.graphics.Bitmap cached = coverCache.get(assetPath);
+        if (cached != null) return cached;
+        if (coverMissing.contains(assetPath)) return null;
+        java.io.InputStream in = null;
+        try {
+            in = getContext().getAssets().open(assetPath);
+            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeStream(in);
+            if (bmp != null) {
+                coverCache.put(assetPath, bmp);
+                return bmp;
+            }
+        } catch (Exception ignored) {
+            // 素材缺失不影响大厅其它卡片
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Exception ignored) { }
+            }
+        }
+        coverMissing.add(assetPath);
+        return null;
     }
 
     /** 封面内水印名：居中写完整游戏名，宽度不够时先缩字号再截断。 */
@@ -579,7 +786,8 @@ final class ArcadeView extends View {
             card(c, CONTENT_LEFT, top, CONTENT_W, SettingsPage.rowHeight(), on);
             float baseline = top + SettingsPage.rowHeight() / 2f + TYPE_BODY * 0.36f;
             text(c, SettingsPage.title(row), CONTENT_LEFT + 16f, baseline, TYPE_BODY, TEXT_PRIMARY, on);
-            text(c, SettingsPage.value(row, version, accelerator, keyDebug, soundOn, stick),
+            text(c, SettingsPage.value(row, version, accelerator, keyDebug, soundOn, stick,
+                            phonePadServiceOn, phonePadSettingStatus()),
                     CONTENT_LEFT + 596f, baseline, TYPE_BODY, on ? PRIMARY : TEXT_SECONDARY, on);
         }
     }
@@ -731,19 +939,19 @@ final class ArcadeView extends View {
     private void drawSnake(Canvas c, long now) {
         if (!paused && !over && now - lastMove >= 215) { stepSnake(); lastMove = now; }
         panel(c, 70, 48, 1210, 684);
-        text(c, "贪吃蛇", 130, 102, 32, PRIMARY, true);
-        text(c, "分数  " + snakeScore + "     最高分  " + highScore, 640, 100, 20, TEXT_PRIMARY, false);
+        text(c, "贪吃蛇", 130, 102, 32, GamePalette.PRIMARY, true);
+        text(c, "分数  " + snakeScore + "     最高分  " + highScore, 640, 100, 20, GamePalette.TEXT_PRIMARY, false);
         drawClock(c, 1110, 100);
         float left = 184, top = 132, cw = 38, ch = 36;
-        p.setColor(BACKGROUND); c.drawRoundRect(left - 8, top - 8, left + 24*cw + 8, top + 14*ch + 8, 18, 18, p);
+        p.setColor(GamePalette.BACKGROUND); c.drawRoundRect(left - 8, top - 8, left + 24*cw + 8, top + 14*ch + 8, 18, 18, p);
         for (int i = 0; i < 24 * 14; i++) {
             float x = left + (i % 24) * cw, y = top + (i / 24) * ch;
-            p.setColor(i == food ? ACCENT : (snake.contains(i) ? PRIMARY : SURFACE_ELEVATED));
+            p.setColor(i == food ? GamePalette.ACCENT : (snake.contains(i) ? GamePalette.PRIMARY : GamePalette.SURFACE_ELEVATED));
             float inset = i == food || snake.contains(i) ? 3 : 13;
             c.drawRoundRect(x + inset, y + inset, x + cw - inset, y + ch - inset, 7, 7, p);
         }
         if (keyDebugOn())
-            text(c, "方向键 / WASD 移动    OK / Enter 暂停    Esc / 返回回大厅", 300, 650, 19, TEXT_MUTED, false);
+            text(c, "方向键 / WASD 移动    OK / Enter 暂停    Esc / 返回回大厅", 300, 650, 19, GamePalette.TEXT_MUTED, false);
         if ((paused && !pauseDialog.visible()) || over) {
             overlay(c, paused ? "已暂停" : "游戏结束", over ? "OK 再来一局     返回 回大厅" : "OK 继续     返回 回大厅");
         }
@@ -776,20 +984,20 @@ final class ArcadeView extends View {
     }
 
     private void drawTanks(Canvas c, long now) {
-        p.setColor(BACKGROUND); c.drawRect(0, 0, W, H, p);
-        p.setColor(OUTLINE); p.setStrokeWidth(1);
+        p.setColor(GamePalette.BACKGROUND); c.drawRect(0, 0, W, H, p);
+        p.setColor(GamePalette.OUTLINE); p.setStrokeWidth(1);
         for (int x=40;x<1240;x+=48) c.drawLine(x,90,x,650,p);
         for (int y=100;y<650;y+=48) c.drawLine(40,y,1240,y,p);
-        text(c,"坦克大战",40,58,28,ACCENT,true);
+        text(c,"坦克大战",40,58,28,GamePalette.ACCENT,true);
         if(keyDebugOn())
-            text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,TEXT_PRIMARY,false);
+            text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,GamePalette.TEXT_PRIMARY,false);
         block(c,540,275); block(c,588,275); block(c,540,323); block(c,780,420);
         if(!paused&&!over) updateTanks(now); else lastTankStep=now;
-        tank(c,playerX,playerY,playerAngle,PRIMARY,true);
-        for(Enemy enemy:enemies) tank(c,enemy.x,enemy.y,enemy.angle,ACCENT,false);
-        for(Bullet bullet:bullets){p.setColor(ACCENT);c.drawCircle(bullet.x,bullet.y,7,p);}
+        tank(c,playerX,playerY,playerAngle,GamePalette.PRIMARY,true);
+        for(Enemy enemy:enemies) tank(c,enemy.x,enemy.y,enemy.angle,GamePalette.ACCENT,false);
+        for(Bullet bullet:bullets){p.setColor(GamePalette.ACCENT);c.drawCircle(bullet.x,bullet.y,7,p);}
         if(keyDebugOn())
-            text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,TEXT_MUTED,false);
+            text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,GamePalette.TEXT_MUTED,false);
         if(enemies.isEmpty()){over=true;tankWon=true;}
         if((paused && !pauseDialog.visible()) || over) overlay(c,over?(tankWon?(tankLevel<6?"本关完成！":"全部通关！"):"被击中了"):"已暂停",over&&tankWon&&tankLevel<6?"OK / A / Enter 下一关":"OK / A / Enter 继续或重玩 · 返回回大厅");
     }
@@ -851,23 +1059,23 @@ final class ArcadeView extends View {
     }
 
     private void block(Canvas c, float x, float y) {
-        p.setColor(OUTLINE); c.drawRoundRect(x, y, x+42, y+42, 6, 6, p);
-        p.setColor(SURFACE_ELEVATED); c.drawRect(x+4,y+4,x+38,y+9,p);
+        p.setColor(GamePalette.OUTLINE); c.drawRoundRect(x, y, x+42, y+42, 6, 6, p);
+        p.setColor(GamePalette.SURFACE_ELEVATED); c.drawRect(x+4,y+4,x+38,y+9,p);
     }
     private void tank(Canvas c, float x, float y, float a, int color, boolean player) {
         c.save(); c.rotate((float)Math.toDegrees(a), x, y);
         p.setColor(color); c.drawRoundRect(x-22,y-19,x+22,y+19,8,8,p);
-        p.setColor(BACKGROUND); c.drawRoundRect(x-25,y-22,x-14,y+22,4,4,p); c.drawRoundRect(x+14,y-22,x+25,y+22,4,4,p);
-        p.setColor(player ? TEXT_PRIMARY : ACCENT); c.drawCircle(x,y,10,p);
-        p.setColor(ACCENT); c.drawRoundRect(x+3,y-4,x+37,y+4,3,3,p);
+        p.setColor(GamePalette.BACKGROUND); c.drawRoundRect(x-25,y-22,x-14,y+22,4,4,p); c.drawRoundRect(x+14,y-22,x+25,y+22,4,4,p);
+        p.setColor(player ? GamePalette.TEXT_PRIMARY : GamePalette.ACCENT); c.drawCircle(x,y,10,p);
+        p.setColor(GamePalette.ACCENT); c.drawRoundRect(x+3,y-4,x+37,y+4,3,3,p);
         c.restore();
     }
 
-    private void panel(Canvas c, float l, float t, float r, float b) { p.setColor(SURFACE); c.drawRoundRect(l,t,r,b,24,24,p); }
+    private void panel(Canvas c, float l, float t, float r, float b) { p.setColor(GamePalette.SURFACE); c.drawRoundRect(l,t,r,b,24,24,p); }
     private void overlay(Canvas c, String title, String hint) {
-        p.setColor(SCRIM); c.drawRoundRect(390, 260, 890, 460, 22, 22, p);
-        textCenter(c, title, W / 2f, 335, 34, TEXT_PRIMARY, true);
-        textCenter(c, hint, W / 2f, 395, 18, PRIMARY, false);
+        p.setColor(GamePalette.SCRIM); c.drawRoundRect(390, 260, 890, 460, 22, 22, p);
+        textCenter(c, title, W / 2f, 335, 34, GamePalette.TEXT_PRIMARY, true);
+        textCenter(c, hint, W / 2f, 395, 18, GamePalette.PRIMARY, false);
     }
     private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
         p.setColor(color); p.setTextSize(size); p.setTypeface(bold ? Typeface.create("sans-serif",Typeface.BOLD) : Typeface.create("sans-serif",Typeface.NORMAL));
@@ -1079,6 +1287,13 @@ final class ArcadeView extends View {
      * 单测可覆盖；本方法只按判定结果分派，每个分支都 invalidate() 并 return true。
      */
     boolean handleBack() {
+        /* v0.3.0.1：扫码浮层是最高一层，返回键先收它，不与游戏内其他弹窗抢焦点。
+         * v0.3.0.4：只隐藏浮层，服务与手机连接保持不变，手机继续当手柄。
+         * v0.3.0.5：手机来源的返回键不归浮层管——它是通用手柄的 BACK，照常打游戏出暂停面板。 */
+        if (phonePadDialog.visible() && !phonePadDispatching) {
+            hidePhonePad();
+            return true;
+        }
         switch (backLayer()) {
             case BackLayerStack.LAYER_CANCEL_DOWNLOADS:
                 library.cancelAll();
@@ -1117,6 +1332,13 @@ final class ArcadeView extends View {
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         lastKeyCode=keyCode;
+        /*
+         * v0.3.0.5：手机来源的按键先做直通——等同实体手柄，浮层 / 暂停面板 / 弹窗都不许拦。
+         * 遥控器与键盘事件继续往下走原有语义（菜单键别名、卡片长按、浮层吃键等）。
+         */
+        if(isPhonePadEvent(event))return handlePhonePadKeyDown(keyCode,event);
+        /* v0.3.0.1：手机手柄扫码浮层是最高优先级模态层，先于一切浮层吃键。 */
+        if(phonePadDialog.visible())return handlePhonePadOverlayKey(keyCode,event);
         if(hallExit.isVisible()){handleHallExitKey(keyCode);return true;}
         if(cardMenu.visible()){handleCardMenuKey(keyCode);return true;}
         /* v0.2.5.2(1219 定义): 大厅菜单键只弹卡片详情，不再切加速通道；未下载的市场卡不响应。 */
@@ -1151,6 +1373,16 @@ final class ArcadeView extends View {
             return true;
         }
         if(NesGameModule.isNes(screen)&&!pauseDialog.visible())return nesKeyDown(keyCode,event);
+        return handleControllerKeyDown(keyCode,event);
+    }
+
+    /**
+     * v0.3.0.5：通用手柄按下链路（实体手柄 / 手机手柄共用一条，不新增旁路）。
+     *
+     * <p>从 {@link #onKeyDown} 尾部抽出，供手机来源直通复用：写 {@link GamepadInput}
+     * 状态、映射动作、按重复规则分派，最后按「动作处理 / 手柄处理 / 系统兜底」返回。
+     */
+    private boolean handleControllerKeyDown(int keyCode,KeyEvent event){
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean controllerHandled=controller && gamepadInput.onKeyDown(event);
         int action=ArcadeInput.map(screen,keyCode,controller);
@@ -1241,7 +1473,8 @@ final class ArcadeView extends View {
     }
 
     private boolean dispatchAction(int action,long now) {
-        if(pauseDialog.visible())return handlePauseAction(action,now);
+        /* v0.3.0.5：手机来源直通——暂停面板不许把手机按键吞成面板操作。 */
+        if(pauseDialog.visible()&&!phonePadDispatching)return handlePauseAction(action,now);
         if(action==KeyEvent.KEYCODE_BACK)return handleBack();
         /* v0.2.5.1: 游戏内菜单键不再直接开面板 —— 短按透传 START，长按 500ms 才呼出（tickStartHold）。 */
         if(screen==MENU){
@@ -1362,7 +1595,8 @@ final class ArcadeView extends View {
             }
         }
         else if(WebGameModule.isWeb(screen)){
-            /* v0.2.5.4: 3 款网页游戏（小恐龙 / GamesOnTV / Surf；17 Flappy Bird 已下架）—— 主路径内嵌 WebView，失败才退到系统浏览器。 */
+            /* v0.4.0: 3 款网页游戏（小恐龙 / GamesOnTV / Surf；17 Flappy Bird、19 快手web、20 抖音web 均已下架）——
+               主路径内嵌 WebView，失败才退到系统浏览器；同一卡片重复点由 SingleInstanceGuard 拦住，不会再叠第二个容器。 */
             if(!WebGameModule.openEmbedded(getContext(),screen))WebGameModule.openExternal(getContext(),screen);
             screen=MENU;
         }
@@ -1407,8 +1641,11 @@ final class ArcadeView extends View {
             invalidate();
             return;
         }
+        /* v0.3.0.5：手机手柄不再有动作行，开关走下面的 toggle 分支。 */
         if(!SettingsPage.toggle(row))return;
         if(row==SettingsPage.ROW_ACCELERATOR)library.toggleAccelerator();
+        /* v0.3.0.5：手机手柄改成功能开关——开才起服务、允许扫码，关就停服务、断手机、释放端口。 */
+        else if(row==SettingsPage.ROW_PHONE_PAD)setPhonePadService(!phonePadServiceOn);
         else if(row==SettingsPage.ROW_KEY_DEBUG){
             /* v0.2.5.4: 默认关；开/关互切必须与 keyDebugOn() 用同一个默认值。 */
             prefs.edit().putBoolean("key_debug",!prefs.getBoolean("key_debug",false)).apply();
@@ -1488,6 +1725,14 @@ final class ArcadeView extends View {
         else if(bottom-menuScroll>MENU_BOTTOM-12f)menuScroll=Math.max(0f,Math.min(limit,bottom-MENU_BOTTOM+12f));
     }
     @Override public boolean onKeyUp(int key,KeyEvent event) {
+        /*
+         * v0.3.0.3：抬手也要走浮层的按键通道。
+         * 旧实现只回 return true 把 up 吞掉，返回键是否生效完全押在 down 上，
+         * 遥控器 / 手柄（部分机型只补发 up，或 down 被系统手势拦掉）就会出现"按了没反应"。
+         */
+        /* v0.3.0.5：手机来源的抬手同样直通通用手柄链路，不被浮层 / 弹窗拦。 */
+        if(isPhonePadEvent(event))return handlePhonePadKeyUp(key,event);
+        if(phonePadDialog.visible())return handlePhonePadOverlayKey(key,event);
         if(hallExit.isVisible())return true;
         if(cardMenu.visible())return true;
         /* v0.2.5.4: 手柄 A 抬起 —— 没触发长按才算"单击进入游戏"，长按已经弹过卡片详情。 */
@@ -1504,6 +1749,11 @@ final class ArcadeView extends View {
             return nesKeyUp(key,event);
         }
         if(NesGameModule.isNes(screen)&&!pauseDialog.visible())return nesKeyUp(key,event);
+        return handleControllerKeyUp(key,event);
+    }
+
+    /** v0.3.0.5：通用手柄抬手链路（实体手柄 / 手机手柄共用）。 */
+    private boolean handleControllerKeyUp(int key,KeyEvent event){
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean handled=gamepadInput.onKeyUp(event);
         input.release(event.getDeviceId(),key);
@@ -1582,6 +1832,8 @@ final class ArcadeView extends View {
         if(!mouse&&!touch)return super.onTouchEvent(event);
         viewport.resize(getWidth(),getHeight());
         float x=viewport.x(event.getX()),y=viewport.y(event.getY());
+        /* v0.3.0.1：扫码浮层吃掉全部触摸，点空白不穿透到下面的游戏/浮层。 */
+        if(phonePadDialog.visible())return handlePhonePadTouch(event);
         if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
         if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
         if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
@@ -1879,6 +2131,15 @@ final class ArcadeView extends View {
                 /* v0.2.5.2: 手机虚拟按键在方向键 / 摇杆之间切换（旧版切了没反应，因为改的是电视三态）。 */
                 togglePadStickStyle();
                 break;
+            case PauseDialog.RESULT_OPEN_PHONE_PAD:
+                /*
+                 * v0.3.0.1：暂停面板左下角「手机手柄」，打开扫码浮层。
+                 * v0.3.0.5：服务与配对只归设置页开关管。开关开着就只是把浮层显示回来；
+                 * 开关关着时按这里等同于「现在要用手机手柄」，直接打开开关（起服务 + 出码），
+                 * 但断开仍然只能去设置页关开关，面板不提供断开入口。
+                 */
+                if (phonePadServiceOn) openPhonePad(); else setPhonePadService(true);
+                break;
             default: break;
         }
         invalidate();
@@ -1920,6 +2181,238 @@ final class ArcadeView extends View {
         if(bit==NesGameModule.BIT_START){if(down){startDownAt=now;startPauseFired=false;}else startDownAt=0;}
         if(down)nes.onKeyDown(bit,now);else nes.onKeyUp(bit,now);
         invalidate();
+    }
+
+    /*
+     * v0.3.0.1：手机 H5 手柄 → 既有手柄协议。
+     * v0.3.0.5：四层解耦后这里只做两件事，语义完全等同实体手柄：
+     * 1) 写进同一套 {@link GamepadInput} 状态（Button 枚举 + 左摇杆轴），
+     *    于是 isDown()/movementX()/movementY() 对手机手柄与实体手柄一视同仁；
+     * 2) 交回本类的通用手柄链路（handleControllerKeyDown/Up 与 {@link #dispatchAction}），
+     *    大厅导航与确认、设置页移动、游戏内操作全部走同一套映射，不做任何自定义语义。
+     * 手机来源在 {@link #onKeyDown}/{@link #onKeyUp} 开头就分流，浮层、暂停面板、弹窗都拦不住。
+     */
+    private static final int PHONE_PAD_DEVICE_ID = -0x0F00;
+
+    /** 手机来源判定：注入事件统一带 {@link #PHONE_PAD_DEVICE_ID}，遥控器 / 键盘不会命中。 */
+    private static boolean isPhonePadEvent(KeyEvent event) {
+        return event != null && event.getDeviceId() == PHONE_PAD_DEVICE_ID;
+    }
+
+    /**
+     * v0.3.0.5：手机按键按下——先置派发标记，再走与实体手柄完全相同的链路。
+     *
+     * <p>NES 屏与实体手柄一样直投 {@link #nesKeyDown}（不走 ArcadeInput），
+     * 其他屏走通用手柄链路；全程不做"浮层先吃键"这类自定义处理。
+     */
+    private boolean handlePhonePadKeyDown(int keyCode, KeyEvent event) {
+        phonePadDispatching = true;
+        try {
+            if (NesGameModule.isNes(screen)) return nesKeyDown(keyCode, event);
+            return handleControllerKeyDown(keyCode, event);
+        } finally {
+            phonePadDispatching = false;
+        }
+    }
+
+    /** v0.3.0.5：手机按键抬起——与按下同一套语义，同样不被浮层 / 弹窗拦截。 */
+    private boolean handlePhonePadKeyUp(int keyCode, KeyEvent event) {
+        phonePadDispatching = true;
+        try {
+            if (NesGameModule.isNes(screen)) return nesKeyUp(keyCode, event);
+            return handleControllerKeyUp(keyCode, event);
+        } finally {
+            phonePadDispatching = false;
+        }
+    }
+
+    private void applyPhonePadKey(int keyCode, boolean down) {
+        GamepadInput.Button button = GamepadInput.buttonForKeyCode(keyCode);
+        if (button != null) gamepadInput.setButton(button, down);
+        long now = SystemClock.uptimeMillis();
+        KeyEvent event = new KeyEvent(now, now, down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP,
+                keyCode, 0, 0, PHONE_PAD_DEVICE_ID, 0, 0, InputDevice.SOURCE_GAMEPAD);
+        if (down) onKeyDown(keyCode, event); else onKeyUp(keyCode, event);
+        /* GamepadInput 换设备时会清零摇杆，按手机最近一次上报值补回。 */
+        if (phonePadAxisX != 0f || phonePadAxisY != 0f) gamepadInput.setLeftAxis(phonePadAxisX, phonePadAxisY);
+        invalidate();
+    }
+
+    /**
+     * v0.3.0.5：手机摇杆上报——同样是通用手柄语义。
+     *
+     * <p>轴值先写进 {@link GamepadInput} 供 game 循环取用；屏幕需要「方向跳格」
+     * （大厅、小游戏、设置页）时再补一个方向动作。派发期间置 {@link #phonePadDispatching}，
+     * 于是暂停面板、卡片菜单等浮层都不会把这方向吞成自己的焦点操作。
+     */
+    private void applyPhonePadAxis(float x, float y) {
+        phonePadAxisX = x;
+        phonePadAxisY = y;
+        gamepadInput.setLeftAxis(x, y);
+        boolean discrete = !NesGameModule.isNes(screen)
+                && screen != TANKS
+                && screen != RemoteMiniGames.PLANE_WARS
+                && screen != RemoteMiniGames.BRICK_BREAKER;
+        if (discrete) {
+            int next = axisDirection(x, y);
+            if (next != -1 && next != navigationDirection) {
+                int action = ArcadeInput.map(screen, next, true);
+                if (action != ArcadeInput.NONE) {
+                    phonePadDispatching = true;
+                    try {
+                        dispatchAction(action, SystemClock.uptimeMillis());
+                    } finally {
+                        phonePadDispatching = false;
+                    }
+                }
+            }
+            navigationDirection = next;
+        }
+        invalidate();
+    }
+
+    /** 摇杆 → 方向键：超过死区才认，取偏移较大的那一轴。 */
+    private static int axisDirection(float x, float y) {
+        if (Math.max(Math.abs(x), Math.abs(y)) < 0.45f) return -1;
+        if (Math.abs(x) >= Math.abs(y)) {
+            return x > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+        }
+        return y > 0 ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP;
+    }
+
+    /**
+     * v0.3.0.6：手机控制通道落地。
+     *
+     * <p>「暂停」是实体手柄上没有的按钮，不能借 START：短按只透传给游戏、长按要等
+     * 500ms 才开面板，都会先动到游戏本身。这条路直接开共享暂停面板，与遥控器
+     * 长按 START 得到的是同一个面板。
+     */
+    private void handlePhonePadControl(String action) {
+        if (action == null || action.isEmpty()) return;
+        if ("pause".equals(action)) {
+            if (pauseDialog.visible()) {
+                phonePadPauseHeld = true;
+                return;
+            }
+            if (screen == MENU) {
+                /* 大厅没有可暂停的游戏，直接让手机把本地卡片收起来。 */
+                if (phonePadServer != null) phonePadServer.sendControl("pause_closed");
+                return;
+            }
+            openPause();
+            phonePadPauseHeld = pauseDialog.visible();
+            invalidate();
+            return;
+        }
+        if ("resume".equals(action)) {
+            if (pauseDialog.visible()) closePause();
+            return;
+        }
+    }
+
+    /**
+     * v0.3.0.5：设置页开关——TV 侧唯一的总开关。
+     *
+     * <p>打开：起服务（后台绑端口 / 探 IP / 发 token），并弹浮层显示二维码；
+     * 关闭：先给手机发 close 帧「电视已关闭手机手柄」，再停服务、断手机、立刻释放端口，
+     * URL 与 token 一并作废，旧二维码同时失效。
+     */
+    private void setPhonePadService(boolean on) {
+        phonePadServiceOn = on;
+        prefs.edit().putBoolean("phone_pad_service_on", on).apply();
+        if (on) {
+            openPhonePad();
+            return;
+        }
+        closePhonePad();
+    }
+
+    /*
+     * v0.3.0.5：浮层只做展示（二维码 / 状态），起服务交给开关。
+     * 所有耗时动作（端口绑定、IP 探测、token、二维码编码）都在后台线程。
+     */
+    private void openPhonePad() {
+        phonePadDialog.open();
+        if (phonePadServer != null) {
+            GameMetadata meta = GameCatalog.meta(screen);
+            phonePadServer.setGameId(meta == null ? "" : meta.name);
+            phonePadServer.setPadStyle(padShown() ? "joystick" : "dpad");
+            /* v0.3.0.2：先给占位再交给后台起服务——端口绑定、IP 探测、token 发放、
+             * 二维码编码一律不在 UI 线程做，点开即有反馈且按键始终可响应。
+             * v0.3.0.4：已有地址且矩阵还在缓存里就直接复用，不重新生成 token。
+             * v0.3.0.5：开关开着时二维码长期有效，只有 IP 变化或服务重启才换码。 */
+            if (!phonePadDialog.hasCode()) phonePadDialog.setPreparing();
+            phonePadServer.requestStart();
+        }
+        invalidate();
+    }
+
+    /**
+     * v0.3.0.5：只隐藏浮层，服务与连接都保持。
+     *
+     * <p>收起浮层只是把画面收回来，不碰服务、不碰 token，手机继续当手柄；
+     * 需要真正断开只有一条路——去设置页把「手机手柄」开关关掉。
+     */
+    private void hidePhonePad() {
+        phonePadDialog.close();
+        phonePadAxisX = 0f;
+        phonePadAxisY = 0f;
+        navigationDirection = -1;
+        gamepadInput.setLeftAxis(0f, 0f);
+        invalidate();
+    }
+
+    /**
+     * v0.3.0.5：关闭开关的收尾——停服务 + 收浮层 + 清摇杆状态。
+     *
+     * <p>{@link PhonePadServer#requestStop()} 会先给手机发「电视已关闭手机手柄」
+     * 的 bye 文本帧与 WebSocket close 帧，再关连接、立刻释放 8765 端口，
+     * 全程不在 UI 线程做阻塞动作。
+     */
+    private void closePhonePad() {
+        phonePadDialog.close();
+        phonePadAxisX = 0f;
+        phonePadAxisY = 0f;
+        navigationDirection = -1;
+        gamepadInput.setLeftAxis(0f, 0f);
+        if (phonePadServer != null) phonePadServer.requestStop();
+        invalidate();
+    }
+
+    /** 端口占用 / 起服务失败后的重试入口：开关开着且报错时才允许刷新。 */
+    private void retryPhonePad() {
+        if (phonePadServer == null) return;
+        phonePadDialog.setPreparing();
+        phonePadServer.requestRefresh();
+        invalidate();
+    }
+
+    /**
+     * v0.3.0.5：浮层只吃遥控器 / 键盘的按键，且只有一个动作——返回键收起浮层（连接保持）。
+     *
+     * <p>0.3.0.4 的「断开手柄」按钮、方向键聚焦、OK 确认断开已全部拆除：
+     * 浮层不再有可操作项，也不消费手机手柄的任何按键（手机事件在 {@link #onKeyDown} 就已分流）。
+     */
+    private boolean handlePhonePadOverlayKey(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            /* v0.3.0.3：按下就关，不等抬手，避免长按 / 丢 up 造成"返回键失效"。 */
+            int action = event == null ? KeyEvent.ACTION_DOWN : event.getAction();
+            if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) hidePhonePad();
+            return true;
+        }
+        return true;
+    }
+
+    /** 浮层吃掉的触摸：单纯拦一层，不提供任何操作入口（断开只能走设置页开关）。 */
+    private boolean handlePhonePadTouch(MotionEvent event) {
+        return true;
+    }
+
+    /** 设置页「手机手柄」行右侧状态：关时为「关」，开时给 未连接 / 等待扫码 / 已连接 · 1P。 */
+    private String phonePadSettingStatus() {
+        PhonePadLink link = phonePadServer == null ? null : phonePadServer.link();
+        if (link == null) return SettingsPage.PHONE_PAD_IDLE;
+        return link.shortStatus(SystemClock.uptimeMillis());
     }
 
     private static final class Bullet {

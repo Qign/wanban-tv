@@ -120,5 +120,7 @@ final class GameRegistry {
         register(new GameMetadata(WebGameModule.SURF_ID, WebGameModule.title(WebGameModule.SURF_ID),
                 "浪", RM | KB | GP | MS, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
                 GameMetadata.pad(P_DPAD | P_OK, "确认")));
+        /* v0.4.0: 19 快手web 与 20 抖音web 两款短视频网页应用整体下线——能打开页面但
+           满足不了快速刷短视频的体验。两个 id 就此作废，不再复用给任何新应用。 */
     }
 }

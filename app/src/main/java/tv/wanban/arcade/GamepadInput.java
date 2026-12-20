@@ -123,6 +123,26 @@ final class GamepadInput {
         deviceId = Integer.MIN_VALUE;
     }
 
+    /*
+     * v0.3.0.1: 手机 H5 手柄的注入口。
+     * 手机手柄不新建输入通道，只往同一套 GamepadInput 状态里写，
+     * 于是 isDown()/movementX()/movementY() 以及 ArcadeView 现有的消费逻辑
+     * 对"实体手柄"和"手机手柄"完全一视同仁。
+     */
+    void setButton(Button button, boolean pressed) {
+        if (button == null) return;
+        if (pressed) down.add(button);
+        else down.remove(button);
+    }
+
+    /** 左摇杆注入（-1f ~ 1f），写入的就是实体手柄同一个 leftX/leftY 字段。 */
+    void setLeftAxis(float x, float y) {
+        leftX = clampStick(x);
+        leftY = clampStick(y);
+    }
+
+    private static float clampStick(float value) { return Math.max(-1f, Math.min(1f, value)); }
+
     private void selectDevice(int id) {
         if (deviceId != id) { reset(); deviceId = id; }
     }
@@ -167,7 +187,7 @@ final class GamepadInput {
                 keyCode == KeyEvent.KEYCODE_DPAD_CENTER;
     }
 
-    private static Button buttonForKeyCode(int keyCode) {
+    static Button buttonForKeyCode(int keyCode) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_BUTTON_A: return Button.A;
             case KeyEvent.KEYCODE_BUTTON_B: return Button.B;

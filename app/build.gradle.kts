@@ -1,4 +1,4 @@
-import java.io.File
+﻿import java.io.File
 import java.util.Properties
 
 plugins {
@@ -6,11 +6,11 @@ plugins {
 }
 
 // Single source of truth for the version: the manifest and the APK file name both use it.
-val appVersionName = "0.3.0"
-val appVersionCode = 33
+val appVersionName = "0.4.0"
+val appVersionCode = 45
 
-// v0.2.5.1: 固定长期签名。keystore/ 里放一把不会换的 key，debug 与 release 共用它，
-// 这样以后覆盖安装不会因为签名变化而丢数据（本地 ROM、最高分、收藏都留在 data 目录）。
+// v0.2.5.1: 鍥哄畾闀挎湡绛惧悕銆俴eystore/ 閲屾斁涓€鎶婁笉浼氭崲鐨?key锛宒ebug 涓?release 鍏辩敤瀹冿紝
+// 杩欐牱浠ュ悗瑕嗙洊瀹夎涓嶄細鍥犱负绛惧悕鍙樺寲鑰屼涪鏁版嵁锛堟湰鍦?ROM銆佹渶楂樺垎銆佹敹钘忛兘鐣欏湪 data 鐩綍锛夈€?
 val keystoreDir = rootProject.file("keystore")
 val keystoreFile = File(keystoreDir, "wanban-release.jks")
 val keystoreProps = Properties().apply {
@@ -51,7 +51,7 @@ android {
         }
     }
 
-    // v0.2.5.1: 大厅要显示版本号，需要生成 BuildConfig。
+    // v0.2.5.1: 澶у巺瑕佹樉绀虹増鏈彿锛岄渶瑕佺敓鎴?BuildConfig銆?
     buildFeatures { buildConfig = true }
 
     compileOptions {
@@ -69,7 +69,7 @@ android {
 
     buildTypes {
         getByName("debug") {
-            // 没生成过 keystore 时保持默认 debug 签名，构建不会因为缺文件而失败。
+            // 娌＄敓鎴愯繃 keystore 鏃朵繚鎸侀粯璁?debug 绛惧悕锛屾瀯寤轰笉浼氬洜涓虹己鏂囦欢鑰屽け璐ャ€?
             if (hasFixedSigning) signingConfig = signingConfigs.getByName("wanbanFixed")
         }
         getByName("release") {

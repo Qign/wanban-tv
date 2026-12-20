@@ -1,6 +1,6 @@
 package tv.wanban.arcade;
 
-import static tv.wanban.arcade.UiTokens.*;
+import static tv.wanban.arcade.GamePalette.*;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -143,7 +143,7 @@ final class LandlordGame {
         if(running)update(now);
         p.setColor(SURFACE);c.drawRoundRect(60,38,1220,652,24,24,p);
         p.setColor(SURFACE_ELEVATED);c.drawRoundRect(90,145,1190,630,24,24,p);
-        text(c,"斗地主 · 单人练习",95,88,29,ACCENT,true);text(c,message,95,126,17,UiTokens.ACCENT,false);
+        text(c,"斗地主 · 单人练习",95,88,29,ACCENT,true);text(c,message,95,126,17,ACCENT,false);
         text(c,"左右选牌 · OK / Enter 勾选 · 上键出牌 · 下键 / B 过牌",110,625,17,TEXT,false);
         text(c,"你："+(landlordSeat==0?"地主":"农民")+" · "+hand.size()+" 张",110,588,18,TEXT,false);
         text(c,"电脑 A · "+others.get(0).size()+" 张",130,200,20,TEXT,false);
@@ -155,7 +155,7 @@ final class LandlordGame {
             float x=115+i*48,y=selected[i]?412:436;
             p.setColor(selected[i]?PRIMARY:TEXT_SECONDARY);c.drawRoundRect(x,y,x+46,y+86,5,5,p);
             text(c,label(hand.get(i).rank),x+5,y+28,19,SURFACE_ELEVATED,true);
-            if(cursor==i){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(UiTokens.ACCENT);c.drawRoundRect(x-2,y-2,x+48,y+88,6,6,p);p.setStyle(Paint.Style.FILL);}
+            if(cursor==i){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);p.setColor(ACCENT);c.drawRoundRect(x-2,y-2,x+48,y+88,6,6,p);p.setStyle(Paint.Style.FILL);}
         }
         button(c,"出牌 ↑",800,558,160,46,phase==2&&turn==0);
         button(c,"过牌 ↓ / B",980,558,160,46,phase==2&&turn==0&&!lastRanks.isEmpty());

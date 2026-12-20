@@ -1,6 +1,6 @@
 package tv.wanban.arcade;
 
-import static tv.wanban.arcade.UiTokens.*;
+import static tv.wanban.arcade.GamePalette.*;
 
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -46,7 +46,7 @@ final class PlaneWarsGame {
         Iterator<Enemy>ei=enemies.iterator();while(ei.hasNext()){Enemy e=ei.next();e.x-=e.speed*dt;if(e.x<-40){ei.remove();continue;}if(now>invulnerableUntil&&Math.abs(e.x-x)<37&&Math.abs(e.y-y)<28){lives--;invulnerableUntil=now+2200;if(lives<=0)over=true;ei.remove();}}
     }
     private void saveBest(){if(score>best){best=score;if(prefs!=null)prefs.edit().putInt("plane_best",best).apply();}}
-    private void drawWorld(Canvas c,long now){p.setColor(OUTLINE);for(int i=0;i<24;i++){float xx=(i*83+(now/30)%83)%1200+40, yy=110+(i*47)%510;c.drawCircle(xx,yy,2,p);}for(Bullet b:bullets){p.setColor(ACCENT);c.drawRoundRect(b.x,b.y-3,b.x+18,b.y+3,3,3,p);}for(Enemy e:enemies){p.setColor(e.maxHp==1?ACCENT:TEXT_SECONDARY);c.drawRoundRect(e.x-24,e.y-18,e.x+24,e.y+18,8,8,p);if(e.maxHp>1){p.setColor(OUTLINE);c.drawRect(e.x-25,e.y-29,e.x+25,e.y-24,p);p.setColor(PRIMARY);c.drawRect(e.x-25,e.y-29,e.x-25+50*e.hp/e.maxHp,e.y-24,p);}}{p.setColor(now<invulnerableUntil?TEXT_MUTED:PRIMARY);p.setStyle(Paint.Style.FILL);for(int i=0;i<3;i++){float cx=i==0?x+24:x-10,cy=i==0?y:y+(i==1?-11:11);c.drawCircle(cx,cy,i==0?13:8,p);}}}
+    private void drawWorld(Canvas c,long now){p.setColor(OUTLINE);for(int i=0;i<24;i++){float xx=(i*83+(now/30)%83)%1200+40, yy=110+(i*47)%510;c.drawCircle(xx,yy,2,p);}for(Bullet b:bullets){p.setColor(SUCCESS);c.drawRoundRect(b.x,b.y-3,b.x+18,b.y+3,3,3,p);}for(Enemy e:enemies){p.setColor(e.maxHp==1?ERROR:TEXT_SECONDARY);c.drawRoundRect(e.x-24,e.y-18,e.x+24,e.y+18,8,8,p);if(e.maxHp>1){p.setColor(OUTLINE);c.drawRect(e.x-25,e.y-29,e.x+25,e.y-24,p);p.setColor(PRIMARY);c.drawRect(e.x-25,e.y-29,e.x-25+50*e.hp/e.maxHp,e.y-24,p);}}{p.setColor(now<invulnerableUntil?TEXT_MUTED:PRIMARY);p.setStyle(Paint.Style.FILL);for(int i=0;i<3;i++){float cx=i==0?x+24:x-10,cy=i==0?y:y+(i==1?-11:11);c.drawCircle(cx,cy,i==0?13:8,p);}}}
     private boolean confirm(int key){return key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_BUTTON_A;}
     private void text(Canvas c,String s,float x,float y,float z,int color,boolean bold){p.setColor(color);p.setTextSize(z);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));c.drawText(s,x,y,p);}
     private void overlay(Canvas c,String title,String sub){p.setColor(SCRIM);c.drawRoundRect(340,255,940,460,20,20,p);p.setTextSize(34);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(TEXT_PRIMARY);c.drawText(title,(1280-p.measureText(title))/2,330,p);p.setTextSize(20);p.setColor(PRIMARY);c.drawText(sub,(1280-p.measureText(sub))/2,390,p);}

@@ -91,11 +91,15 @@ public class PadAndPauseTest {
         assertEquals("虚拟按键", dialog.label(PauseDialog.CELL_PAD));
         assertFalse("音效 is a cell, not a gap", dialog.isEmpty(PauseDialog.CELL_SOUND));
         assertTrue("top right corner is empty", dialog.isEmpty(2));
-        /* v0.2.5.2: 左下角不再是空格，改成手机虚拟按键的样式开关。 */
-        assertTrue("bottom left is the pad style switch now",
+        /* v0.3.0.1: 左下角空位改成「手机手柄」扫码入口，右下角仍是虚拟按键样式开关。 */
+        assertFalse("bottom left is the handheld handset entry",
+                dialog.isEmpty(PauseDialog.CELL_PHONE_PAD));
+        assertTrue("手机手柄 entry is always clickable",
+                dialog.cellEnabled(PauseDialog.CELL_PHONE_PAD));
+        assertEquals("手机手柄", dialog.labelOf(PauseDialog.CELL_PHONE_PAD));
+        assertTrue("bottom right is the pad style switch now",
                 dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
         assertEquals("按键样式 方向键", dialog.labelOf(PauseDialog.CELL_PAD_STYLE));
-        assertTrue("bottom right corner is empty", dialog.isEmpty(8));
         assertFalse("音乐控制 is gone from the panel",
                 dialog.label(PauseDialog.CELL_RESTART).contains("音乐"));
         dialog.close();
@@ -114,10 +118,11 @@ public class PadAndPauseTest {
         dialog.move(0, 1);
         assertEquals(PauseDialog.CELL_PAD, dialog.selected());
         dialog.move(1, 0);
-        assertEquals("right of 虚拟按键 is a gap, focus must stay", PauseDialog.CELL_PAD, dialog.selected());
+        assertEquals("right of 虚拟按键 is the pad style switch", PauseDialog.CELL_PAD_STYLE, dialog.selected());
         dialog.move(-1, 0);
-        assertEquals("left of 虚拟按键 is the pad style switch in 0.2.5.2",
-                PauseDialog.CELL_PAD_STYLE, dialog.selected());
+        assertEquals("left of the pad style switch is 虚拟按键", PauseDialog.CELL_PAD, dialog.selected());
+        dialog.move(-1, 0);
+        assertEquals("left of 虚拟按键 is the handheld entry", PauseDialog.CELL_PHONE_PAD, dialog.selected());
         dialog.move(0, -1);
         assertEquals(PauseDialog.CELL_SAVE_EXIT, dialog.selected());
         dialog.move(-1, 0);
@@ -181,8 +186,9 @@ public class PadAndPauseTest {
         assertEquals(PauseDialog.CELL_SAVE_EXIT, dialog.itemAt(430f, 406f));
         assertEquals(PauseDialog.CELL_CONTINUE, dialog.itemAt(640f, 406f));
         assertEquals(PauseDialog.CELL_FRESH_EXIT, dialog.itemAt(850f, 406f));
+        assertEquals(PauseDialog.CELL_PHONE_PAD, dialog.itemAt(430f, 542f));
         assertEquals(PauseDialog.CELL_PAD, dialog.itemAt(640f, 542f));
-        assertEquals(PauseDialog.CELL_PAD_STYLE, dialog.itemAt(430f, 542f));
+        assertEquals(PauseDialog.CELL_PAD_STYLE, dialog.itemAt(850f, 542f));
         assertEquals("outside the panel hits nothing", -1, dialog.itemAt(12f, 12f));
     }
 

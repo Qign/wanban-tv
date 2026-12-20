@@ -13,6 +13,9 @@ import android.net.Uri;
  *
  * <p>v0.2.5.3: 网页游戏从 1 款扩到 4 款。
  * v0.2.5.4: Flappy Bird 打开黑屏下线，现在只剩 小恐龙 / GamesOnTV / Surf 三款。
+ * v0.4.0: 抖音 web（20）与快手 web（19）两款短视频网页应用整体下线——能打开页面但
+ * 满足不了快速刷短视频的体验。通用内嵌 WebView 容器（{@link WebGameActivity}）与
+ * 通用 UA、外链 scheme 拦截能力全部保留，只是不再有站点专项配置。
  * 每款声明自己的确认键序，不再一律注入 Space——GamesOnTV 靠 Enter 确认，Surf 走方向键。
  */
 final class WebGameModule {
@@ -24,6 +27,10 @@ final class WebGameModule {
     /**
      * v0.2.5.4: 17 号（Flappy Bird）打开黑屏，已下线。
      * 该 id 永久作废、不再分配给任何新游戏——否则老玩家收藏里残留的 17 会复活成别的游戏。
+     *
+     * <p>v0.4.0：19（快手web）、20（抖音web）两款短视频网页应用下线，这两个 id 同样永久作废，
+     * 不再复用给任何新应用。老设备收藏里残留的 19/20 由 {@code HallModel} 的
+     * "注册表里没有的 id 直接剔除"逻辑兜底，不会复活成别的应用。
      */
     static final int RETIRED_ID = 17;
 
@@ -44,7 +51,9 @@ final class WebGameModule {
     private WebGameModule() { }
 
     /** 全部网页游戏 id，自检与单测按这个顺序核对注册表。 */
-    static int[] ids() { return new int[]{DINO_ID, GAMES_ON_TV_ID, SURF_ID}; }
+    static int[] ids() {
+        return new int[]{DINO_ID, GAMES_ON_TV_ID, SURF_ID};
+    }
 
     static boolean isWeb(int gameId) {
         return gameId == DINO_ID || gameId == GAMES_ON_TV_ID || gameId == SURF_ID;
@@ -112,15 +121,106 @@ final class WebGameModule {
         return out.toString();
     }
 
+    /* ---------------- v0.3.0.11：UA、域名白名单、App 外链 scheme、封面资源 ---------------- */
+
+    /**
+     * 统一的 WebView UA。
+     *
+     * <p>不设时 WebView 用的是自带 UA，带 {@code ; wv} 标记，部分站点会按"可被内嵌"
+     * 分支直接回接口态 JSON 或空壳页（黑屏、无正文）。这里显式声明成
+     * 标准 Chrome 移动端 UA，各站点都按普通移动浏览器返回完整 HTML。
+     */
+    static final String USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 12; TV Build/SQ3A.220705.001) "
+                    + "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/113.0.0.0 Mobile Safari/537.36";
+
+    /**
+     * App 外链 scheme：页面里点"打开 App / 下载客户端"时会跳这些，WebView 自身处理不了，
+     * 放过去就是白屏（这就是"跳转错乱"的来源），所以容器里一律拦掉并拉回入口。
+     */
+    private static final String[] APP_SCHEMES = {
+            "sslocal://", "intent://", "market://", "taobao://",
+            "weixin://", "alipays://", "openapp.jdmobile://", "bilibili://",
+            "mailto:", "tel:", "sms:",
+    };
+
+    private static final String[] DINO_HOSTS = {
+            "dinosaur.game", "chromedino.com", "google.com", "gstatic.com", "googleapis.com",
+    };
+    private static final String[] GAMES_ON_TV_HOSTS = {
+            "gamesontv.online", "google.com", "gstatic.com", "googleapis.com",
+    };
+    private static final String[] SURF_HOSTS = {
+            "fuyeor.com", "google.com", "gstatic.com", "googleapis.com",
+    };
+
+    /** 这个 gameId 允许停留的宿主域（含子域）。 */
+    private static String[] hostsOf(int gameId) {
+        switch (gameId) {
+            case GAMES_ON_TV_ID: return GAMES_ON_TV_HOSTS;
+            case SURF_ID: return SURF_HOSTS;
+            default: return DINO_HOSTS;
+        }
+    }
+
+    /**
+     * 落地 URL 的 host 是否属于这款应用的允许域。
+     *
+     * <p>按"等于或为子域"判断，{@code zh.gamesontv.online} 命中 {@code gamesontv.online}；
+     * host 为空（about:blank、data: 等）一律放行，交给失败检测处理。
+     */
+    static boolean allowsHost(int gameId, String host) {
+        if (host == null || host.isEmpty()) return true;
+        String h = host.toLowerCase(java.util.Locale.US);
+        for (String allowed : hostsOf(gameId)) {
+            if (h.equals(allowed) || h.endsWith("." + allowed)) return true;
+        }
+        return false;
+    }
+
+    /** 是否为需要拦掉的 App 外链 scheme（不是网页，WebView 打开只会白屏）。 */
+    static boolean isAppScheme(String schemeUrl) {
+        if (schemeUrl == null) return false;
+        String lower = schemeUrl.toLowerCase(java.util.Locale.US);
+        for (String scheme : APP_SCHEMES) if (lower.startsWith(scheme)) return true;
+        return false;
+    }
+
+    /**
+     * 大厅卡片封面（{@code assets/} 内相对路径）。空串 = 该应用没有真封面，走占位底色 + 水印名。
+     *
+     * <p>v0.4.0：抖音 web 下线，{@code assets/covers/} 下的抖音封面与图标一并删除，现有三款
+     * 网页游戏都走占位卡片。绘制通路保留，日后要加真封面只需在这里返回资源路径。
+     */
+    static String coverAsset(int gameId) {
+        return "";
+    }
+
+    /** 大厅卡片图标（{@code assets/} 内相对路径，512×512）。空串 = 不画图标。 */
+    static String iconAsset(int gameId) {
+        return "";
+    }
+
     /** @return true = 已经拉起内嵌 WebView；false = 调用方可以退到系统浏览器。 */
     static boolean openEmbedded(Context context, int gameId) {
         if (context == null) return false;
+        /*
+         * v0.3.0.10：防多开。同一个网页应用已经开着（容器在栈顶、大厅在它后面）时，
+         * 再 startActivity 只会又叠一个容器，所以这里直接认作"已经打开"返回。
+         * 不同网页应用则放行——真正的复用交给 manifest 的 singleTask + onNewIntent。
+         */
+        if (SingleInstanceGuard.webAlreadyOpen(gameId)) return true;
         Intent intent = new Intent(context, WebGameActivity.class);
         intent.putExtra(WebGameActivity.EXTRA_GAME_ID, gameId);
         intent.putExtra(WebGameActivity.EXTRA_URL, url(gameId));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        /* SINGLE_TOP/CLEAR_TOP 与 singleTask 一起，保证永远只有一份容器实例。 */
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         try {
             context.startActivity(intent);
+            SingleInstanceGuard.openWeb(gameId);
             return true;
         } catch (Exception error) {
             return false;

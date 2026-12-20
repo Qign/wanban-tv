@@ -1,6 +1,13 @@
 package tv.wanban.arcade;
 
-import static tv.wanban.arcade.UiTokens.*;
+import static tv.wanban.arcade.GamePalette.*;
+import static tv.wanban.arcade.UiTokens.FOCUS_STROKE;
+import static tv.wanban.arcade.UiTokens.RADIUS_CARD;
+import static tv.wanban.arcade.UiTokens.RADIUS_SHEET;
+import static tv.wanban.arcade.UiTokens.SP_BODY;
+import static tv.wanban.arcade.UiTokens.SP_CAPTION;
+import static tv.wanban.arcade.UiTokens.SP_SUBTITLE;
+import static tv.wanban.arcade.UiTokens.SP_TITLE;
 
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -17,9 +24,9 @@ final class RemoteMiniGames {
     static final int TETRIS = 3, MERGE_2048 = 4, BRICK_BREAKER = 5, GOMOKU = 6, SOKOBAN = 7,
             LANDLORD = 8, DINO = 9, MAZE_CHASE = 10, CROSSY = 11, PLANE_WARS = 12, GOLD_MINER = 13;
     /* v0.3.0：框体 / 导航 / 弹层色值走 UiTokens（唯一颜色源）；游戏内元素配色保持原样。 */
-    private static final int BG = UiTokens.BACKGROUND, PANEL = UiTokens.SURFACE_ELEVATED;
-    private static final int WHITE = UiTokens.TEXT_PRIMARY;
-    private static final int MINT = UiTokens.TEXT_SECONDARY, GOLD = UiTokens.ACCENT, MUTED = UiTokens.TEXT_MUTED;
+    private static final int BG = BACKGROUND, PANEL = SURFACE_ELEVATED;
+    private static final int WHITE = TEXT_PRIMARY;
+    private static final int MINT = TEXT_SECONDARY, GOLD = ACCENT, MUTED = TEXT_MUTED;
     private static final int[][][] SHAPES = {
             {{0,1},{1,1},{2,1},{3,1}}, {{0,0},{0,1},{1,1},{2,1}}, {{2,0},{0,1},{1,1},{2,1}},
             {{1,0},{2,0},{1,1},{2,1}}, {{1,0},{2,0},{0,1},{1,1}}, {{1,0},{0,1},{1,1},{2,1}}, {{0,0},{1,0},{1,1},{2,1}}
@@ -191,7 +198,7 @@ final class RemoteMiniGames {
             lastClockRefresh=clockNow;
         }
         p.setTextSize(UiTokens.SP_BODY);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
-        text(c,clockText,1210-p.measureText(clockText),82,UiTokens.SP_BODY,UiTokens.TEXT_MUTED,false);
+        text(c,clockText,1210-p.measureText(clockText),82,UiTokens.SP_BODY,TEXT_MUTED,false);
     }
     private void heading(Canvas c, String title, String controls, String status) {
         text(c, title, 95, 88, UiTokens.SP_SUBTITLE, MINT, true);
@@ -199,7 +206,7 @@ final class RemoteMiniGames {
         if (status != null) text(c, status, 95, 125, UiTokens.SP_BODY, GOLD, false);
     }
     private void board(Canvas c, float x, float y, float w, float h) {
-        p.setColor(UiTokens.SURFACE); c.drawRoundRect(x, y, x+w, y+h, UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, p);
+        p.setColor(SURFACE); c.drawRoundRect(x, y, x+w, y+h, UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, p);
     }
     private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
         p.setColor(color); p.setTextSize(size);
@@ -211,7 +218,7 @@ final class RemoteMiniGames {
         text(c, s, (1280-p.measureText(s))/2f, y, size, color, true);
     }
     private void overlay(Canvas c, String title, String hint) {
-        p.setColor(UiTokens.SURFACE_ELEVATED); c.drawRoundRect(350, 270, 930, 450, UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, p);
+        p.setColor(SURFACE_ELEVATED); c.drawRoundRect(350, 270, 930, 450, UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, p);
         centered(c, title, 340, UiTokens.SP_SUBTITLE, WHITE); centered(c, hint, 400, UiTokens.SP_BODY, MINT);
     }
     private boolean isLeft(int k) { return k == KeyEvent.KEYCODE_DPAD_LEFT; }
@@ -267,7 +274,21 @@ final class RemoteMiniGames {
         if(tetrisOver)overlay(c,"游戏结束","OK 重新开始    返回 回大厅"); else if(tetrisPaused)overlay(c,"已暂停","OK 继续    返回 回大厅");
     }
     private int colorFor(int n){int[] colors={PRIMARY,SUCCESS,ACCENT,ERROR,TEXT_SECONDARY,TEXT_MUTED,OUTLINE};return colors[n%colors.length];}
-    private void drawCell(Canvas c,float x,float y,float s,int color){p.setColor(color);c.drawRoundRect(x+2,y+2,x+s-2,y+s-2,5,5,p);}
+    private int tileColor(int v) {
+        if (v == 0) return TILE_EMPTY;
+        if (v == 2) return TILE_2;
+        if (v == 4) return TILE_4;
+        if (v == 8) return TILE_8;
+        if (v == 16) return TILE_16;
+        if (v == 32) return TILE_32;
+        if (v == 64) return TILE_64;
+        if (v == 128) return TILE_128;
+        if (v == 256) return TILE_256;
+        if (v == 512) return TILE_512;
+        if (v == 1024) return TILE_1024;
+        return TILE_2048;
+    }
+    private int tileTextColor(int v) { return v >= 64 ? TILE_TEXT_DARK : TEXT_PRIMARY; }    private void drawCell(Canvas c,float x,float y,float s,int color){p.setColor(color);c.drawRoundRect(x+2,y+2,x+s-2,y+s-2,5,5,p);}
 
     // 2048
     private void start2048(){for(int[] r:tiles)Arrays.fill(r,0);mergeScore=0;mergeOver=false;spawnTile();spawnTile();}
@@ -278,7 +299,7 @@ final class RemoteMiniGames {
             for(int k=0;k<4;k++){int r=(key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN)?(key==KeyEvent.KEYCODE_DPAD_UP?k:3-k):line;int col=(key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT)?(key==KeyEvent.KEYCODE_DPAD_LEFT?k:3-k):line;tiles[r][col]=merged[k];}}
         if(!Arrays.deepEquals(before,tiles))spawnTile();mergeOver=isBoardFullAndStuck();return true;}
     private boolean isBoardFullAndStuck(){for(int r=0;r<4;r++)for(int c=0;c<4;c++){if(tiles[r][c]==0)return false;if(r<3&&tiles[r][c]==tiles[r+1][c])return false;if(c<3&&tiles[r][c]==tiles[r][c+1])return false;}return true;}
-    private void draw2048(Canvas c){heading(c,"2048","方向键合并数字    OK 结束后重开","分数  "+mergeScore);float x=404,y=145,cell=104,gap=8;board(c,x-12,y-12,4*(cell+gap)+8,4*(cell+gap)+8);for(int r=0;r<4;r++)for(int col=0;col<4;col++){int v=tiles[r][col];int color=v==0?UiTokens.SURFACE:v==2?OUTLINE:v==4?SURFACE_ELEVATED:v==8?PRIMARY:v==16?PRIMARY:v==32?ACCENT:v==64?ACCENT:v>=128?SUCCESS:SUCCESS;p.setColor(color);float xx=x+col*(cell+gap),yy=y+r*(cell+gap);c.drawRoundRect(xx,yy,xx+cell,yy+cell,10,10,p);if(v>0){String s=""+v;p.setTextSize(v<100?34:27);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(UiTokens.TEXT_PRIMARY);c.drawText(s,xx+(cell-p.measureText(s))/2,yy+cell*.62f,p);}}if(mergeOver)overlay(c,"没有可移动的位置","OK 再来一局    返回 回大厅");}
+    private void draw2048(Canvas c){heading(c,"2048","方向键合并数字    OK 结束后重开","分数  "+mergeScore);float x=404,y=145,cell=104,gap=8;board(c,x-12,y-12,4*(cell+gap)+8,4*(cell+gap)+8);for(int r=0;r<4;r++)for(int col=0;col<4;col++){int v=tiles[r][col];int color=tileColor(v);p.setColor(color);float xx=x+col*(cell+gap),yy=y+r*(cell+gap);c.drawRoundRect(xx,yy,xx+cell,yy+cell,10,10,p);if(v>0){String s=""+v;p.setTextSize(v<100?34:27);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));p.setColor(tileTextColor(v));c.drawText(s,xx+(cell-p.measureText(s))/2,yy+cell*.62f,p);}}if(mergeOver)overlay(c,"没有可移动的位置","OK 再来一局    返回 回大厅");}
 
     // Breakout: shared geometry for drawing, keyboard/remote motion, mouse and collisions.
     private void startBrick(long now){brickLevel=1;brickScore=0;lives=3;startBrickLevel(now);}
@@ -299,11 +320,11 @@ final class RemoteMiniGames {
         return true;
     }
     private void drawBrick(Canvas c,long now){
-        p.setColor(UiTokens.BACKGROUND);c.drawRect(0,0,1280,720,p);
+        p.setColor(BACKGROUND);c.drawRect(0,0,1280,720,p);
         text(c,"打砖块",40,55,UiTokens.SP_SUBTITLE,MINT,true);
         text(c,"第 "+brickLevel+" / 8 关 · 分数 "+brickScore+" · 生命 "+lives+" · 速度 x"+String.format(java.util.Locale.US,"%.1f",brickSpeed),240,53,UiTokens.SP_BODY,GOLD,false);
         text(c,"左右 / A D / 鼠标移动 · OK / 空格 / 左键发射",40,692,UiTokens.SP_CAPTION,MUTED,false);
-        p.setColor(UiTokens.SURFACE);c.drawRect(40,90,1240,648,p);
+        p.setColor(SURFACE);c.drawRect(40,90,1240,648,p);
         float elapsed=Math.min(.05f,Math.max(0,(now-lastBrickFrame)/1000f));
         if(!paused&&!brickOver&&!brickWon){
             paddleX=Math.max(140,Math.min(1140,paddleX+moveX*440*elapsed));
@@ -349,10 +370,10 @@ final class RemoteMiniGames {
     private int positionScore(int x,int y,int side){int score=0;int[][] dirs={{1,0},{0,1},{1,1},{1,-1}};for(int[] d:dirs){int n=1;for(int s:new int[]{-1,1}){int xx=x+d[0]*s,yy=y+d[1]*s;while(xx>=0&&xx<15&&yy>=0&&yy<15&&stones[yy][xx]==side){n++;xx+=d[0]*s;yy+=d[1]*s;}if(xx>=0&&xx<15&&yy>=0&&yy<15&&stones[yy][xx]==0)n++;}score+=n*n;}return score;}
     private boolean wins(int[][] b,int x,int y,int side){int[][]dirs={{1,0},{0,1},{1,1},{1,-1}};for(int[]d:dirs){int n=1;for(int s:new int[]{-1,1}){int xx=x+d[0]*s,yy=y+d[1]*s;while(xx>=0&&xx<15&&yy>=0&&yy<15&&b[yy][xx]==side){n++;xx+=d[0]*s;yy+=d[1]*s;}}if(n>=5)return true;}return false;}
     private boolean boardFull(){for(int[]r:stones)for(int v:r)if(v==0)return false;return true;}
-    private void drawGomoku(Canvas c){heading(c,"五子棋","方向键移动棋子    OK 落子","难度："+new String[]{"初级","中级","高级"}[gomokuDifficulty]+" · 你执黑");float x=GOMOKU_X,y=GOMOKU_Y,g=GOMOKU_GAP;p.setColor(UiTokens.SURFACE_ELEVATED);c.drawRoundRect(x-20,y-20,x+14*g+20,y+14*g+20,UiTokens.RADIUS_CARD,UiTokens.RADIUS_CARD,p);p.setColor(UiTokens.OUTLINE);p.setStrokeWidth(2);for(int i=0;i<15;i++){c.drawLine(x,y+i*g,x+14*g,y+i*g,p);c.drawLine(x+i*g,y,x+i*g,y+14*g,p);}for(int r=0;r<15;r++)for(int col=0;col<15;col++)if(stones[r][col]!=0){p.setColor(stones[r][col]==1?SURFACE_ELEVATED:UiTokens.TEXT_PRIMARY);c.drawCircle(x+col*g,y+r*g,14,p);}p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(UiTokens.FOCUS_STROKE);p.setColor(GOLD);c.drawCircle(x+cursorX*g,y+cursorY*g,17,p);p.setStyle(Paint.Style.FILL);if(choosingGomokuDifficulty){
-        p.setColor(UiTokens.SURFACE_ELEVATED);c.drawRoundRect(350,260,930,450,UiTokens.RADIUS_SHEET,UiTokens.RADIUS_SHEET,p);centered(c,"左右选择难度 / 鼠标点击",312,UiTokens.SP_SUBTITLE,WHITE);
-        String[] names={"初级","中级","高级"};for(int d=0;d<3;d++){p.setColor(d==gomokuDifficulty?UiTokens.PRIMARY:UiTokens.SURFACE);c.drawRoundRect(400+d*160,338,544+d*160,386,UiTokens.RADIUS_CARD,UiTokens.RADIUS_CARD,p);text(c,names[d],440+d*160,369,UiTokens.SP_TITLE,WHITE,false);}
-        p.setColor(UiTokens.PRIMARY);c.drawRoundRect(530,398,750,438,UiTokens.RADIUS_CARD,UiTokens.RADIUS_CARD,p);centered(c,"OK / 点击开始",426,UiTokens.SP_BODY,WHITE);
+    private void drawGomoku(Canvas c){heading(c,"五子棋","方向键移动棋子    OK 落子","难度："+new String[]{"初级","中级","高级"}[gomokuDifficulty]+" · 你执黑");float x=GOMOKU_X,y=GOMOKU_Y,g=GOMOKU_GAP;p.setColor(SURFACE_ELEVATED);c.drawRoundRect(x-20,y-20,x+14*g+20,y+14*g+20,UiTokens.RADIUS_CARD,UiTokens.RADIUS_CARD,p);p.setColor(OUTLINE_SOFT);p.setStrokeWidth(2);for(int i=0;i<15;i++){c.drawLine(x,y+i*g,x+14*g,y+i*g,p);c.drawLine(x+i*g,y,x+i*g,y+14*g,p);}for(int r=0;r<15;r++)for(int col=0;col<15;col++)if(stones[r][col]!=0){p.setColor(stones[r][col]==1?SURFACE_ELEVATED:TEXT_PRIMARY);c.drawCircle(x+col*g,y+r*g,14,p);}p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(UiTokens.FOCUS_STROKE);p.setColor(GOLD);c.drawCircle(x+cursorX*g,y+cursorY*g,17,p);p.setStyle(Paint.Style.FILL);if(choosingGomokuDifficulty){
+        p.setColor(SURFACE_ELEVATED);c.drawRoundRect(350,260,930,450,UiTokens.RADIUS_SHEET,UiTokens.RADIUS_SHEET,p);centered(c,"左右选择难度 / 鼠标点击",312,UiTokens.SP_SUBTITLE,WHITE);
+        String[] names={"初级","中级","高级"};for(int d=0;d<3;d++){p.setColor(d==gomokuDifficulty?PRIMARY:SURFACE);c.drawRoundRect(400+d*160,338,544+d*160,386,UiTokens.RADIUS_CARD,UiTokens.RADIUS_CARD,p);text(c,names[d],440+d*160,369,UiTokens.SP_TITLE,WHITE,false);}
+        p.setColor(PRIMARY);c.drawRoundRect(530,398,750,438,UiTokens.RADIUS_CARD,UiTokens.RADIUS_CARD,p);centered(c,"OK / 点击开始",426,UiTokens.SP_BODY,WHITE);
     }else if(gomokuState!=0)overlay(c,gomokuState==1?"你赢了！":gomokuState==2?"电脑赢了":"平局","OK 再来一盘    返回 回大厅");else if(aiDue>0)overlay(c,"电脑思考中…","请稍等");}
 
     // Sokoban
@@ -394,5 +415,5 @@ final class RemoteMiniGames {
         sokobanWon=false;
     }
     private boolean allBoxesOnGoals(){int goals=0,boxes=0;for(int r=0;r<8;r++)for(int c=0;c<11;c++){if(LEVEL[r].charAt(c)=='x')goals++;if(map[r][c]=='b')boxes++;}if(goals!=boxes)return false;for(int r=0;r<8;r++)for(int c=0;c<11;c++)if(LEVEL[r].charAt(c)=='x'&&map[r][c]!='b')return false;return true;}
-    private void drawSokoban(Canvas c){heading(c,"推箱子","方向键推箱子    OK 撤回一步","第 "+(sokobanLevel+1)+" / "+SokobanLevels.ALL.length+" 关");if(choosingSokobanLevel){overlay(c,"选择关卡 "+(sokobanLevel+1),"左右选择    OK 开始");return;}float x=355,y=157,s=52;board(c,x-10,y-10,11*s+20,8*s+20);for(int r=0;r<8;r++)for(int col=0;col<11;col++){float xx=x+col*s,yy=y+r*s;char v=map[r][col];if(v=='#'){p.setColor(UiTokens.OUTLINE);c.drawRoundRect(xx+2,yy+2,xx+s-2,yy+s-2,6,6,p);}else{p.setColor(UiTokens.SURFACE);c.drawRect(xx,yy,xx+s,yy+s,p);if(LEVEL[r].charAt(col)=='x'){p.setColor(GOLD);c.drawCircle(xx+s/2,yy+s/2,10,p);}if(v=='b'){p.setColor(ACCENT);c.drawRoundRect(xx+7,yy+7,xx+s-7,yy+s-7,7,7,p);}if(v=='p'){p.setColor(MINT);c.drawCircle(xx+s/2,yy+s/2,16,p);}}}if(sokobanWon)overlay(c,"本关完成！",sokobanLevel+1<SokobanLevels.ALL.length?"OK 进入下一关":"OK 全部通关");}
+    private void drawSokoban(Canvas c){heading(c,"推箱子","方向键推箱子    OK 撤回一步","第 "+(sokobanLevel+1)+" / "+SokobanLevels.ALL.length+" 关");if(choosingSokobanLevel){overlay(c,"选择关卡 "+(sokobanLevel+1),"左右选择    OK 开始");return;}float x=355,y=157,s=52;board(c,x-10,y-10,11*s+20,8*s+20);for(int r=0;r<8;r++)for(int col=0;col<11;col++){float xx=x+col*s,yy=y+r*s;char v=map[r][col];if(v=='#'){p.setColor(WALL);c.drawRoundRect(xx+2,yy+2,xx+s-2,yy+s-2,6,6,p);}else{p.setColor(FLOOR);c.drawRect(xx,yy,xx+s,yy+s,p);if(LEVEL[r].charAt(col)=='x'){p.setColor(GOLD);c.drawCircle(xx+s/2,yy+s/2,10,p);}if(v=='b'){p.setColor(BOX);c.drawRoundRect(xx+7,yy+7,xx+s-7,yy+s-7,7,7,p);}if(v=='p'){p.setColor(PRIMARY);c.drawCircle(xx+s/2,yy+s/2,16,p);}}}if(sokobanWon)overlay(c,"本关完成！",sokobanLevel+1<SokobanLevels.ALL.length?"OK 进入下一关":"OK 全部通关");}
 }

@@ -25,11 +25,56 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         arcadeView.setFocusable(true);
         arcadeView.setFocusableInTouchMode(true);
         setContentView(arcadeView);
-        // ⑤: 大厅确认框点「退出」时才真正结束 Activity。
+        // ⑤: 大厅确认框点「退出」时才真正退出应用（v0.3.0.10：连任务快照和进程一起收掉）。
         arcadeView.setExitHost(new Runnable() {
-            @Override public void run() { finish(); }
+            @Override public void run() { exitToDesktop(); }
         });
         arcadeView.requestFocus();
+        immersive();
+    }
+
+    /**
+     * v0.3.0.10：用户在大厅退出确认框点「退出」——真正退出应用。
+     *
+     * <p>链路见 {@link ExitChain}：finishAffinity（关掉任务里所有页面，含内嵌网页容器）
+     * → finishAndRemoveTask（最近任务里不留可恢复快照）→ 延迟 300ms 结束进程
+     * （不驻留后台，下次从桌面进来是冷启动）。
+     *
+     * <p>只有这一条用户明确意图的路径会结束进程；H5 扫码浮层、网页返回、切后台都不走这里，
+     * 不会被误杀。
+     */
+    private void exitToDesktop() {
+        NesLog.i("app", "exit: user confirmed, removing task and process");
+        ExitChain.run(new ExitChain.Host() {
+            @Override public void finishAffinity() { MainActivity.this.finishAffinity(); }
+            @Override public void finishAndRemoveTask() { MainActivity.this.finishAndRemoveTask(); }
+            @Override public void killProcessAfter(long delayMs) { scheduleProcessKill(delayMs); }
+        });
+    }
+
+    /**
+     * 延迟结束进程：finish/removeTask 是往系统排队，立刻 kill 可能让「任务已移除」没落库，
+     * 所以留一个短延迟，由主线程 Handler 到点执行。
+     */
+    private void scheduleProcessKill(long delayMs) {
+        new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                NesLog.i("app", "exit: killProcess");
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        }, delayMs);
+    }
+
+    /**
+     * v0.3.0.10：防多开——MainActivity 在 manifest 里是 singleTask，从桌面/应用列表
+     * 再点一次图标只会走到这里，复用同一个实例与同一个任务栈，不再新建一套大厅。
+     */
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        NesLog.i("app", "MainActivity onNewIntent: reused instance");
+        if (arcadeView != null) arcadeView.requestFocus();
         immersive();
     }
 

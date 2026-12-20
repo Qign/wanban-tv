@@ -20,15 +20,15 @@ public class V0254ChangesTest {
     @Test public void flappyBirdIsRetiredAndNeverReused() {
         assertEquals("17 号永久作废", 17, WebGameModule.RETIRED_ID);
         assertTrue(WebGameModule.isRetired(17));
-        assertArrayEquals("网页游戏只剩小恐龙 / GamesOnTV / Surf", new int[]{9, 16, 18},
-                WebGameModule.ids());
+        assertArrayEquals("网页栏目为小恐龙 / GamesOnTV / Surf（v0.4.0 已下线快手web、抖音web）",
+                new int[]{9, 16, 18}, WebGameModule.ids());
         assertFalse("17 不能再被当成网页游戏打开", WebGameModule.isWeb(17));
         assertFalse("17 不能再走 NES 路由", NesGameModule.isNes(17));
         assertNull("大厅里不该再有 Flappy Bird 的卡片", GameRegistry.get().find(17));
     }
 
     @Test public void hallLostExactlyOneSlot() {
-        assertEquals(17, HallConsistencyCheck.EXPECTED_COUNT);
+        assertEquals(18, HallConsistencyCheck.EXPECTED_COUNT);
         assertEquals(17, GameCatalog.slots());
         assertEquals(17, GameRegistry.get().all().size());
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
@@ -36,7 +36,7 @@ public class V0254ChangesTest {
 
     @Test public void defaultFavouritesAreTheThreeWorkingWebGames() {
         HallModel hall = new HallModel(null);
-        assertEquals("默认收藏只留 3 款能玩的网页游戏", 3, hall.favorites().size());
+        assertEquals("v0.4.0 默认收藏回到 3 款网页应用", 3, hall.favorites().size());
         for (int id : new int[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
                 WebGameModule.SURF_ID}) {
             assertTrue("收藏里缺少 " + id, hall.isFavorite(id));
