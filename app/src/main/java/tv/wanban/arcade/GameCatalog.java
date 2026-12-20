@@ -37,23 +37,31 @@ final class GameCatalog {
 
     /* ---------------- hall layout ---------------- */
 
-    /** v4：大厅改四列紧凑卡，一行四张，横向刚好铺满设计稿的 128→1488 画板区间。 */
-    static final int COLUMNS = 4;
-    /* v4（C 板 322×253）：卡片 322×253 画板 px，封面 306×172，卡与卡横向 24、纵向 54。 */
-    static final float CARD_W = 322f * UiTokens.BOARD_TO_DESIGN;
+    /**
+     * v0.2.6.6（1220 反馈 2）：取消右侧滚动条后，一行放五张，横向仍铺满 128→1792 画板区间。
+     */
+    static final int COLUMNS = 5;
+    /*
+     * v4（C 板 322×253）：卡片 322×253 画板 px，封面 306×172，卡与卡横向 24、纵向 54。
+     * v0.2.6.6：五列后卡片宽度由内容区反算 —— (1920 − 128×2 − 24×4) ÷ 5 = 313.6 画板 px，
+     * 封面宽度跟着卡片内缩两倍 CARD_PAD 走，高度仍是 172。
+     */
+    static final float CARD_W = ((1920f - 2f * 128f - (COLUMNS - 1) * 24f) / COLUMNS)
+            * UiTokens.BOARD_TO_DESIGN;
     static final float CARD_H = 253f * UiTokens.BOARD_TO_DESIGN;
     /* 卡片行起点：第一区标题 (128,194)，卡片行 (128,224)。 */
     static final float CARD_LEFT = 128f * UiTokens.BOARD_TO_DESIGN;
-    /* v0.2.6.4（1220 反馈 3）：顶部导航画进滚动内容里，卡片区整体下移一个 TOPBAR_H，避免被导航压住。 */
-    static final float CARD_TOP = UiTokens.TOPBAR_H + 224f * UiTokens.BOARD_TO_DESIGN;
+    /* v0.2.6.4（1220 反馈 3）：顶部导航画进滚动内容里，卡片区整体下移一个 TOPBAR_H，避免被导航压住。
+       v0.2.6.6（1220 反馈 3）：标题与分区标签原来贴得太靠上，整块再下移 16 画板 px（224 → 240）。 */
+    static final float CARD_TOP = UiTokens.TOPBAR_H + 240f * UiTokens.BOARD_TO_DESIGN;
     static final float CARD_GAP_X = 24f * UiTokens.BOARD_TO_DESIGN;
     static final float CARD_GAP_Y = 54f * UiTokens.BOARD_TO_DESIGN;
     /** 分区标题基线与卡片行之间留白：画板 194 → 224。 */
     static final float SECTION_HEAD_GAP = 30f * UiTokens.BOARD_TO_DESIGN;
     /** 卡片内边距：封面相对卡内 (8,8)。 */
     static final float CARD_PAD = 8f * UiTokens.BOARD_TO_DESIGN;
-    /** 封面 306×172，圆角 14，16:9 cover 居中裁切。 */
-    static final float COVER_W = 306f * UiTokens.BOARD_TO_DESIGN;
+    /** 封面 306×172，圆角 14，16:9 cover 居中裁切。v0.2.6.6：宽度跟随五列卡片内缩。 */
+    static final float COVER_W = CARD_W - 2f * CARD_PAD;
     static final float COVER_H = 172f * UiTokens.BOARD_TO_DESIGN;
     static final float COVER_RADIUS = 14f * UiTokens.BOARD_TO_DESIGN;
     /** 分类角标：相对卡内 (14,14)、96×24，胶囊形。 */

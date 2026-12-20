@@ -47,8 +47,8 @@ final class ArcadeView extends View {
      * v0.2.6.4（1220 反馈 3）：顶部导航不再固定在画布上，而是跟着内容一起滚，
      * 所以「标题 / 副标题 / 卡片」整块下移一个 TOPBAR_H，避免导航压住大标题。
      */
-    private static final float PAGE_TITLE_Y = TOPBAR_H + 104f * BOARD_TO_DESIGN;
-    private static final float PAGE_SUB_Y = TOPBAR_H + 152f * BOARD_TO_DESIGN;
+    private static final float PAGE_TITLE_Y = TOPBAR_H + 120f * BOARD_TO_DESIGN;
+    private static final float PAGE_SUB_Y = TOPBAR_H + 168f * BOARD_TO_DESIGN;
     private static final float PAGE_TITLE_SIZE = 56f * BOARD_TO_DESIGN;
     private static final float PAGE_SUB_SIZE = 26f * BOARD_TO_DESIGN;
     private static final float NAV_TEXT_SIZE = 32f * BOARD_TO_DESIGN;
@@ -244,7 +244,7 @@ final class ArcadeView extends View {
         else if (hall.tab() == HallModel.TAB_MINE) drawSections(c);
         else drawMarketGrid(c);
         c.restoreToCount(stack);
-        drawMenuScrollbar(c);
+        /* v0.2.6.6（1220 反馈 2）：不再画右侧滚动条，滚动只靠方向键与拖动。 */
         /* v0.2.5.2: 下载在后台跑完也要把介绍卡/卡片状态拉齐，不能停在「下载中」。 */
         syncIntroCard();
         /* v4：大厅不再有底部分类 tiles 与提示条，只有设置页保留状态行。 */
@@ -678,21 +678,7 @@ final class ArcadeView extends View {
         if (next != menuScroll) { menuScroll = next; invalidate(); }
     }
 
-    private void drawMenuScrollbar(Canvas c) {
-        float limit = menuLimit();
-        if (limit <= 0f) return;
-        float barTop = menuTop();
-        float track = MENU_BOTTOM - barTop;
-        float span = Math.max(track, hallContentHeight() - barTop);
-        float thumb = Math.max(72f, track * (track / span));
-        float top = barTop + (track - thumb) * (menuScroll / limit);
-        float barLeft = CONTENT_RIGHT + 4f, barRight = barLeft + SCROLLBAR_W;
-        /* v0.3.0: 滚动条轨道走 OUTLINE_SOFT，圆角走 UNIT × 1.5。 */
-        p.setColor(OUTLINE_SOFT);
-        c.drawRoundRect(barLeft, barTop, barRight, MENU_BOTTOM, UNIT * 1.5f, UNIT * 1.5f, p);
-        p.setColor(PRIMARY);
-        c.drawRoundRect(barLeft, top, barRight, top + thumb, UNIT * 1.5f, UNIT * 1.5f, p);
-    }
+    /* v0.2.6.6（1220 反馈 2）：右侧滚动条整条去掉，大厅不再画滚动条。 */
 
     /**
      * v0.3.0: 卡片底盘。圆角 18px（RADIUS_CARD），平态 SURFACE + Outline 描边，
@@ -1405,6 +1391,11 @@ final class ArcadeView extends View {
 
     /* Keep the focused card inside the visible window while the hall scrolls. */
     private void scrollToSelected() {
+        /*
+         * v0.2.6.6（1220 反馈 1）：焦点往上顶到头部 tab 时，整列视图也得跟着回到顶部，
+         * 否则焦点在 tab 上、画面还停在下面几栏，看不见自己选到哪儿。
+         */
+        if(hall.tabFocused()){ menuScroll=0f; return; }
         float top,bottom,limit=menuLimit();
         if(hall.tab()==HallModel.TAB_SETTINGS){
             top=SettingsPage.rowTop(hall.cardIndex());

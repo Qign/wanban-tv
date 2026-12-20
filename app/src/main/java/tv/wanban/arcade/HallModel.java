@@ -17,8 +17,8 @@ final class HallModel {
     static final int TAB_SETTINGS = 2;
     static final int TAB_COUNT = 3;
 
-    /** v4：四列紧凑卡；设置页是单列列表。 */
-    static final int COLUMNS = 4;
+    /** v0.2.6.6（1220 反馈 2）：取消右侧滚动条，一行五张；设置页仍是单列列表。 */
+    static final int COLUMNS = 5;
 
     private static final String[] TITLES = {"我的游戏", "市场", "设置"};
     /** v0.3.0：左侧导航栏只有 104px 宽，两字标签才放得下。 */
@@ -29,10 +29,14 @@ final class HallModel {
      * 收藏区置顶，全部区放除收藏外的其余游戏；两区标题右侧都标数量。
      */
     static final int SECTION_FAVORITE = 0, SECTION_ALL = 1, SECTION_COUNT = 2;
-    static final String[] SECTION_TITLES = {"收藏", "全部"};
-    /** 分区标题基线：收藏 (128,194)、全部 (128,501)，画板坐标。 */
-    static final float SECTION_Y_0 = 194f * UiTokens.BOARD_TO_DESIGN;
-    static final float SECTION_Y_1 = 501f * UiTokens.BOARD_TO_DESIGN;
+    /**
+     * v0.2.6.6（1220 反馈 3）：「全部」这两个字读起来含糊，改成「其余」；
+     * 标题块同时跟着卡片区整体下移 16 画板 px，不再贴着顶栏往上顶。
+     */
+    static final String[] SECTION_TITLES = {"收藏", "其余"};
+    /** 分区标题基线：收藏 (128,210)、其余 (128,517)，画板坐标。 */
+    static final float SECTION_Y_0 = 210f * UiTokens.BOARD_TO_DESIGN;
+    static final float SECTION_Y_1 = 517f * UiTokens.BOARD_TO_DESIGN;
     /** 计数标签基线比标题低 4px。 */
     static final float SECTION_COUNT_DY = 4f * UiTokens.BOARD_TO_DESIGN;
 

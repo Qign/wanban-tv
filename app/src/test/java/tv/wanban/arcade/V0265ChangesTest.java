@@ -175,9 +175,10 @@ public class V0265ChangesTest {
 
     @Test public void pageHeadIsPushedBelowTheTopBar() {
         String view = read(ARCADE_VIEW);
+        /* v0.2.6.6（1220 反馈 3）：标题整块再下移 16 画板 px，104 → 120。 */
         assertTrue("大标题下移一个顶栏高度，不再被压住",
-                view.contains("PAGE_TITLE_Y") && view.contains("TOPBAR_H + 104f"));
-        assertTrue("卡片区同步下移", read(GAME_CATALOG).contains("UiTokens.TOPBAR_H + 224f"));
+                view.contains("PAGE_TITLE_Y") && view.contains("TOPBAR_H + 120f"));
+        assertTrue("卡片区同步下移", read(GAME_CATALOG).contains("UiTokens.TOPBAR_H + 240f"));
     }
 
     /* ---------- 反馈 4 / 5：返回键分级 ---------- */

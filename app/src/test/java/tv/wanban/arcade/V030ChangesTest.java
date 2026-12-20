@@ -118,7 +118,8 @@ public class V030ChangesTest {
         titles.setAccessible(true);
         String[] arr = (String[]) titles.get(null);
         assertEquals("收藏", arr[0]);
-        assertEquals("全部", arr[1]);
+        /* v0.2.6.6（1220 反馈 3）：第二区「全部」改名为「其余」。 */
+        assertEquals("其余", arr[1]);
     }
 
     @Test public void favoritesComeFirstAndSectionsPartitionThem() throws Exception {
@@ -157,8 +158,9 @@ public class V030ChangesTest {
 
     @Test public void sectionHeaderYFollowsDesignBoards() throws Exception {
         String model = read(HALL_MODEL);
-        assertTrue("收藏区标题基线按画板 194", model.contains("SECTION_Y_0 = 194f * UiTokens.BOARD_TO_DESIGN"));
-        assertTrue("全部区标题基线按画板 501", model.contains("SECTION_Y_1 = 501f * UiTokens.BOARD_TO_DESIGN"));
+        /* v0.2.6.6（1220 反馈 3）：分区标题整块下移 16 画板 px，194 → 210、501 → 517。 */
+        assertTrue("收藏区标题基线按画板 210", model.contains("SECTION_Y_0 = 210f * UiTokens.BOARD_TO_DESIGN"));
+        assertTrue("其余区标题基线按画板 517", model.contains("SECTION_Y_1 = 517f * UiTokens.BOARD_TO_DESIGN"));
 
         Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
         Object hall = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
@@ -170,21 +172,21 @@ public class V030ChangesTest {
         float restY = (Float) headerY.invoke(hall, 1);
         assertTrue("两个分区标题必须上下分离", restY > favY);
 
-        /* 收藏两枚只占一行，两区标题与卡片顶必须精确落在画板 194 / 501 / 531，
+        /* 收藏两枚只占一行，两区标题与卡片顶必须精确落在画板 210 / 517 / 547，
          * 再加上 v0.2.6.4 顶栏画进滚动内容后整体下移的一个 TOPBAR_H。 */
         Class<?> tokens = Class.forName("tv.wanban.arcade.UiTokens");
         float scale = tokens.getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
         float bar = tokens.getDeclaredField("TOPBAR_H").getFloat(null);
-        assertEquals(194f * scale + bar, favY, 0.5f);
-        assertEquals(501f * scale + bar, restY, 0.5f);
+        assertEquals(210f * scale + bar, favY, 0.5f);
+        assertEquals(517f * scale + bar, restY, 0.5f);
 
         Method cardY = c.getDeclaredMethod("cardY", int.class);
         cardY.setAccessible(true);
         float firstFavCard = (Float) cardY.invoke(hall, 0);
         assertTrue("收藏区卡片在收藏标题之下", firstFavCard > favY);
         float firstAllCard = (Float) cardY.invoke(hall, favCount(c, hall));
-        assertTrue("全部区卡片在全部标题之下", firstAllCard > restY);
-        assertEquals("全部区卡片顶应等于画板 531 加顶栏高度", 531f * scale + bar, firstAllCard, 0.5f);
+        assertTrue("其余区卡片在其余标题之下", firstAllCard > restY);
+        assertEquals("其余区卡片顶应等于画板 547 加顶栏高度", 547f * scale + bar, firstAllCard, 0.5f);
     }
 
     private static int favCount(Class<?> c, Object hall) throws Exception {
@@ -198,14 +200,18 @@ public class V030ChangesTest {
     @Test public void cardGeometryMatchesV4Spec() throws Exception {
         Class<?> catalog = Class.forName("tv.wanban.arcade.GameCatalog");
         float scale = readStaticFloat(Class.forName("tv.wanban.arcade.UiTokens"), "BOARD_TO_DESIGN");
-        assertEquals(4, readStaticInt(catalog, "COLUMNS"));
-        assertEquals(322f * scale, readStaticFloat(catalog, "CARD_W"), 0.01f);
+        assertEquals(5, readStaticInt(catalog, "COLUMNS"));
+        /* v0.2.6.6（1220 反馈 2）：五列后卡宽由内容区反算，(1920 − 128×2 − 24×4) ÷ 5 = 313.6 画板 px。 */
+        assertEquals(313.6f * scale, readStaticFloat(catalog, "CARD_W"), 0.01f);
         assertEquals(253f * scale, readStaticFloat(catalog, "CARD_H"), 0.01f);
-        assertEquals(306f * scale, readStaticFloat(catalog, "COVER_W"), 0.01f);
+        assertEquals(297.6f * scale, readStaticFloat(catalog, "COVER_W"), 0.01f);
         assertEquals(172f * scale, readStaticFloat(catalog, "COVER_H"), 0.01f);
         assertEquals(24f * scale, readStaticFloat(catalog, "CARD_GAP_X"), 0.01f);
-        assertEquals(16f / 9f,
-                readStaticFloat(catalog, "COVER_W") / readStaticFloat(catalog, "COVER_H"), 0.02f);
+        /* v0.2.6.6：封面宽度改为「卡宽 − 两倍内边距」，不再写死 306，比例随五列微调。 */
+        assertEquals(readStaticFloat(catalog, "CARD_W") - 2f * readStaticFloat(catalog, "CARD_PAD"),
+                readStaticFloat(catalog, "COVER_W"), 0.01f);
+        assertTrue("封面仍是宽屏比例",
+                readStaticFloat(catalog, "COVER_W") / readStaticFloat(catalog, "COVER_H") > 1.6f);
     }
 
     @Test public void cardDrawsBadgeCoverNameAndSupportIcons() {
@@ -243,7 +249,7 @@ public class V030ChangesTest {
             assertFalse("v4 已取消分类 chips，仍残留 " + gone, source.contains(gone));
         }
         assertTrue("分类只用于卡片角标", read(HALL_MODEL).contains("角标"));
-        assertTrue("GameCatalog 仍保留四列几何", read(GAME_CATALOG).contains("COLUMNS"));
+        assertTrue("GameCatalog 仍保留列几何", read(GAME_CATALOG).contains("COLUMNS"));
     }
 
     /* ---------- I 板：手机虚拟按键黄金区 ---------- */
