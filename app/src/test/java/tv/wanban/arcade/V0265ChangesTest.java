@@ -184,11 +184,14 @@ public class V0265ChangesTest {
     /* ---------- 反馈 4 / 5：返回键分级 ---------- */
 
     @Test public void backClosesCardMenuBeforeAskingToExit() {
-        String back = methodBody(read(ARCADE_VIEW), "boolean handleBack()");
-        int menu = back.indexOf("cardMenu.visible()");
-        int hall = back.indexOf("handleHallBack()");
-        assertTrue("卡片管理卡优先被返回键关掉", menu >= 0 && hall > menu);
-        assertTrue("关卡片后当场返回", back.contains("cardMenu.close();invalidate();return true;"));
+        String view = read(ARCADE_VIEW);
+        String back = methodBody(view, "boolean handleBack()");
+        /* v0.2.6.7（A）：可见性判定收敛进 backLayer() 的优先级栈，分派仍留在 handleBack()。 */
+        int menu = methodBody(view, "private int backLayer()").indexOf("cardMenu.visible()");
+        assertTrue("卡片管理卡优先被返回键关掉", menu >= 0);
+        int close = back.indexOf("cardMenu.close()");
+        assertTrue("关卡片的分支排在页面级回顶之前",
+                close >= 0 && back.indexOf("handleHallBack()") > close);
     }
 
     @Test public void backFirstScrollsTheListHomeWhenScrolledFar() {

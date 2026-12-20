@@ -272,11 +272,23 @@ final class ArcadeView extends View {
             float left = navItemLeft(i), w = navItemWidth(i);
             boolean on = hall.tab() == i, focused = on && hall.tabFocused();
             if (focused) {
+                /*
+                 * v0.2.6.7（B）：焦点落到 tab 时必须有明确焦点框。
+                 * 以前只铺 FOCUS_SURFACE(#1F2531) 底托，在 TOPBAR_BG(#0D1017) 上几乎和选中态分不出来，
+                 * 用户看不出焦点已经到了 tab。现在改为「比 SURFACE_ELEVATED 更亮的填充 + 主色描边」。
+                 */
+                float focusLeft = left - pad, focusTop = TOPBAR_TEXT_Y - NAV_TEXT_SIZE;
+                float focusRight = left + w + pad, focusBottom = TOPBAR_TEXT_Y + pad * 0.6f;
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(SURFACE_ELEVATED);
-                c.drawRoundRect(left - pad, TOPBAR_TEXT_Y - NAV_TEXT_SIZE,
-                        left + w + pad, TOPBAR_TEXT_Y + pad * 0.6f,
+                p.setColor(TOPBAR_TAB_FOCUS_FILL);
+                c.drawRoundRect(focusLeft, focusTop, focusRight, focusBottom,
                         RADIUS_CARD, RADIUS_CARD, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(TOPBAR_TAB_FOCUS_STROKE);
+                p.setColor(PRIMARY);
+                c.drawRoundRect(focusLeft, focusTop, focusRight, focusBottom,
+                        RADIUS_CARD, RADIUS_CARD, p);
+                p.setStyle(Paint.Style.FILL);
             }
             text(c, HallModel.title(i), left, TOPBAR_TEXT_Y, NAV_TEXT_SIZE,
                     on ? TEXT_PRIMARY : TEXT_SECONDARY, on);
@@ -337,7 +349,7 @@ final class ArcadeView extends View {
     private String pageSubtitle(int tab) {
         if (tab == HallModel.TAB_SETTINGS) return "";
         if (tab == HallModel.TAB_MARKET)
-            return "共 " + hall.ids().length + " 款游戏 · 收藏后进入「我的游戏」";
+            return "共 " + hall.ids().length + " 款游戏 · 下载后进入「我的游戏」";
         int total = hall.ids().length, fav = hall.favoriteCount();
         return "共 " + total + " 款游戏 · 收藏 " + fav + " 款 · 其余 " + (total - fav) + " 款";
     }
@@ -356,7 +368,7 @@ final class ArcadeView extends View {
     private void drawSections(Canvas c) {
         int[] ids = hall.ids();
         if (ids.length == 0) {
-            text(c, "这一栏还是空的：到「市场」按 OK 收藏游戏",
+            text(c, "这一栏还是空的：到「市场」按 OK 下载游戏",
                     CONTENT_LEFT, GameCatalog.CARD_TOP + 12f, TYPE_BODY, TEXT_SECONDARY, false);
             return;
         }
@@ -1050,16 +1062,49 @@ final class ArcadeView extends View {
         if (result == HallExitPrompt.RESULT_EXIT && exitHost != null) exitHost.run();
     }
 
+    /**
+     * v0.2.6.7（0.2.6.6 反馈 3 / A）：返回键按统一覆盖层优先级栈收敛，顺序固定：
+     * 取消下载 → 下载卡（intro） → 卡片菜单 → 退出确认 → 暂停面板 → 页面级回顶/退出。
+     *
+     * <p>此前这里是逐对象 if 链且缺 intro 分支，导致市场未下载卡片弹层按返回会直接
+     * 弹「是否退出应用」。层级顺序抽到 {@link BackLayerStack#resolve} 里做纯逻辑判定，
+     * 单测可覆盖；本方法只按判定结果分派，每个分支都 invalidate() 并 return true。
+     */
     boolean handleBack() {
-        /* A5.2: 大厅里还有下载在飞时，返回键先取消下载，而不是弹退出确认。 */
-        if(screen==MENU&&library.cancelAll()){invalidate();return true;}
-        if(hallExit.isVisible()){hallExit.close();invalidate();return true;}
-        /* v0.2.6.4（1220 反馈 4）：卡片管理卡弹着时，返回键只关卡片，不再顺带弹退出确认。 */
-        if(cardMenu.visible()){cardMenu.close();invalidate();return true;}
-        if(pauseDialog.visible()){closePause();return true;}
-        if(screen==MENU)return handleHallBack();
-        openPause();
-        return true;
+        switch (backLayer()) {
+            case BackLayerStack.LAYER_CANCEL_DOWNLOADS:
+                library.cancelAll();
+                invalidate();
+                return true;
+            case BackLayerStack.LAYER_INTRO:
+                intro.close();
+                invalidate();
+                return true;
+            case BackLayerStack.LAYER_CARD_MENU:
+                cardMenu.close();
+                invalidate();
+                return true;
+            case BackLayerStack.LAYER_HALL_EXIT:
+                hallExit.close();
+                invalidate();
+                return true;
+            case BackLayerStack.LAYER_PAUSE:
+                closePause();
+                invalidate();
+                return true;
+            case BackLayerStack.LAYER_HALL:
+                return handleHallBack();
+            case BackLayerStack.LAYER_PAUSE_OPEN:
+            default:
+                openPause();
+                return true;
+        }
+    }
+
+    /** 当前最该被返回键消费的覆盖层：只做只读探测，不改任何状态。 */
+    private int backLayer() {
+        return BackLayerStack.resolve(screen == MENU, library.downloading(),
+                intro.visible(), cardMenu.visible(), hallExit.isVisible(), pauseDialog.visible());
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {

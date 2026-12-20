@@ -115,6 +115,14 @@ final class UiTokens {
      * 悬浮层色 {@link #SURFACE_ELEVATED}，保证同一套色彩的提亮只有一种结果。
      */
     static final int FOCUS_SURFACE = SURFACE_ELEVATED;
+
+    /**
+     * v0.2.6.7（B）：顶部 tab 焦点框 —— 填充要比 {@link #SURFACE_ELEVATED} 更亮，
+     * 再叠一层 {@link #PRIMARY} 描边，保证在 {@code TOPBAR_BG(#0D1017)} 上一眼可辨。
+     */
+    static final int TOPBAR_TAB_FOCUS_FILL = 0xFF2A3345;
+    /** tab 焦点框描边宽度：与规范焦点描边同源，避免两套粗细。 */
+    static final float TOPBAR_TAB_FOCUS_STROKE = FOCUS_STROKE;
     /** 焦点上浮距离 3px（向上为负偏移，绘制时减去本值）。 */
     static final float FOCUS_LIFT = 3f * BOARD_TO_DESIGN;
     /** 焦点动画时长 140ms。 */
