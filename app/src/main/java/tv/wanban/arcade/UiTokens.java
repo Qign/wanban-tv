@@ -243,13 +243,20 @@ final class UiTokens {
     static final float TOPBAR_LOGO_RADIUS = 12f * BOARD_TO_DESIGN;
     static final float TOPBAR_LOGO_TEXT = 22f * BOARD_TO_DESIGN;
     /** 品牌名「玩伴 TV」左线 x=88。 */
-    static final float TOPBAR_BRAND_X = 88f * BOARD_TO_DESIGN;
+    /* v0.2.6.4（1220 反馈 3）：左侧 logo 方块去掉，品牌字直接贴左边距 32。 */
+    static final float TOPBAR_BRAND_X = 32f * BOARD_TO_DESIGN;
     /** 顶栏文字基线：54 画板 px。 */
     static final float TOPBAR_TEXT_Y = 54f * BOARD_TO_DESIGN;
     /** 导航项文字左线：我的游戏 216 / 市场 328 / 设置 408。 */
     static final float TOPBAR_ITEM_X_0 = 216f * BOARD_TO_DESIGN;
     static final float TOPBAR_ITEM_X_1 = 328f * BOARD_TO_DESIGN;
     static final float TOPBAR_ITEM_X_2 = 408f * BOARD_TO_DESIGN;
+    /**
+     * v0.2.6.4（1220 反馈 3）：三项 tab 原来用固定左线 216/328/408，中文标题比这间距宽，
+     * 于是挤在一起。改成「首项左线固定 + 每项按实测字宽 + 固定间距」顺排。
+     */
+    static final float TOPBAR_NAV_X = 216f * BOARD_TO_DESIGN;
+    static final float TOPBAR_NAV_GAP = 56f * BOARD_TO_DESIGN;
     /** 导航项触摸热区上下留白。 */
     static final float TOPBAR_HIT_PAD = 12f * BOARD_TO_DESIGN;
     /** 选中指示条：48×3，位于导航项文字下方 y=85。 */

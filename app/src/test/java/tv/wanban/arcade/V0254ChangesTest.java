@@ -71,25 +71,20 @@ public class V0254ChangesTest {
                 WebGameModule.confirmKeys(WebGameModule.DINO_ID));
     }
 
-    @Test public void pausePanelHidesTheStickSwitchOnTelevision() {
+    @Test public void pausePanelPutsBothPadCellsOnPhoneLayoutOnly() {
         PauseDialog dialog = new PauseDialog();
         dialog.open();
         dialog.setPad(true, true, true, false);
-        assertFalse("电视版没有方向键/摇杆，这一格不该出现",
-                dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
-        assertTrue("虚拟按键开关两套都要有", dialog.cellEnabled(PauseDialog.CELL_PAD));
+        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键整套删除，两格在电视布局上都不该出现。 */
+        assertFalse("电视上没有按键样式切换", dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
+        assertFalse("电视上没有虚拟按键开关", dialog.cellEnabled(PauseDialog.CELL_PAD));
+        assertTrue("电视上这两格按空格处理", dialog.isEmpty(PauseDialog.CELL_PAD));
         dialog.setPad(true, true, true, true);
         assertTrue("手机版仍能切方向键/摇杆", dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
+        assertTrue("手机版仍能开关虚拟按键", dialog.cellEnabled(PauseDialog.CELL_PAD));
         dialog.setPad(false, false, false, true);
         assertEquals("虚拟按键 关", dialog.labelOf(PauseDialog.CELL_PAD));
-        dialog.setPad(true, false, true, false);
-        assertEquals("电视虚拟按键 开", dialog.labelOf(PauseDialog.CELL_PAD));
-    }
-
-    @Test public void televisionOverlayIsTheThreeChipSet() {
-        assertEquals(3, TvGamepadOverlay.CHIP_COUNT);
-        assertEquals("选择键", TvGamepadOverlay.chipLabel(TvGamepadOverlay.CHIP_OK));
-        assertEquals("开始键", TvGamepadOverlay.chipLabel(TvGamepadOverlay.CHIP_START));
-        assertEquals("关闭", TvGamepadOverlay.chipLabel(TvGamepadOverlay.CHIP_OFF));
+        dialog.setPad(true, false, true, true);
+        assertEquals("虚拟按键 开", dialog.labelOf(PauseDialog.CELL_PAD));
     }
 }

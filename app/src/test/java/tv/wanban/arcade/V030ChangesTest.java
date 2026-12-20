@@ -61,10 +61,25 @@ public class V030ChangesTest {
         String source = read(ARCADE_VIEW);
         assertFalse("左侧竖排 rail 绘制必须整体移除", source.contains("private void drawNavRail("));
         String bar = methodBody(source, "private void drawTopBar(Canvas c)");
-        for (String token : new String[] {"TOPBAR_H", "TOPBAR_LOGO", "TOPBAR_BRAND_X", "TOPBAR_UNDERLINE"}) {
+        for (String token : new String[] {"TOPBAR_H", "TOPBAR_BRAND_X", "TOPBAR_UNDERLINE"}) {
             assertTrue("顶部导航绘制缺 " + token, bar.contains(token));
         }
+        /* v0.2.6.4（1220 反馈 3）：左侧 logo 方块去掉，顶栏只留品牌字与三项 tab。 */
+        assertFalse("顶栏不得再画左侧 logo 方块", bar.contains("TOPBAR_LOGO_X"));
         assertTrue("导航项文案必须走 HallModel.title", bar.contains("HallModel.title(i)"));
+    }
+
+    @Test public void topBarScrollsWithContentInsteadOfPinning() {
+        String source = read(ARCADE_VIEW);
+        String menu = methodBody(source, "private void drawMenu(Canvas c)");
+        /* v0.2.6.4（1220 反馈 3）：顶栏画在 translate(0,-menuScroll) 之后，跟着内容一起滚走。 */
+        int translate = menu.indexOf("translate(0f, -menuScroll)");
+        int bar = menu.indexOf("drawTopBar(c)");
+        assertTrue("顶栏必须在滚动位移之后绘制", translate >= 0 && bar > translate);
+        String top = methodBody(source, "private float menuTop()");
+        assertTrue("滚动窗口上沿必须回到 0", top.contains("return 0f"));
+        String hit = methodBody(source, "int hallTabAt(float x, float y)");
+        assertTrue("命中判定要跟着滚动位移", hit.contains("menuScroll"));
     }
 
     @Test public void topBarHitTestMatchesDrawGeometry() {
@@ -155,11 +170,13 @@ public class V030ChangesTest {
         float restY = (Float) headerY.invoke(hall, 1);
         assertTrue("两个分区标题必须上下分离", restY > favY);
 
-        /* 收藏两枚只占一行，两区标题与卡片顶必须精确落在画板 194 / 501 / 531。 */
-        float scale = Class.forName("tv.wanban.arcade.UiTokens")
-                .getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
-        assertEquals(194f * scale, favY, 0.5f);
-        assertEquals(501f * scale, restY, 0.5f);
+        /* 收藏两枚只占一行，两区标题与卡片顶必须精确落在画板 194 / 501 / 531，
+         * 再加上 v0.2.6.4 顶栏画进滚动内容后整体下移的一个 TOPBAR_H。 */
+        Class<?> tokens = Class.forName("tv.wanban.arcade.UiTokens");
+        float scale = tokens.getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
+        float bar = tokens.getDeclaredField("TOPBAR_H").getFloat(null);
+        assertEquals(194f * scale + bar, favY, 0.5f);
+        assertEquals(501f * scale + bar, restY, 0.5f);
 
         Method cardY = c.getDeclaredMethod("cardY", int.class);
         cardY.setAccessible(true);
@@ -167,7 +184,7 @@ public class V030ChangesTest {
         assertTrue("收藏区卡片在收藏标题之下", firstFavCard > favY);
         float firstAllCard = (Float) cardY.invoke(hall, favCount(c, hall));
         assertTrue("全部区卡片在全部标题之下", firstAllCard > restY);
-        assertEquals("全部区卡片顶应等于画板 531", 531f * scale, firstAllCard, 0.5f);
+        assertEquals("全部区卡片顶应等于画板 531 加顶栏高度", 531f * scale + bar, firstAllCard, 0.5f);
     }
 
     private static int favCount(Class<?> c, Object hall) throws Exception {
@@ -201,7 +218,7 @@ public class V030ChangesTest {
         assertFalse("卡片不得再写遥控器/手柄等文字说明", card.contains("遥控器"));
     }
 
-    @Test public void supportIconsKeepFixedOrderAndGreyOutUnsupported() {
+    @Test public void supportIconsKeepFixedOrderAndOnlyDrawLitOnes() {
         String icons = methodBody(read(ARCADE_VIEW),
                 "private void drawSupportIcons(Canvas c, int mask, float right, float bottom)");
         int remote = icons.indexOf("GameCatalog.REMOTE");
@@ -210,7 +227,10 @@ public class V030ChangesTest {
         int mouse = icons.indexOf("GameCatalog.MOUSE");
         assertTrue("图标顺序固定为 遥控器 → 手柄 → 键盘 → 鼠标",
                 remote >= 0 && remote < gamepad && gamepad < keyboard && keyboard < mouse);
-        assertTrue("不支持的方式画灰态而不是隐藏", icons.contains("(mask & kinds[i]) != 0"));
+        /* v0.2.6.4（1220 反馈 2）：不支持的方式直接不画，只显示亮起来的图标。 */
+        assertTrue("只统计亮起数量", icons.contains("lit"));
+        assertTrue("逐个跳过未支持项", icons.contains("(mask & kinds[i]) == 0"));
+        assertFalse("不再画灰态占位", icons.contains("drawSupportIcon(c, kinds[i], x, y, DEVICE_ICON, false)"));
         String one = methodBody(read(ARCADE_VIEW),
                 "private void drawSupportIcon(Canvas c, int kind, float x, float y, float size, boolean on)");
         assertTrue("支持态用主色", one.contains("PRIMARY"));

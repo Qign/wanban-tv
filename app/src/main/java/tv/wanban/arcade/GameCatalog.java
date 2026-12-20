@@ -44,7 +44,8 @@ final class GameCatalog {
     static final float CARD_H = 253f * UiTokens.BOARD_TO_DESIGN;
     /* 卡片行起点：第一区标题 (128,194)，卡片行 (128,224)。 */
     static final float CARD_LEFT = 128f * UiTokens.BOARD_TO_DESIGN;
-    static final float CARD_TOP = 224f * UiTokens.BOARD_TO_DESIGN;
+    /* v0.2.6.4（1220 反馈 3）：顶部导航画进滚动内容里，卡片区整体下移一个 TOPBAR_H，避免被导航压住。 */
+    static final float CARD_TOP = UiTokens.TOPBAR_H + 224f * UiTokens.BOARD_TO_DESIGN;
     static final float CARD_GAP_X = 24f * UiTokens.BOARD_TO_DESIGN;
     static final float CARD_GAP_Y = 54f * UiTokens.BOARD_TO_DESIGN;
     /** 分区标题基线与卡片行之间留白：画板 194 → 224。 */
@@ -68,7 +69,8 @@ final class GameCatalog {
     static final float CARD_META_Y = 224f * UiTokens.BOARD_TO_DESIGN;
     static final float CARD_META_SIZE = 22f * UiTokens.BOARD_TO_DESIGN;
     /** 无封面水印：封面内基线 y=56 画板 px，字号 48。 */
-    static final float COVER_NAME_Y = 56f * UiTokens.BOARD_TO_DESIGN;
+    /* v0.2.6.4（1220 反馈 2）：无图模式的水印名原来贴着封面上沿，反馈要求往下，压到封面竖向中部。 */
+    static final float COVER_NAME_Y = 96f * UiTokens.BOARD_TO_DESIGN;
     static final float COVER_NAME_SIZE = 48f * UiTokens.BOARD_TO_DESIGN;
     /** 支持方式图标组：32×32、间距 6，右下距封面边 10。 */
     static final float DEVICE_ICON = 32f * UiTokens.BOARD_TO_DESIGN;

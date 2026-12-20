@@ -370,6 +370,7 @@ final class HallModel {
             return;
         }
         if (displayColumn(card) > 0) card--;
+        else if (displayRow(card) > 0 && card > 0) card--;   /* v0.2.6.4：行首向左回到上一行末 */
     }
 
     void moveRight() {
@@ -377,10 +378,9 @@ final class HallModel {
             setTab((tab + 1) % TAB_COUNT);
             return;
         }
-        if (displayColumn(card) >= columns() - 1) return;
         if (card + 1 >= cardCount()) return;
-        /* 只在同一分区内横移，不跨区串行。 */
-        if (displayRow(card + 1) != displayRow(card)) return;
+        /* v0.2.6.4（1220 反馈 1）：取消「不跨区串行」限制，收藏最后一行右侧接「全部」首行。 */
+        if (displayRow(card + 1) - displayRow(card) > 1) return;
         card++;
     }
 
@@ -388,7 +388,7 @@ final class HallModel {
         if (tabFocused) return;
         int row = displayRow(card);
         if (row > 0) {
-            int target = indexAt(sectionOf(card), row - 1, displayColumn(card));
+            int target = indexAtDisplay(row - 1, displayColumn(card));
             if (target >= 0) {
                 card = target;
                 return;
@@ -402,8 +402,25 @@ final class HallModel {
             tabFocused = false;
             return;
         }
-        int target = indexAt(sectionOf(card), displayRow(card) + 1, displayColumn(card));
+        /* v0.2.6.4（1220 反馈 1）：上下移动不再被「收藏 / 全部」两个分区隔断。 */
+        int target = indexAtDisplay(displayRow(card) + 1, displayColumn(card));
         if (target >= 0) card = target;
+    }
+
+    /**
+     * v0.2.6.4（1220 反馈 1）：按整页显示行/列找卡，跨分区串起来。
+     *
+     * <p>反馈原文：遥控器只能在收藏里左右切，下不到「全部」；分区标题只是区分，
+     * 不该把操作隔离开。这里统一用 displayRow/displayColumn 这套连续坐标查，
+     * 于是收藏区最后一行往下就是全部区第一行。
+     */
+    private int indexAtDisplay(int row, int col) {
+        if (row < 0 || col < 0) return -1;
+        int count = cardCount();
+        for (int i = 0; i < count; i++) {
+            if (displayRow(i) == row && displayColumn(i) == col) return i;
+        }
+        return -1;
     }
 
     /** 分区内 (row, col) 上的卡片下标；空白位返回 -1。 */

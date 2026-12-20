@@ -41,19 +41,27 @@ final class ArcadeView extends View {
             MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
 
     /*
-     * v4（C 板）：大厅排版全部按画板坐标换算。顶部 88px 导航、页面标题 (128,104)、
-     * 副标题 (128,152)，卡片区从 SECTION_HEAD_GAP 之上开始。
+     * v4（C 板）：大厅排版全部按画板坐标换算。页面标题 (128,104)、副标题 (128,152)，
+     * 卡片区从 SECTION_HEAD_GAP 之上开始。
+     *
+     * v0.2.6.4（1220 反馈 3）：顶部导航不再固定在画布上，而是跟着内容一起滚，
+     * 所以「标题 / 副标题 / 卡片」整块下移一个 TOPBAR_H，避免导航压住大标题。
      */
-    private static final float PAGE_TITLE_Y = 104f * BOARD_TO_DESIGN;
-    private static final float PAGE_SUB_Y = 152f * BOARD_TO_DESIGN;
+    private static final float PAGE_TITLE_Y = TOPBAR_H + 104f * BOARD_TO_DESIGN;
+    private static final float PAGE_SUB_Y = TOPBAR_H + 152f * BOARD_TO_DESIGN;
     private static final float PAGE_TITLE_SIZE = 56f * BOARD_TO_DESIGN;
     private static final float PAGE_SUB_SIZE = 26f * BOARD_TO_DESIGN;
     private static final float NAV_TEXT_SIZE = 32f * BOARD_TO_DESIGN;
     private static final float BRAND_TEXT_SIZE = 34f * BOARD_TO_DESIGN;
 
-    /** 当前 Tab 的滚动窗口上沿：v4 统一从顶部导航下沿开始，标题与卡片一起滚。 */
+    /**
+     * 当前 Tab 的滚动窗口上沿。
+     *
+     * <p>v0.2.6.4（1220 反馈 3）：窗口上沿回到 0 —— 顶部导航已经画进滚动内容里，
+     * 往下翻时它自己也往上滚走，不再常驻置顶。
+     */
     private float menuTop() {
-        return TOPBAR_H;
+        return 0f;
     }
     private float menuScroll, menuDownY, menuLastY;
     private boolean menuDragging;
@@ -76,18 +84,9 @@ final class ArcadeView extends View {
     };
     private int padScreen = -2;
 
-    // ④: on a television an NES session gets a focusable handset overlay, because a
-    // remote has no A/B/START/SELECT and no touch surface. Phone play keeps virtualPad.
-    private final TvGamepadOverlay tvPad = new TvGamepadOverlay();
-    private final TvGamepadOverlay.Sink tvPadSink = new TvGamepadOverlay.Sink() {
-        @Override public void onPadKey(int keyCode, boolean down) { injectNesVirtualKey(keyCode, down); }
-
-        /* v0.2.5.4: 浮层上的「关闭」= 把电视这一套虚拟按键关掉并记住。 */
-        @Override public void onPadOff() { closeTvPad(); }
-    };
+    /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键整套删除，电视上不再画任何虚拟键。 */
     private boolean television;
-    /* ④: 自动 / 强制开 / 强制关 三态，外加一个"当前有没有真手柄"的实时探测结果。 */
-    private int tvPadMode = TvPadPolicy.MODE_AUTO;
+    /* ④: 手柄实时探测结果，暂停面板的"按键样式"一格只在手机布局出现。 */
     private boolean gamepadPresent;
     private long lastGamepadProbe;
     /* ⑤: 大厅返回键先弹「取消 / 退出」，确认「退出」才结束应用。 */
@@ -105,10 +104,8 @@ final class ArcadeView extends View {
     private final DownloadIntroCard intro = new DownloadIntroCard();
     /* v0.2.5.2: 大厅菜单键呼出的卡片详情（收藏/取消收藏 · 进入游戏 · 移除游戏）。 */
     private final GameCardMenu cardMenu = new GameCardMenu();
-    /* v0.2.5.2: 两套虚拟按键（电视浮层 / 手机虚拟键）共用的显隐开关，落盘 pad_on。 */
-    /* v0.2.5.4: 电视三键浮层与手机九键虚拟键彻底分家，各一个开关、各一个落盘 key。 */
+    /* v0.2.6.4：只剩手机虚拟键一个开关，落盘 phone_pad_on。 */
     private boolean phonePadOn = true;
-    private boolean tvPadOn = false;
     /* v0.2.5.6（1219 反馈 1）：菜单键按下后自动抬手的时间点。
      * 菜单别名键不论按多久都只发一次 START 短按，按住期间不重发、不续发，也不弹暂停面板。 */
     private static final long MENU_TAP_MS = NesGameModule.TAP_HOLD_MS;
@@ -150,20 +147,16 @@ final class ArcadeView extends View {
         library = RomLibrary.load(context);
         library.setTarget(this);
         hall = new HallModel(prefs.getString("fav_ids", null));
-        /* v0.2.5.6（1219 反馈 2）：全新安装默认静音、电视三键浮层默认收起。
+        /* v0.2.5.6（1219 反馈 2）：全新安装默认静音。
          * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
         soundOn = prefs.getBoolean("sound_on", false);
-        /* v0.2.5.2: 虚拟按键显隐与手机按键样式（方向键/摇杆）都跨游戏保留。 */
-        /* v0.2.5.4: 两套虚拟按键各记各的开关；手机开关首次升级时沿用旧的 pad_on。 */
+        /* v0.2.6.4：电视版虚拟按键已删除，只保留手机虚拟键的显隐与按键样式。 */
         phonePadOn = prefs.getBoolean("phone_pad_on", prefs.getBoolean("pad_on", true));
-        tvPadOn = prefs.getBoolean("tv_pad_shown", false);
         virtualPad.setMode(prefs.getInt("pad_mode", VirtualPadInput.MODE_DPAD));
         nes.setSound(soundOn);
         hallRefresh();
         virtualPad.setEnabled(VirtualPadInput.shouldActivate(context));
         television = !VirtualPadInput.shouldActivate(context);
-        tvPadMode = TvPadPolicy.initialMode(prefs.getInt("tv_pad_mode", TvPadPolicy.UNKNOWN),
-                prefs.contains("tv_pad_on"), prefs.getBoolean("tv_pad_on", true));
         gamepadPresent = hasPhysicalGamepad();
         hallWarning = runHallSelfCheck(context);
         setFocusable(true);
@@ -220,8 +213,7 @@ final class ArcadeView extends View {
         }
         if (screen != MENU && GameCatalog.mouse(screen)) drawMouseButtons(raw);
         if (screen != padScreen) {
-            padScreen = screen; virtualPad.configure(screen); tvPad.reset();
-            tvPadHeldKeys.clear();
+            padScreen = screen; virtualPad.configure(screen);
             gamepadPresent = hasPhysicalGamepad();
             syncPadState();
         }
@@ -230,9 +222,8 @@ final class ArcadeView extends View {
         /* v0.2.5.4: 长按 500ms 的统一计时 —— START 呼出暂停面板、卡片呼出详情。 */
         hookKeyHold();
         if (!pauseDialog.visible()) {
-            /* v0.2.5.4: 电视只画三键浮层，手机只画九键虚拟键，两个开关各管各的。 */
+            /* v0.2.6.4：电视版虚拟按键已删除，只剩手机九键虚拟键。 */
             if (phonePadVisible()) virtualPad.draw(raw, false);
-            if (tvPadVisible()) tvPad.draw(raw, keyDebugOn());
         }
         pauseDialog.draw(raw);
         hallExit.draw(raw);
@@ -242,11 +233,12 @@ final class ArcadeView extends View {
 
     private void drawMenu(Canvas c) {
         hallRefresh();
-        drawTopBar(c);
         menuScroll = Math.max(0f, Math.min(menuLimit(), menuScroll));
         int stack = c.save();
         c.clipRect(0f, menuTop(), W, MENU_BOTTOM);
         c.translate(0f, -menuScroll);
+        /* v0.2.6.4（1220 反馈 3）：顶栏画在滚动内容里，往下翻时跟着一起往上滚走，不再常驻置顶。 */
+        drawTopBar(c);
         drawPageHead(c);
         if (hall.tab() == HallModel.TAB_SETTINGS) drawSettingsRows(c);
         else if (hall.tab() == HallModel.TAB_MINE) drawSections(c);
@@ -262,8 +254,11 @@ final class ArcadeView extends View {
     /**
      * v4（C 板）：顶部 88px 横向导航。
      *
-     * <p>44×44 主色圆角 logo + 品牌字 + 三项一级入口 + 右上时钟；选中项白字 +
-     * 48×3 主色下划线，焦点用中性浮起底托住，不再整块主色实心，与 v4 语言一致。
+     * <p>品牌字 + 三项一级入口 + 右上时钟；选中项白字 + 48×3 主色下划线，
+     * 焦点用中性浮起底托住，不再整块主色实心，与 v4 语言一致。
+     *
+     * <p>v0.2.6.4（1220 反馈 3）：左侧 logo 方块整体去掉，品牌字贴左边距；
+     * 三项 tab 改成按字宽顺排，不再靠固定左线挤成一堆。
      */
     private void drawTopBar(Canvas c) {
         p.setStyle(Paint.Style.FILL);
@@ -271,12 +266,6 @@ final class ArcadeView extends View {
         c.drawRect(0f, 0f, W, TOPBAR_H, p);
         p.setColor(TOPBAR_LINE);
         c.drawRect(0f, TOPBAR_H - TOPBAR_LINE_H, W, TOPBAR_H, p);
-        p.setColor(PRIMARY);
-        c.drawRoundRect(TOPBAR_LOGO_X, TOPBAR_LOGO_Y, TOPBAR_LOGO_X + TOPBAR_LOGO_SIZE,
-                TOPBAR_LOGO_Y + TOPBAR_LOGO_SIZE, TOPBAR_LOGO_RADIUS, TOPBAR_LOGO_RADIUS, p);
-        textCenter(c, "玩", TOPBAR_LOGO_X + TOPBAR_LOGO_SIZE / 2f,
-                TOPBAR_LOGO_Y + TOPBAR_LOGO_SIZE / 2f + TOPBAR_LOGO_TEXT * 0.36f,
-                TOPBAR_LOGO_TEXT, TEXT_PRIMARY, true);
         text(c, "玩伴 TV", TOPBAR_BRAND_X, TOPBAR_TEXT_Y, BRAND_TEXT_SIZE, TEXT_PRIMARY, true);
         float pad = TOPBAR_HIT_PAD;
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
@@ -310,14 +299,26 @@ final class ArcadeView extends View {
         return p.measureText(HallModel.title(tab));
     }
 
+    /**
+     * 导航项左线：v0.2.6.4（1220 反馈 3）按「首项左线 + 前面每项实测字宽 + 固定间距」顺排，
+     * 避免固定坐标把中文标题挤在一起。
+     */
     private float navItemLeft(int tab) {
         int index = Math.max(0, Math.min(HallModel.TAB_COUNT - 1, tab));
-        return index == 0 ? TOPBAR_ITEM_X_0 : index == 1 ? TOPBAR_ITEM_X_1 : TOPBAR_ITEM_X_2;
+        float x = TOPBAR_NAV_X;
+        for (int i = 0; i < index; i++) x += navItemWidth(i) + TOPBAR_NAV_GAP;
+        return x;
     }
 
-    /** 顶部导航命中：项宽度按实际文字量算，左右各留 TOPBAR_HIT_PAD；没命中返回 -1。 */
+    /**
+     * 顶部导航命中：项宽度按实际文字量算，左右各留 TOPBAR_HIT_PAD；没命中返回 -1。
+     *
+     * <p>v0.2.6.4（1220 反馈 3）：顶栏已经跟着内容滚动，命中判定要把 menuScroll 加回去，
+     * 否则滚下去以后点到的是看不见的旧位置。
+     */
     private int hallTabAt(float x, float y) {
-        if (y < 0f || y > TOPBAR_H) return -1;
+        float yy = y + menuScroll;
+        if (yy < 0f || yy > TOPBAR_H) return -1;
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
             float left = navItemLeft(i);
             if (x >= left - TOPBAR_HIT_PAD && x <= left + navItemWidth(i) + TOPBAR_HIT_PAD) return i;
@@ -495,17 +496,27 @@ final class ArcadeView extends View {
 
     /**
      * v4 支持方式图标组：顺序固定 遥控器 / 手柄 / 键盘 / 鼠标，每枚 32×32、间距 6，
-     * 右对齐到封面右下角内缩 DEVICE_INSET；不支持的方式画灰态，不再整枚隐藏。
+     * 右对齐到封面右下角内缩 DEVICE_INSET。
+     *
+     * <p>v0.2.6.4（1220 反馈 2）：只画亮起来的那几枚，没支持的图标不再画灰态占位，
+     * 于是某款游戏只支持遥控器时右下角就只有一枚遥控器图标。
      */
     private void drawSupportIcons(Canvas c, int mask, float right, float bottom) {
         int[] kinds = {GameCatalog.REMOTE, GameCatalog.GAMEPAD,
                 GameCatalog.KEYBOARD, GameCatalog.MOUSE};
         float icon = GameCatalog.DEVICE_ICON, gap = GameCatalog.DEVICE_GAP;
-        float left = right - (kinds.length * icon + (kinds.length - 1) * gap);
-        float top = bottom - icon;
+        int lit = 0;
         for (int i = 0; i < kinds.length; i++) {
-            drawSupportIcon(c, kinds[i], left + i * (icon + gap), top, icon,
-                    (mask & kinds[i]) != 0);
+            if ((mask & kinds[i]) != 0) lit++;
+        }
+        if (lit == 0) return;
+        float left = right - (lit * icon + (lit - 1) * gap);
+        float top = bottom - icon;
+        int slot = 0;
+        for (int i = 0; i < kinds.length; i++) {
+            if ((mask & kinds[i]) == 0) continue;
+            drawSupportIcon(c, kinds[i], left + slot * (icon + gap), top, icon, true);
+            slot++;
         }
     }
 
@@ -884,27 +895,13 @@ final class ArcadeView extends View {
     private float clamp(float v,float lo,float hi) { return Math.max(lo,Math.min(hi,v)); }
     private float dist(float x1,float y1,float x2,float y2) { return (float)Math.hypot(x1-x2,y1-y2); }
 
-    /** ④: the handset overlay only exists for NES on a big screen. */
-    private boolean tvPadAvailable() {
-        return television && NesGameModule.isNes(screen);
-    }
-
-    /**
-     * v0.2.5.4 回归修复：电视浮层的显隐只认 tv_pad_shown 这一个开关。
-     * 0.2.5.3 里它被 TvPadPolicy 的自动判定掐着（检测到"手柄/遥控器"就当有手柄而不画），
-     * 电视上的遥控器本身常被认成 gamepad，于是浮层再也不出来 —— 这就是"TV 上不能显示"的根因。
-     */
-    private boolean tvPadVisible() {
-        return tvPadOn && tvPadAvailable() && !pauseDialog.visible();
-    }
-
-    /** v0.2.5.4: 手机虚拟键的显隐只看 phone_pad_on，跨游戏记住。 */
+    /** v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，手机虚拟键的显隐只看 phone_pad_on，跨游戏记住。 */
     private boolean phonePadVisible() {
         return phonePadOn && !television && screen > 0 && !pauseDialog.visible();
     }
 
-    /** v0.2.5.4: 暂停面板那一格开关，操作的是"当前设备"这一套。 */
-    private boolean padOnForDevice() { return television ? tvPadOn : phonePadOn; }
+    /** v0.2.6.4：暂停面板那一格开关只服务手机虚拟键。 */
+    private boolean padOnForDevice() { return phonePadOn; }
 
     private boolean phoneLayout() { return !television; }
 
@@ -934,35 +931,18 @@ final class ArcadeView extends View {
     /** v0.2.5.2: 暂停面板「按键样式」显示的是手机虚拟按键当前模式（方向键 / 摇杆）。 */
     private boolean padShown() { return virtualPad.mode() == VirtualPadInput.MODE_JOYSTICK; }
 
-    /**
-     * v0.2.5.4: 显隐开关按设备分开落盘 —— 电视写 tv_pad_shown，手机写 phone_pad_on，
-     * 互不覆盖；两套都跨游戏记住，都从暂停面板这一格进。
-     */
+    /** v0.2.6.4: 显隐开关只剩手机虚拟键一套，落盘 phone_pad_on，跨游戏记住。 */
     private void setPadOn(boolean on) {
-        if (television) {
-            tvPadOn = on;
-            prefs.edit().putBoolean("tv_pad_shown", on).apply();
-        } else {
-            phonePadOn = on;
-            prefs.edit().putBoolean("phone_pad_on", on).apply();
-        }
+        phonePadOn = on;
+        prefs.edit().putBoolean("phone_pad_on", on).apply();
         syncPadState();
         resetController();
         invalidate();
     }
 
-    /** v0.2.5.4: 电视三键浮层上的「关闭」—— 关掉这一套并记住，下次进游戏不再出现。 */
-    private void closeTvPad() {
-        tvPadOn = false;
-        prefs.edit().putBoolean("tv_pad_shown", false).apply();
-        syncPadState();
-        resetController();
-        invalidate();
-    }
-
-    /** v0.2.5.4: 暂停面板与当前设备的虚拟按键状态对齐（可用性/样式/开关/布局）。 */
+    /** v0.2.6.4: 暂停面板与当前设备的虚拟按键状态对齐（可用性/样式/开关/布局）。 */
     private void syncPadState() {
-        pauseDialog.setPad(tvPadAvailable(), padShown(), padOnForDevice(), phoneLayout());
+        pauseDialog.setPad(phoneLayout() && screen > 0, padShown(), padOnForDevice(), phoneLayout());
         /* v0.2.5.4: 暂停面板底部的操作提示同样归「按键调试」管。 */
         pauseDialog.setKeyDebug(keyDebugOn());
     }
@@ -1000,25 +980,38 @@ final class ArcadeView extends View {
         invalidate();
     }
 
-    /** ④: 手动值优先——用户在暂停面板切过就不再用自动判定结果。 */
-    private void setTvPadMode(int mode) {
-        tvPadMode = TvPadPolicy.normalize(mode);
-        prefs.edit().putInt("tv_pad_mode", tvPadMode).apply();
-        syncPadState();
-        resetController();
-        invalidate();
-    }
-
-    /** ⑤: 大厅返回键先弹「取消 / 退出」。 */
+    /**
+     * ⑤: 大厅返回键先弹「取消 / 退出」。
+     *
+     * <p>v0.2.6.4（1220 反馈 5）：游戏页和市场页往下翻着找游戏时，返回键不再一上来就问退出——
+     * 只要滚动超过 6 行、或者顶部 tab 已经被滚出屏幕，第一次返回先把列表回到顶部，
+     * 第二次返回才弹是否退出。
+     */
     private boolean handleHallBack() {
         if (hallExit.isVisible()) {
             hallExit.close();
             invalidate();
             return true;
         }
+        if (hallScrolledAway()) {
+            menuScroll = 0f;
+            invalidate();
+            return true;
+        }
         hallExit.open();
         invalidate();
         return true;
+    }
+
+    /**
+     * 大厅列表是否已经滚离顶部：滚过 6 行卡片，或顶部导航被完全滚走，都算「滚远了」。
+     * 设置页只有几行、没有长列表，不参与这套返回键分级。
+     */
+    private boolean hallScrolledAway() {
+        if (hall.tab() == HallModel.TAB_SETTINGS) return false;
+        if (menuScroll <= 0f) return false;
+        float sixRows = 6f * (GameCatalog.CARD_H + GameCatalog.CARD_GAP_Y);
+        return menuScroll >= sixRows || menuScroll >= TOPBAR_H;
     }
 
     /** ⑤: MainActivity 注入"真正退出应用"的动作，View 自己不持有 Activity。 */
@@ -1075,6 +1068,8 @@ final class ArcadeView extends View {
         /* A5.2: 大厅里还有下载在飞时，返回键先取消下载，而不是弹退出确认。 */
         if(screen==MENU&&library.cancelAll()){invalidate();return true;}
         if(hallExit.isVisible()){hallExit.close();invalidate();return true;}
+        /* v0.2.6.4（1220 反馈 4）：卡片管理卡弹着时，返回键只关卡片，不再顺带弹退出确认。 */
+        if(cardMenu.visible()){cardMenu.close();invalidate();return true;}
         if(pauseDialog.visible()){closePause();return true;}
         if(screen==MENU)return handleHallBack();
         openPause();
@@ -1103,10 +1098,10 @@ final class ArcadeView extends View {
             if(keyCode==KeyEvent.KEYCODE_BUTTON_START)return nesKeyDown(keyCode,event);
             return menuTapStart(event);
         }
-        /* v0.2.5.6（1219 反馈 3）：电视三键浮层可见时，遥控器的方向键与确认键交给浮层挪焦点/注入，
-         * 游戏这一侧暂时收不到。想恢复操作就选中「关闭」按确认，浮层收起后遥控器立刻直连游戏。
-         * 真手柄事件不走这条路，仍旧直通游戏。 */
-        if(tvPadKeyDown(keyCode,event))return true;
+        /*
+         * v0.2.6.4（1220 反馈 6）：电视三键浮层整套删除，遥控器方向键与确认键直接进游戏，
+         * 不再有"浮层挪焦点"这一层中转。真手柄事件照旧直通游戏。
+         */
         /*
          * v0.2.5.4: 手柄 A 在大厅卡片上支持长短按（长按 500ms 弹详情、短按进游戏）。
          * 只在大厅生效，游戏内 A 依旧按下即响应，遥控器 OK 也不受影响。
@@ -1167,9 +1162,6 @@ final class ArcadeView extends View {
         return true;
     }
 
-    /* v0.2.5.6（1219 反馈 3）：被电视三键浮层吃掉的遥控器按键，抬手时要配对还给浮层。 */
-    private final java.util.HashSet<Integer> tvPadHeldKeys = new java.util.HashSet<>();
-
     /** v0.2.5.6（1219 反馈 1）：菜单别名键 = 一次 START 短按，按住期间不重发。 */
     private boolean menuTapStart(KeyEvent event){
         if(menuTapAt!=0||event.getRepeatCount()>0)return true;
@@ -1190,58 +1182,6 @@ final class ArcadeView extends View {
         menuTapAt=0;
         nes.onKeyUp(NesGameModule.BIT_START,due);
         invalidate();
-    }
-
-    /** v0.2.5.6: 浮层认的方向键/确认键这一族。 */
-    private boolean isTvPadNavKey(int keyCode){
-        switch(keyCode){
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_UP:
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:return true;
-            default:return false;
-        }
-    }
-
-    /**
-     * v0.2.5.6（1219 反馈 3）：浮层可见时，遥控器方向键挪焦点、确认键注入当前格。
-     * 这一路会暂时顶掉游戏操作，是用户明确接受的取舍：选中「关闭」按确认后浮层收起，遥控器恢复直连。
-     */
-    private boolean tvPadKeyDown(int keyCode,KeyEvent event){
-        if(!tvPadVisible())return false;
-        if(GamepadInput.isControllerKeyEvent(event))return false;
-        if(event.getRepeatCount()>0)return isTvPadNavKey(keyCode);
-        switch(keyCode){
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-            case KeyEvent.KEYCODE_DPAD_UP:tvPad.moveFocus(-1,tvPadSink);break;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_DOWN:tvPad.moveFocus(1,tvPadSink);break;
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:tvPad.confirm(true,tvPadSink);break;
-            default:return false;
-        }
-        tvPadHeldKeys.add(keyCode);
-        invalidate();
-        return true;
-    }
-
-    /** v0.2.5.6（1219 反馈 3）：抬手配对 —— 只有被浮层吃过的键在这里收尾。 */
-    private boolean tvPadKeyUp(int keyCode,KeyEvent event){
-        if(!tvPadHeldKeys.remove(keyCode))return false;
-        if(tvPadVisible()&&!GamepadInput.isControllerKeyEvent(event)){
-            switch(keyCode){
-                case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER:
-                case KeyEvent.KEYCODE_NUMPAD_ENTER:tvPad.confirm(false,tvPadSink);break;
-                default:break;
-            }
-        }
-        invalidate();
-        return true;
     }
 
     /** A4: START held past 500 ms opens the shared panel, shorter presses stay in-game. */
@@ -1493,8 +1433,6 @@ final class ArcadeView extends View {
             if(key!=KeyEvent.KEYCODE_BUTTON_START && menuTapAt!=0)return true;
             return nesKeyUp(key,event);
         }
-        /* v0.2.5.6（1219 反馈 3）：被浮层吃掉的遥控器方向键/确认键，抬手也必须由浮层收尾。 */
-        if(tvPadKeyUp(key,event))return true;
         if(NesGameModule.isNes(screen)&&!pauseDialog.visible())return nesKeyUp(key,event);
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean handled=gamepadInput.onKeyUp(event);
@@ -1577,8 +1515,7 @@ final class ArcadeView extends View {
         if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
         if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
         if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
-        /* v0.2.5.4: 两套虚拟按键各按各的开关接触摸；电视三键浮层在触摸/鼠标下也能点。 */
-        if(tvPadVisible()&&tvPad.handleTouch(x,y,event.getActionMasked(),tvPadSink)){invalidate();return true;}
+        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。 */
         if(phonePadVisible()&&virtualPad.handleTouch(event,viewport,virtualSink))return true;
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
@@ -1695,8 +1632,6 @@ final class ArcadeView extends View {
     void resetController() {
         gamepadInput.reset();input.clear();navigationDirection=-1;pointerDown=false;
         virtualPad.releaseAll(virtualSink);
-        tvPad.releaseAll(tvPadSink);
-        tvPadHeldKeys.clear();
         menuTapAt=0;
         remoteGames.releaseInputs();
         nes.releaseInputs();

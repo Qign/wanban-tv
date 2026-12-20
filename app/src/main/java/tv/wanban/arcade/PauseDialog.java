@@ -100,9 +100,11 @@ final class PauseDialog {
 
     void setKeyDebug(boolean on) { keyDebug = on; }
 
-    static boolean isEmpty(int cell) {
+    boolean isEmpty(int cell) {
+        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，「虚拟按键」与「按键样式」两格只在手机布局出现。 */
+        if (cell == CELL_PAD || cell == CELL_PAD_STYLE) return !padPhone;
         return !(cell == CELL_SOUND || cell == CELL_RESTART || cell == CELL_SAVE_EXIT
-                || cell == CELL_CONTINUE || cell == CELL_FRESH_EXIT || cell == CELL_PAD);
+                || cell == CELL_CONTINUE || cell == CELL_FRESH_EXIT);
     }
 
     /**
@@ -110,8 +112,8 @@ final class PauseDialog {
      * 这一格打开成“手机虚拟按键样式”开关（方向键 / 摇杆）。
      */
     boolean cellEnabled(int cell) {
-        /* v0.2.5.4: 电视版虚拟按键没有方向键/摇杆，这一格在电视上直接不出现。 */
-        if (cell == CELL_PAD_STYLE) return padPhone;
+        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，这两格在电视布局上直接不出现。 */
+        if (cell == CELL_PAD || cell == CELL_PAD_STYLE) return padPhone;
         return !isEmpty(cell);
     }
 
@@ -129,8 +131,8 @@ final class PauseDialog {
     /** 音效开关与虚拟按键的标签带当前状态，其余是固定文案。 */
     String labelOf(int cell) {
         if (cell == CELL_SOUND) return "音效 " + (sound ? "开" : "关");
-        /* v0.2.5.2: 这一格只表示两套虚拟按键的显隐，不再混着方向键/摇杆文案。 */
-        if (cell == CELL_PAD) return (padPhone ? "虚拟按键 " : "电视虚拟按键 ") + (padOn ? "开" : "关");
+        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，这一格只在手机布局出现。 */
+        if (cell == CELL_PAD) return "虚拟按键 " + (padOn ? "开" : "关");
         if (cell == CELL_PAD_STYLE) return "按键样式 " + (padStick ? "摇杆" : "方向键");
         return label(cell);
     }
@@ -267,6 +269,10 @@ final class PauseDialog {
     static int cellAt(int row, int col) {
         if (row < 0 || row > 2 || col < 0 || col > 2) return EMPTY;
         int cell = row * 3 + col;
-        return isEmpty(cell) ? EMPTY : cell;
+        /* v0.2.6.4：静态版本只认固定格子，电视上那两格由 cellEnabled 挡住。 */
+        boolean fixed = cell == CELL_SOUND || cell == CELL_RESTART || cell == CELL_SAVE_EXIT
+                || cell == CELL_CONTINUE || cell == CELL_FRESH_EXIT
+                || cell == CELL_PAD || cell == CELL_PAD_STYLE;
+        return fixed ? cell : EMPTY;
     }
 }
