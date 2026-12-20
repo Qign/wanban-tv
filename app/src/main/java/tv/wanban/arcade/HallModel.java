@@ -412,6 +412,28 @@ final class HallModel {
     }
 
     /**
+     * v0.2.6.8（1220 反馈 1，方案 A）：返回键回顶时把焦点一起收回到第一行。
+     *
+     * <p>老实现回顶只把滚动量清零，焦点还留在很下面那张卡上——视图回到头部了，
+     * 焦点框却看不见（0.2.6.6 反馈就是这个）。这里在回顶的同时把焦点挪到整页第一行，
+     * 列尽量保持原样（{@link #displayColumn(int)}）；第一行那一列若是空位
+     * （分区最后一行没排满），就退回该行第一张卡，保证回顶后焦点一定落在屏幕可见范围内。
+     *
+     * <p>只动卡片焦点，不动 {@code tabFocused}：「焦点顶到第一行后再按 ↑ 才进 tab 区」
+     * 的语义仍由 {@link #moveUp()} 独占，回顶不会把焦点送进 tab。
+     */
+    void focusFirstRow() {
+        if (cardCount() <= 0) {
+            card = 0;
+            return;
+        }
+        int target = indexAtDisplay(0, displayColumn(card));
+        if (target < 0) target = indexAtDisplay(0, 0);
+        if (target < 0) target = 0;
+        card = target;
+    }
+
+    /**
      * v0.2.6.4（1220 反馈 1）：按整页显示行/列找卡，跨分区串起来。
      *
      * <p>反馈原文：遥控器只能在收藏里左右切，下不到「全部」；分区标题只是区分，

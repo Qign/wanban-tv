@@ -36,6 +36,9 @@ final class ArcadeView extends View {
     // Startup self-check banner: empty when every card matches the game it launches.
     private String hallWarning = "";
 
+    /* v0.2.6.8（1220 反馈 2）：设置页「检查更新」的后台查询器，同一时刻只跑一次。 */
+    private final GitHubUpdater updater = new GitHubUpdater();
+
     // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
     private static final float MENU_BOTTOM = CONTENT_BOTTOM,
             MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
@@ -993,6 +996,11 @@ final class ArcadeView extends View {
         }
         if (hallScrolledAway()) {
             menuScroll = 0f;
+            /* v0.2.6.8（1220 反馈 1，方案 A）：回顶不能只拉视图，焦点也要一起收回第一行
+               （列沿用当前 displayColumn，落空则退到该行第一张），否则焦点框还留在下方那张
+               屏幕外看不见的卡片上。 */
+            hall.focusFirstRow();
+            selected = hall.cardIndex();
             invalidate();
             return true;
         }
@@ -1394,7 +1402,8 @@ final class ArcadeView extends View {
 
     private void activateSettingRow(int row) {
         if(SettingsPage.action(row)==SettingsPage.ACTION_CHECK_UPDATE){
-            hallWarning="当前版本 v"+BuildConfig.VERSION_NAME+"（已是最新）";
+            /* v0.2.6.8（1220 反馈 2）：改走真联网查询，不再硬编码「已是最新」。 */
+            checkUpdate();
             invalidate();
             return;
         }
@@ -1409,6 +1418,31 @@ final class ArcadeView extends View {
         /* v0.2.5.2: 设置页这一行改的是手机虚拟按键样式，和暂停面板同一套状态。 */
         else if(row==SettingsPage.ROW_PAD_STYLE)togglePadStickStyle();
         invalidate();
+    }
+
+    /**
+     * v0.2.6.8（1220 反馈 2）：设置页「检查更新」改成真去 GitHub 查最新 release。
+     *
+     * <p>反馈原文：0.2.6 都发布到 GitHub 了，0.2.5.8 里点检查更新还说「已是最新」。
+     * 老代码只是硬编码一句提示，从来没联网。现在先挂「正在检查更新…」，后台线程去查，
+     * 结果用 View.post 回 UI 线程改提示；只提示版本，不跳转、不开浏览器、不下载。
+     *
+     * <p>上一次还没返回时再按 OK 不会叠加线程（{@link GitHubUpdater#check} 用标记挡住）。
+     */
+    private void checkUpdate(){
+        hallWarning=GitHubUpdater.TEXT_CHECKING;
+        invalidate();
+        updater.check(BuildConfig.VERSION_NAME,new GitHubUpdater.Callback(){
+            @Override public void onResult(final GitHubUpdater.Result result){
+                post(new Runnable(){
+                    @Override public void run(){
+                        /* 失败一律「网络异常」，绝不退回「已是最新」——这正是本次反馈的病根。 */
+                        hallWarning=GitHubUpdater.statusText(BuildConfig.VERSION_NAME,result);
+                        invalidate();
+                    }
+                });
+            }
+        });
     }
 
     private void moveMenuSelection(int key) {

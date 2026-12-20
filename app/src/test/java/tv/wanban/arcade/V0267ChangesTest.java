@@ -214,9 +214,14 @@ public class V0267ChangesTest {
     /* ---------------- 版本 ---------------- */
 
     @Test public void versionIsBumpedTo0267() {
+        /* 0.2.6.7 之后同一分支继续出 0.2.6.8，这里只守「还在 0.2.6 系列且 code 不倒退」，
+           免得每出一版都要回来改一次断言。 */
         String gradle = read("build.gradle.kts");
-        assertTrue("versionName 0.2.6.7", gradle.contains("val appVersionName = \"0.2.6.7\""));
-        assertTrue("versionCode 31", gradle.contains("val appVersionCode = 31"));
+        assertTrue("versionName 仍在 0.2.6 系列", gradle.contains("appVersionName = \"0.2.6."));
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
+        assertTrue("能读到 versionCode", matcher.find());
+        assertTrue("versionCode 不倒退", Integer.parseInt(matcher.group(1)) >= 31);
     }
 
     private static int readStaticInt(Class<?> c, String name) throws Exception {
