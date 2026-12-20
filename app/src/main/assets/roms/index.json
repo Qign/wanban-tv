@@ -410,6 +410,429 @@
       "type": "PUZ",
       "year": 1990,
       "controls": "方向移动 · A 换位/落下 · B 旋转"
+    },
+    {
+      "id": "contra2",
+      "name": "超级魂斗罗",
+      "file": "魂斗罗2.nes",
+      "size": 253968,
+      "type": "ACT",
+      "year": 1990,
+      "controls": "方向移动 · A 射击 · B 跳跃"
+    },
+    {
+      "id": "ninja_gaiden2",
+      "name": "忍者龙剑传2",
+      "file": "忍者龙剑传2.nes",
+      "size": 335888,
+      "type": "ACT",
+      "year": 1990,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "ninja_gaiden3",
+      "name": "忍者龙剑传3",
+      "file": "忍者龙剑传3.nes",
+      "size": 348817,
+      "type": "ACT",
+      "year": 1991,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "dd2",
+      "name": "双截龙2",
+      "file": "双截龙2.nes",
+      "size": 786464,
+      "type": "ACT",
+      "year": 1988,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "dd3",
+      "name": "双截龙3",
+      "file": "双截龙3.nes",
+      "size": 262288,
+      "type": "ACT",
+      "year": 1990,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "tmnt2",
+      "name": "忍者神龟2",
+      "file": "忍者神龟2.nes",
+      "size": 524304,
+      "type": "ACT",
+      "year": 1990,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "tmnt3",
+      "name": "忍者神龟3",
+      "file": "忍者神龟3.nes",
+      "size": 524304,
+      "type": "ACT",
+      "year": 1991,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "rockman2",
+      "name": "洛克人2",
+      "file": "洛克人2.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1988,
+      "controls": "方向移动 · A 跳跃 · B 射击"
+    },
+    {
+      "id": "rockman3",
+      "name": "洛克人3",
+      "file": "洛克人3.nes",
+      "size": 393232,
+      "type": "ACT",
+      "year": 1990,
+      "controls": "方向移动 · A 跳跃 · B 射击"
+    },
+    {
+      "id": "castlevania2",
+      "name": "恶魔城2",
+      "file": "恶魔城2.nes",
+      "size": 196752,
+      "type": "ACT",
+      "year": 1988,
+      "controls": "方向移动 · A 跳跃 · B 攻击"
+    },
+    {
+      "id": "castlevania3",
+      "name": "恶魔城3",
+      "file": "恶魔城3.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1989,
+      "controls": "方向移动 · A 跳跃 · B 攻击"
+    },
+    {
+      "id": "adventure_island2",
+      "name": "冒险岛2",
+      "file": "冒险岛2.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1991,
+      "controls": "方向移动 · A 跳跃 · B 攻击"
+    },
+    {
+      "id": "adventure_island3",
+      "name": "冒险岛3",
+      "file": "冒险岛3.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1992,
+      "controls": "方向移动 · A 跳跃 · B 攻击"
+    },
+    {
+      "id": "adventure_island4",
+      "name": "冒险岛4",
+      "file": "冒险岛4.nes",
+      "size": 393232,
+      "type": "ACT",
+      "year": 1994,
+      "controls": "方向移动 · A 跳跃 · B 攻击"
+    },
+    {
+      "id": "sq2",
+      "name": "松鼠大战2",
+      "file": "松鼠大战2.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1993,
+      "controls": "方向移动 · A 跳跃 · B 举箱/攻击"
+    },
+    {
+      "id": "shadow_ninja",
+      "name": "赤影战士",
+      "file": "赤影战士.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1988,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "mitsume",
+      "name": "三目童子",
+      "file": "三目童子.nes",
+      "size": 786464,
+      "type": "ACT",
+      "year": 1992,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "rainbow_island",
+      "name": "彩虹岛",
+      "file": "彩虹岛.nes",
+      "size": 131088,
+      "type": "ACT",
+      "year": 1987,
+      "controls": "方向移动 · A 跳跃 · B 攻击"
+    },
+    {
+      "id": "jackie_chan",
+      "name": "成龙踢馆",
+      "file": "成龙踢馆.nes",
+      "size": 40976,
+      "type": "ACT",
+      "year": 1984,
+      "controls": "方向移动 · A 拳 · B 脚"
+    },
+    {
+      "id": "bubble_bobble",
+      "name": "泡泡龙",
+      "file": "泡泡龙.nes",
+      "size": 163856,
+      "type": "PUZ",
+      "year": 1994,
+      "controls": "方向移动 · A 吐泡泡 · B 跳跃"
+    },
+    {
+      "id": "snow_bros",
+      "name": "雪人兄弟",
+      "file": "雪人兄弟.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1990,
+      "controls": "方向移动 · A 喷雪 · B 跳跃"
+    },
+    {
+      "id": "human_weapon",
+      "name": "人间兵器",
+      "file": "人间兵器.nes",
+      "size": 294944,
+      "type": "ACT",
+      "year": 1990,
+      "controls": "方向移动 · A 射击 · B 跳跃"
+    },
+    {
+      "id": "batman",
+      "name": "蝙蝠侠",
+      "file": "蝙蝠侠.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1989,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "battletoads",
+      "name": "忍者蛙",
+      "file": "忍者蛙.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1991,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "shatterhand",
+      "name": "特救指令",
+      "file": "特救指令.nes",
+      "size": 262160,
+      "type": "ACT",
+      "year": 1991,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "gun_nac",
+      "name": "加纳战机",
+      "file": "加纳战机.nes",
+      "size": 262160,
+      "type": "STG",
+      "year": 1991,
+      "controls": "方向移动 · A 射击 · B 炸弹"
+    },
+    {
+      "id": "gradius2",
+      "name": "宇宙巡航机2",
+      "file": "宇宙巡航机2.nes",
+      "size": 262160,
+      "type": "STG",
+      "year": 1988,
+      "controls": "方向移动 · A 射击"
+    },
+    {
+      "id": "twinbee3",
+      "name": "兵蜂3",
+      "file": "兵蜂3.nes",
+      "size": 262160,
+      "type": "STG",
+      "year": 1989,
+      "controls": "方向移动 · A 射击 · B 炸弹"
+    },
+    {
+      "id": "tiger_heli",
+      "name": "究极虎",
+      "file": "究极虎.nes",
+      "size": 262160,
+      "type": "STG",
+      "year": 1989,
+      "controls": "方向移动 · A 射击"
+    },
+    {
+      "id": "samurai",
+      "name": "侍魂",
+      "file": "侍魂.nes",
+      "size": 393232,
+      "type": "FTG",
+      "year": 1994,
+      "controls": "方向移动 · A 轻斩 · B 重斩"
+    },
+    {
+      "id": "samurai2",
+      "name": "真侍魂 霸王丸地狱变",
+      "file": "真侍魂-霸王丸地狱变.nes",
+      "size": 655376,
+      "type": "FTG",
+      "year": 1995,
+      "controls": "方向移动 · A 轻斩 · B 中斩"
+    },
+    {
+      "id": "tmnt_tournament",
+      "name": "忍者神龟格斗",
+      "file": "忍者神龟格斗.nes",
+      "size": 262160,
+      "type": "FTG",
+      "year": 1993,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "nekketsu_soccer",
+      "name": "热血足球",
+      "file": "热血足球.nes",
+      "size": 786464,
+      "type": "SPT",
+      "year": 1990,
+      "controls": "方向移动 · A 射门 · B 传球"
+    },
+    {
+      "id": "nekketsu_basket",
+      "name": "热血篮球",
+      "file": "热血篮球.nes",
+      "size": 786464,
+      "type": "SPT",
+      "year": 1993,
+      "controls": "方向移动 · A 投球 · B 跳跃"
+    },
+    {
+      "id": "nekketsu_parade",
+      "name": "热血进行曲",
+      "file": "热血进行曲.nes",
+      "size": 262160,
+      "type": "SPT",
+      "year": 1990,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "nekketsu_record",
+      "name": "热血新纪录",
+      "file": "热血新纪录.nes",
+      "size": 786464,
+      "type": "SPT",
+      "year": 1992,
+      "controls": "方向移动 · A 攻击 · B 跳跃"
+    },
+    {
+      "id": "captain_tsubasa",
+      "name": "足球小将",
+      "file": "大空翼(足球小将)(J).nes",
+      "size": 786464,
+      "type": "SPT",
+      "year": 1988,
+      "controls": "方向移动 · A 射门 · B 传球"
+    },
+    {
+      "id": "tennis",
+      "name": "网球",
+      "file": "网球.nes",
+      "size": 24719,
+      "type": "SPT",
+      "year": 1984,
+      "controls": "方向移动 · A 挥拍 · B 吊球"
+    },
+    {
+      "id": "chinese_chess",
+      "name": "中国象棋",
+      "file": "中国象棋.nes",
+      "size": 40976,
+      "type": "TAB",
+      "year": 0,
+      "controls": "方向移动 · A 选子/落子"
+    },
+    {
+      "id": "gomoku",
+      "name": "五子棋",
+      "file": "五子棋.nes",
+      "size": 24592,
+      "type": "TAB",
+      "year": 0,
+      "controls": "方向移动 · A 落子"
+    },
+    {
+      "id": "shanghai_tycoon",
+      "name": "上海大亨",
+      "file": "上海大亨.nes",
+      "size": 524304,
+      "type": "TAB",
+      "year": 1990,
+      "controls": "方向移动 · A 确认"
+    },
+    {
+      "id": "tunshi2",
+      "name": "吞食天地2 诸葛孔明传",
+      "file": "吞食天地2.nes",
+      "size": 655376,
+      "type": "RPG",
+      "year": 1991,
+      "controls": "方向移动 · A 确认 · B 取消"
+    },
+    {
+      "id": "ff2",
+      "name": "最终幻想2",
+      "file": "最终幻想2.NES",
+      "size": 262160,
+      "type": "RPG",
+      "year": 1988,
+      "controls": "方向移动 · A 确认 · B 取消"
+    },
+    {
+      "id": "ff3",
+      "name": "最终幻想3",
+      "file": "最终幻想3.nes",
+      "size": 524304,
+      "type": "RPG",
+      "year": 1990,
+      "controls": "方向移动 · A 确认 · B 取消"
+    },
+    {
+      "id": "dq3",
+      "name": "勇者斗恶龙3",
+      "file": "勇者斗恶龙3.nes",
+      "size": 524304,
+      "type": "RPG",
+      "year": 1988,
+      "controls": "方向移动 · A 确认 · B 取消"
+    },
+    {
+      "id": "fengshenbang",
+      "name": "封神榜",
+      "file": "封神榜.nes",
+      "size": 524304,
+      "type": "RPG",
+      "year": 1990,
+      "controls": "方向移动 · A 确认 · B 取消"
+    },
+    {
+      "id": "road_racer",
+      "name": "公路赛车",
+      "file": "公路赛车.nes",
+      "size": 24592,
+      "type": "RAC",
+      "year": 1985,
+      "controls": "方向移动 · A 加速"
     }
   ]
 }
