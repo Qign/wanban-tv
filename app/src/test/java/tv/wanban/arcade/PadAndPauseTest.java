@@ -8,6 +8,11 @@ import static org.junit.Assert.assertTrue;
 import android.view.KeyEvent;
 
 import org.junit.Test;
+import tv.wanban.sdk.GameMetadata;
+import tv.wanban.sdk.GameRegistry;
+import tv.wanban.core.hall.PauseDialog;
+import tv.wanban.service.nes.NesGameModule;
+import tv.wanban.service.nes.NesRom;
 
 /**
  * ③ ④ unit coverage: the virtual pad follows each game's own capability

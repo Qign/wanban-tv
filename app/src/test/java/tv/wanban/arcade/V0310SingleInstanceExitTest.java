@@ -14,6 +14,8 @@ import java.util.List;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.Test;
+import tv.wanban.core.lifecycle.ExitChain;
+import tv.wanban.core.lifecycle.SingleInstanceGuard;
 
 /**
  * v0.3.0.10：单实例（防多开）+ 真退出 两条链路的单测。

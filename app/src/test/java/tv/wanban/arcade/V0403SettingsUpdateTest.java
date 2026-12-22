@@ -12,6 +12,16 @@ import java.nio.file.Files;
 import java.util.Arrays;
 
 import org.junit.Test;
+import tv.wanban.core.settings.SettingsScreen;
+import tv.wanban.core.settings.SettingsPage;
+import tv.wanban.service.update.GitHubUpdater;
+import tv.wanban.service.update.ReleaseInfo;
+import tv.wanban.service.update.UpdateCenter;
+import tv.wanban.service.update.UpdateChannel;
+import tv.wanban.service.update.UpdateDownloader;
+import tv.wanban.service.update.UpdateInstaller;
+import tv.wanban.service.update.UpdatePhase;
+import tv.wanban.service.update.UpdateState;
 
 /**
  * v0.4.2：设置模块重做的回归测试。
@@ -27,12 +37,12 @@ import org.junit.Test;
 public class V0403SettingsUpdateTest {
 
     private static final String SRC = "app/src/main/java/tv/wanban/arcade/";
-    private static final String SETTINGS_PAGE = SRC + "SettingsPage.java";
-    private static final String SETTINGS_SCREEN = SRC + "SettingsScreen.java";
-    private static final String UPDATE_CENTER = SRC + "UpdateCenter.java";
-    private static final String UPDATE_DOWNLOADER = SRC + "UpdateDownloader.java";
-    private static final String UPDATE_INSTALLER = SRC + "UpdateInstaller.java";
-    private static final String UPDATE_PROVIDER = SRC + "UpdateApkProvider.java";
+    private static final String SETTINGS_PAGE = "app/src/main/java/tv/wanban/core/settings/SettingsPage.java";
+    private static final String SETTINGS_SCREEN = "app/src/main/java/tv/wanban/core/settings/SettingsScreen.java";
+    private static final String UPDATE_CENTER = "app/src/main/java/tv/wanban/service/update/UpdateCenter.java";
+    private static final String UPDATE_DOWNLOADER = "app/src/main/java/tv/wanban/service/update/UpdateDownloader.java";
+    private static final String UPDATE_INSTALLER = "app/src/main/java/tv/wanban/service/update/UpdateInstaller.java";
+    private static final String UPDATE_PROVIDER = "app/src/main/java/tv/wanban/arcade/UpdateApkProvider.java";
     private static final String MANIFEST = "app/src/main/AndroidManifest.xml";
 
     private static String read(String path) {

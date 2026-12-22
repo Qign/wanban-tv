@@ -9,6 +9,14 @@ import java.util.List;
 import java.util.Random;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.input.ArcadeInput;
+import tv.wanban.core.ui.GameViewport;
+import tv.wanban.service.web.WebGameModule;
+import tv.wanban.apps.builtin.RemoteMiniGames;
+import tv.wanban.apps.builtin.LandlordGame;
+import tv.wanban.apps.builtin.MazeChaseGame;
+import tv.wanban.apps.builtin.PlaneWarsGame;
 
 /** Rules and integration regressions, using Android stubs (not hardware simulation). */
 public class InputAndPointerTest {

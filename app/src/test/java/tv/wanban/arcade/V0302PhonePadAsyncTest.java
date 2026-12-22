@@ -12,6 +12,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.service.pad.PhonePadServer;
+import tv.wanban.service.pad.PhonePadLink;
+import tv.wanban.service.pad.PhonePadDialog;
+import tv.wanban.service.pad.QrCode;
 
 /**
  * v0.3.0.2：手机手柄入口卡死缺陷的回归锁。
@@ -33,9 +38,9 @@ import org.junit.Test;
 public class V0302PhonePadAsyncTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String PHONE_PAD_SERVER = SRC + "PhonePadServer.java";
-    private static final String PHONE_PAD_DIALOG = SRC + "PhonePadDialog.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String PHONE_PAD_SERVER = "src/main/java/tv/wanban/service/pad/PhonePadServer.java";
+    private static final String PHONE_PAD_DIALOG = "src/main/java/tv/wanban/service/pad/PhonePadDialog.java";
     private static final String GRADLE = "build.gradle.kts";
 
     private static String read(String path) {

@@ -8,6 +8,12 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import tv.wanban.sdk.GameRegistry;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.hall.HallConsistencyCheck;
+import tv.wanban.service.nes.NesRom;
+import tv.wanban.apps.builtin.RemoteMiniGames;
+import tv.wanban.apps.builtin.GoldMinerGame;
 
 public class GoldMinerRulesTest {
     private Object read(Object o,String name)throws Exception{Field f=o.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(o);}

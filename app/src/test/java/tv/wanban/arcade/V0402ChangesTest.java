@@ -11,6 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.Test;
+import tv.wanban.service.web.WebGameModule;
 
 /**
  * v0.4.0.2 单元覆盖：21 号快手网页应用的「静音修复」与「显示分辨率锁定」改动的回退。
@@ -27,8 +28,8 @@ import org.junit.Test;
 public class V0402ChangesTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ACTIVITY = SRC + "WebGameActivity.java";
-    private static final String MODULE = SRC + "WebGameModule.java";
+    private static final String ACTIVITY = "src/main/java/tv/wanban/arcade/WebGameActivity.java";
+    private static final String MODULE = "src/main/java/tv/wanban/service/web/WebGameModule.java";
 
     /* ---------------- A：视口锁定已整体回退 ---------------- */
 

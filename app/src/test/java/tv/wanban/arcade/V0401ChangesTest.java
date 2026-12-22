@@ -8,6 +8,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import tv.wanban.sdk.GameMetadata;
+import tv.wanban.sdk.GameRegistry;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.hall.HallConsistencyCheck;
+import tv.wanban.service.web.WebGameModule;
+import tv.wanban.apps.builtin.RemoteGameModule;
 
 /**
  * v0.4.0.1 unit coverage：新增 21 号「快手」——快手 PC 网页版（{@code /new-reco}）。

@@ -6,6 +6,12 @@ import java.lang.reflect.Method;
 import java.util.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import tv.wanban.core.input.GamepadInput;
+import tv.wanban.apps.builtin.RemoteMiniGames;
+import tv.wanban.apps.builtin.CrossyRoadGame;
+import tv.wanban.apps.builtin.PlaneWarsGame;
+import tv.wanban.apps.builtin.SokobanLevels;
+import tv.wanban.apps.builtin.SnakeTurnBuffer;
 
 /** JVM rules checks; these do not substitute for real Android input/device tests. */
 public class GameRulesTest {

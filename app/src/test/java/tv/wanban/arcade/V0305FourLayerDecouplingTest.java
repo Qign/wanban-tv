@@ -9,6 +9,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.input.ArcadeInput;
+import tv.wanban.core.input.GamepadInput;
+import tv.wanban.core.settings.SettingsPage;
+import tv.wanban.service.pad.PhonePadServer;
+import tv.wanban.service.pad.PhonePadLink;
+import tv.wanban.service.pad.PhonePadDialog;
 
 /**
  * v0.3.0.5：手机手柄四层解耦回归锁。
@@ -27,11 +34,11 @@ import org.junit.Test;
 public class V0305FourLayerDecouplingTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String PHONE_PAD_SERVER = SRC + "PhonePadServer.java";
-    private static final String PHONE_PAD_DIALOG = SRC + "PhonePadDialog.java";
-    private static final String PHONE_PAD_LINK = SRC + "PhonePadLink.java";
-    private static final String SETTINGS_PAGE = SRC + "SettingsPage.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String PHONE_PAD_SERVER = "src/main/java/tv/wanban/service/pad/PhonePadServer.java";
+    private static final String PHONE_PAD_DIALOG = "src/main/java/tv/wanban/service/pad/PhonePadDialog.java";
+    private static final String PHONE_PAD_LINK = "src/main/java/tv/wanban/service/pad/PhonePadLink.java";
+    private static final String SETTINGS_PAGE = "src/main/java/tv/wanban/core/settings/SettingsPage.java";
     private static final String HANDHELD = "src/main/assets/www/handheld.html";
     private static final String GRADLE = "build.gradle.kts";
 

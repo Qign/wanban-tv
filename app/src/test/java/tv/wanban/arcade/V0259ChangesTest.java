@@ -7,6 +7,10 @@ import static org.junit.Assert.assertTrue;
 import java.util.List;
 
 import org.junit.Test;
+import tv.wanban.sdk.GameMetadata;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.hall.GameCardMenu;
+import tv.wanban.service.rom.RomEntry;
 
 /**
  * v0.2.5.9: 精选 ROM 的按键说明与遥控器可玩标识，以及管理弹窗的上下左右切换。

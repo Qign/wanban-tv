@@ -11,6 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.hall.HallModel;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.input.VirtualPadInput;
+import tv.wanban.core.ui.UiTokens;
 
 /**
  * v0.2.6.4 UI v4（C 板）：顶部横向导航、收藏/全部两分区、322×253 紧凑卡、
@@ -20,10 +25,10 @@ import org.junit.Test;
 public class V030ChangesTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String HALL_MODEL = SRC + "HallModel.java";
-    private static final String GAME_CATALOG = SRC + "GameCatalog.java";
-    private static final String VIRTUAL_PAD = SRC + "VirtualPadInput.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String HALL_MODEL = "src/main/java/tv/wanban/core/hall/HallModel.java";
+    private static final String GAME_CATALOG = "src/main/java/tv/wanban/core/hall/GameCatalog.java";
+    private static final String VIRTUAL_PAD = "src/main/java/tv/wanban/core/input/VirtualPadInput.java";
 
     private static String read(String path) {
         for (String base : new String[] {"", "app/"}) {
@@ -110,7 +115,7 @@ public class V030ChangesTest {
     /* ---------- 收藏 / 全部 两分区 ---------- */
 
     @Test public void hallModelExposesTwoSections() throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         assertEquals(2, readStaticInt(c, "SECTION_COUNT"));
         assertEquals(0, readStaticInt(c, "SECTION_FAVORITE"));
         assertEquals(1, readStaticInt(c, "SECTION_ALL"));
@@ -123,7 +128,7 @@ public class V030ChangesTest {
     }
 
     @Test public void favoritesComeFirstAndSectionsPartitionThem() throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         /* 传 null 表示首次使用，回落到默认收藏 9(小恐龙)/16(GamesOnTV)/18(Surf)。 */
         Object model = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
         c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {9, 16, 14, 6});
@@ -162,7 +167,7 @@ public class V030ChangesTest {
         assertTrue("收藏区标题基线按画板 210", model.contains("SECTION_Y_0 = 210f * UiTokens.BOARD_TO_DESIGN"));
         assertTrue("其余区标题基线按画板 517", model.contains("SECTION_Y_1 = 517f * UiTokens.BOARD_TO_DESIGN"));
 
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         Object hall = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
         c.getDeclaredMethod("setMineIds", int[].class).invoke(hall, (Object) new int[] {9, 16, 14, 6});
 
@@ -174,7 +179,7 @@ public class V030ChangesTest {
 
         /* 收藏两枚只占一行，两区标题与卡片顶必须精确落在画板 210 / 517 / 547，
          * 再加上 v0.2.6.4 顶栏画进滚动内容后整体下移的一个 TOPBAR_H。 */
-        Class<?> tokens = Class.forName("tv.wanban.arcade.UiTokens");
+        Class<?> tokens = Class.forName("tv.wanban.core.ui.UiTokens");
         float scale = tokens.getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
         float bar = tokens.getDeclaredField("TOPBAR_H").getFloat(null);
         assertEquals(210f * scale + bar, favY, 0.5f);
@@ -198,8 +203,8 @@ public class V030ChangesTest {
     /* ---------- v4 紧凑卡片 ---------- */
 
     @Test public void cardGeometryMatchesV4Spec() throws Exception {
-        Class<?> catalog = Class.forName("tv.wanban.arcade.GameCatalog");
-        float scale = readStaticFloat(Class.forName("tv.wanban.arcade.UiTokens"), "BOARD_TO_DESIGN");
+        Class<?> catalog = Class.forName("tv.wanban.core.hall.GameCatalog");
+        float scale = readStaticFloat(Class.forName("tv.wanban.core.ui.UiTokens"), "BOARD_TO_DESIGN");
         assertEquals(5, readStaticInt(catalog, "COLUMNS"));
         /* v0.2.6.6（1220 反馈 2）：五列后卡宽由内容区反算，(1920 − 128×2 − 24×4) ÷ 5 = 313.6 画板 px。 */
         assertEquals(313.6f * scale, readStaticFloat(catalog, "CARD_W"), 0.01f);
@@ -255,7 +260,7 @@ public class V030ChangesTest {
     /* ---------- I 板：手机虚拟按键黄金区 ---------- */
 
     @Test public void phonePadKeepsActionKeysRightAndSystemKeysUp() throws Exception {
-        Class<?> pad = Class.forName("tv.wanban.arcade.VirtualPadInput");
+        Class<?> pad = Class.forName("tv.wanban.core.input.VirtualPadInput");
         float startY = pad.getDeclaredField("START_Y").getFloat(null);
         float selectY = pad.getDeclaredField("SELECT_Y").getFloat(null);
         float confirmY = pad.getDeclaredField("CONFIRM_Y").getFloat(null);

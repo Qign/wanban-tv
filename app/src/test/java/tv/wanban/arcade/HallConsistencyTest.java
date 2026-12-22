@@ -3,6 +3,12 @@ package tv.wanban.arcade;
 import java.util.List;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import tv.wanban.sdk.GameMetadata;
+import tv.wanban.sdk.GameRegistry;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.hall.HallConsistencyCheck;
+import tv.wanban.service.nes.NesGameModule;
+import tv.wanban.service.nes.NesRom;
 
 /**
  * Regression guard for the hall-card mismatch: a card used to take its title and

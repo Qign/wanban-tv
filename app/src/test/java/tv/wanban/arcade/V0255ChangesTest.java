@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 import android.view.KeyEvent;
 
 import org.junit.Test;
+import tv.wanban.core.input.VirtualPadInput;
+import tv.wanban.service.nes.NesGameModule;
 
 /**
  * v0.2.5.5 unit coverage: 手机摇杆按角度做八向、只认底盘那一小片区域，

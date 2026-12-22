@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import tv.wanban.core.hall.GameCardMenu;
 
 /**
  * v0.2.5.2 unit coverage: the hall card menu that the 1219 remote-menu key opens.

@@ -5,6 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import tv.wanban.core.hall.HallCardText;
+import tv.wanban.core.input.KeyDiagnostics;
+import tv.wanban.service.nes.NesHeader;
+import tv.wanban.service.rom.RomEntry;
+import tv.wanban.service.rom.RomStore;
 
 /**
  * v0.2.4: the feedback asked for four things, and three of them are pure data —

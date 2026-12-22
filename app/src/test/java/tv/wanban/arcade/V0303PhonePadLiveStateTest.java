@@ -12,6 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.service.pad.PhonePadServer;
+import tv.wanban.service.pad.PhonePadLink;
+import tv.wanban.service.pad.PhonePadDialog;
 
 /**
  * v0.3.0.3：手机手柄「扫码成功后浮层卡死 + 返回键失效 + H5 不全屏」的回归锁。
@@ -37,9 +41,9 @@ import org.junit.Test;
 public class V0303PhonePadLiveStateTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String PHONE_PAD_SERVER = SRC + "PhonePadServer.java";
-    private static final String PHONE_PAD_DIALOG = SRC + "PhonePadDialog.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String PHONE_PAD_SERVER = "src/main/java/tv/wanban/service/pad/PhonePadServer.java";
+    private static final String PHONE_PAD_DIALOG = "src/main/java/tv/wanban/service/pad/PhonePadDialog.java";
     private static final String HANDHELD = "src/main/assets/www/handheld.html";
     private static final String GRADLE = "build.gradle.kts";
 
@@ -184,7 +188,7 @@ public class V0303PhonePadLiveStateTest {
     }
 
     @Test public void overlaySwitchesToConnectedCard() {
-        String dialog = read(SRC + "PhonePadDialog.java");
+        String dialog = read("src/main/java/tv/wanban/service/pad/PhonePadDialog.java");
         String draw = methodBody(dialog, "void draw(Canvas");
         assertTrue("必须能从链接状态切到已连接卡片", draw.contains("drawConnectedBox("));
         assertTrue("未连接时才画二维码框", draw.contains("drawQrBox("));

@@ -9,6 +9,8 @@ import android.os.ParcelFileDescriptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import tv.wanban.service.update.UpdateDownloader;
+import tv.wanban.service.update.UpdateInstaller;
 
 /**
  * v0.4.1：只读地把应用私有目录里的更新包暴露给系统安装器。
@@ -21,10 +23,10 @@ import java.io.FileNotFoundException;
  */
 public final class UpdateApkProvider extends ContentProvider {
     /** 与应用清单里 provider 的 authorities 保持一致。 */
-    static final String AUTHORITY = "tv.wanban.arcade.updates";
+    public static final String AUTHORITY = "tv.wanban.arcade.updates";
     static final String APK_SEGMENT = UpdateDownloader.APK_NAME;
 
-    static Uri uriFor() {
+    public static Uri uriFor() {
         return Uri.parse("content://" + AUTHORITY + "/" + APK_SEGMENT);
     }
 

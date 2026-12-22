@@ -24,6 +24,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.webkit.WebViewAssetLoader;
+import tv.wanban.core.lifecycle.SingleInstanceGuard;
+import tv.wanban.service.web.WebGameModule;
 
 /**
  * v0.2.5.1: 网页恐龙的容器。
@@ -37,8 +39,8 @@ import androidx.webkit.WebViewAssetLoader;
  * 因为遥控器在页面看来不是键盘，不注入就完全没反应。
  */
 public class WebGameActivity extends Activity {
-    static final String EXTRA_URL = "wanban.web.url";
-    static final String EXTRA_GAME_ID = "wanban.web.game";
+    public static final String EXTRA_URL = "wanban.web.url";
+    public static final String EXTRA_GAME_ID = "wanban.web.game";
 
     private static final int K_LEFT = 37;
     private static final int K_UP = 38;

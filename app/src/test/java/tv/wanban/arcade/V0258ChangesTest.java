@@ -7,6 +7,9 @@ import static org.junit.Assert.assertTrue;
 import android.view.KeyEvent;
 
 import org.junit.Test;
+import tv.wanban.core.hall.GameCardMenu;
+import tv.wanban.core.input.ArcadeInput;
+import tv.wanban.service.nes.NesGameModule;
 
 /**
  * v0.2.5.8：两处小修。

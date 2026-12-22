@@ -11,6 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.hall.PauseDialog;
+import tv.wanban.core.input.GamepadInput;
+import tv.wanban.core.settings.SettingsScreen;
+import tv.wanban.core.settings.SettingsPage;
+import tv.wanban.service.pad.PhonePadLink;
 
 /**
  * v0.3.0.1：TV 扫码 + 手机 H5 虚拟手柄的三条架构约束（回归护栏）。
@@ -27,7 +33,7 @@ import org.junit.Test;
 public class V0301PhonePadTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
 
     private static String read(String path) {
         for (String base : new String[] {"", "app/"}) {

@@ -11,6 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.hall.HallModel;
+import tv.wanban.core.settings.SettingsScreen;
+import tv.wanban.service.update.GitHubUpdater;
+import tv.wanban.service.update.UpdateCenter;
 
 /**
  * v0.2.6.8（0.2.6.7 反馈 1/2）：
@@ -21,9 +26,9 @@ import org.junit.Test;
 public class V0268ChangesTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String HALL_MODEL = SRC + "HallModel.java";
-    private static final String UPDATER = SRC + "GitHubUpdater.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String HALL_MODEL = "src/main/java/tv/wanban/core/hall/HallModel.java";
+    private static final String UPDATER = "src/main/java/tv/wanban/service/update/GitHubUpdater.java";
 
     private static String read(String path) {
         for (String base : new String[] {"", "app/"}) {
@@ -158,10 +163,10 @@ public class V0268ChangesTest {
         assertTrue("在途标记挡住重复按键", updater.contains("compareAndSet(false, true)"));
 
         /* v0.4.2：检查更新从设置页行内联逻辑收进 UpdateCenter，页面只订阅状态。 */
-        String center = read(SRC + "UpdateCenter.java");
+        String center = read("src/main/java/tv/wanban/service/update/UpdateCenter.java");
         assertTrue("检查更新跑在后台单线程池", center.contains("newSingleThreadExecutor"));
         assertTrue("失败不冒充最新", center.contains("toFailed(") && !center.contains("toLatest(GitHubUpdater.TEXT_FAILED"));
-        String screen = read(SRC + "SettingsScreen.java");
+        String screen = read("src/main/java/tv/wanban/core/settings/SettingsScreen.java");
         assertTrue("设置页「检查更新」按键落到 UpdateCenter", screen.contains("center.checkNow()"));
         assertFalse("更新页不弹窗，只画在页内", screen.contains("AlertDialog"));
     }

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import android.view.KeyEvent;
 
 import org.junit.Test;
+import tv.wanban.service.nes.NesGameModule;
 
 /**
  * v0.2.5.7（修法B）：手柄输入回到 Android 标准映射。

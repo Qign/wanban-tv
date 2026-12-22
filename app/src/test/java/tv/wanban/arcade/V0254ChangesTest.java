@@ -7,6 +7,13 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import tv.wanban.sdk.GameRegistry;
+import tv.wanban.core.hall.HallModel;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.hall.HallConsistencyCheck;
+import tv.wanban.core.hall.PauseDialog;
+import tv.wanban.service.nes.NesGameModule;
+import tv.wanban.service.web.WebGameModule;
 
 /**
  * v0.2.5.4 unit coverage: Flappy Bird 下架、默认收藏缩到三款、电视暂停面板不再露出摇杆开关。

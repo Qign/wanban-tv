@@ -7,6 +7,10 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.input.KeyDiagnostics;
+import tv.wanban.core.lifecycle.ExitChain;
+import tv.wanban.service.nes.NesLog;
 
 public final class MainActivity extends Activity implements InputManager.InputDeviceListener {
     private ArcadeView arcadeView;

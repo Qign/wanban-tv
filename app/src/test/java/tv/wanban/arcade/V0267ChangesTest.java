@@ -9,6 +9,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.hall.HallActionCard;
+import tv.wanban.core.hall.DownloadIntroCard;
+import tv.wanban.core.ui.UiTokens;
+import tv.wanban.core.ui.BackLayerStack;
 
 /**
  * v0.2.6.7（0.2.6.6 反馈 A/B/C）：
@@ -20,10 +25,10 @@ import org.junit.Test;
 public class V0267ChangesTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String UI_TOKENS = SRC + "UiTokens.java";
-    private static final String DOWNLOAD_INTRO_CARD = SRC + "DownloadIntroCard.java";
-    private static final String HALL_ACTION_CARD = SRC + "HallActionCard.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String UI_TOKENS = "src/main/java/tv/wanban/core/ui/UiTokens.java";
+    private static final String DOWNLOAD_INTRO_CARD = "src/main/java/tv/wanban/core/hall/DownloadIntroCard.java";
+    private static final String HALL_ACTION_CARD = "src/main/java/tv/wanban/core/hall/HallActionCard.java";
 
     private static String read(String path) {
         for (String base : new String[] {"", "app/"}) {
@@ -154,7 +159,7 @@ public class V0267ChangesTest {
     /* ---------------- B：tab 焦点视觉 ---------------- */
 
     @Test public void tabFocusFillIsBrighterThanSurfaceElevated() throws Exception {
-        Class<?> tokens = Class.forName("tv.wanban.arcade.UiTokens");
+        Class<?> tokens = Class.forName("tv.wanban.core.ui.UiTokens");
         int fill = readStaticInt(tokens, "TOPBAR_TAB_FOCUS_FILL");
         int elevated = readStaticInt(tokens, "SURFACE_ELEVATED");
         assertTrue("焦点填充必须比 SURFACE_ELEVATED 更亮", luminance(fill) > luminance(elevated) + 6f);
@@ -162,7 +167,7 @@ public class V0267ChangesTest {
     }
 
     @Test public void tabFocusStrokeUsesPrimaryAndSpecWidth() throws Exception {
-        Class<?> tokens = Class.forName("tv.wanban.arcade.UiTokens");
+        Class<?> tokens = Class.forName("tv.wanban.core.ui.UiTokens");
         float stroke = readStaticFloat(tokens, "TOPBAR_TAB_FOCUS_STROKE");
         float spec = readStaticFloat(tokens, "FOCUS_STROKE");
         assertEquals("tab 焦点描边与规范焦点描边同源", spec, stroke, 0.0001f);

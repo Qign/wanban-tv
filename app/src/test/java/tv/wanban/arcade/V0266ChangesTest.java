@@ -9,6 +9,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.hall.HallModel;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.ui.UiTokens;
 
 /**
  * v0.2.6.6（1220 的 0.2.6.5 反馈）：
@@ -21,9 +25,9 @@ import org.junit.Test;
 public class V0266ChangesTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String HALL_MODEL = SRC + "HallModel.java";
-    private static final String GAME_CATALOG = SRC + "GameCatalog.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String HALL_MODEL = "src/main/java/tv/wanban/core/hall/HallModel.java";
+    private static final String GAME_CATALOG = "src/main/java/tv/wanban/core/hall/GameCatalog.java";
 
     private static String read(String path) {
         for (String base : new String[] {"", "app/"}) {
@@ -75,12 +79,12 @@ public class V0266ChangesTest {
     }
 
     @Test public void fiveCardsPerRowFillTheContentWidth() throws Exception {
-        Class<?> catalog = Class.forName("tv.wanban.arcade.GameCatalog");
-        Class<?> hallModel = Class.forName("tv.wanban.arcade.HallModel");
+        Class<?> catalog = Class.forName("tv.wanban.core.hall.GameCatalog");
+        Class<?> hallModel = Class.forName("tv.wanban.core.hall.HallModel");
         assertEquals("大厅一排五张", 5, readStaticInt(catalog, "COLUMNS"));
         assertEquals("大厅与卡片钟点必须同列数", 5, readStaticInt(hallModel, "COLUMNS"));
 
-        float scale = readStaticFloat(Class.forName("tv.wanban.arcade.UiTokens"), "BOARD_TO_DESIGN");
+        float scale = readStaticFloat(Class.forName("tv.wanban.core.ui.UiTokens"), "BOARD_TO_DESIGN");
         float cardW = readStaticFloat(catalog, "CARD_W");
         float gap = readStaticFloat(catalog, "CARD_GAP_X");
         float left = readStaticFloat(catalog, "CARD_LEFT");
@@ -104,7 +108,7 @@ public class V0266ChangesTest {
     }
 
     @Test public void secondSectionIsCalledTheRest() throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         java.lang.reflect.Field titles = c.getDeclaredField("SECTION_TITLES");
         titles.setAccessible(true);
         String[] arr = (String[]) titles.get(null);

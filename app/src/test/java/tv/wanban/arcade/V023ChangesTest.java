@@ -7,6 +7,10 @@ import static org.junit.Assert.assertTrue;
 import android.view.KeyEvent;
 
 import org.junit.Test;
+import tv.wanban.core.hall.HallExitPrompt;
+import tv.wanban.core.hall.PauseDialog;
+import tv.wanban.core.input.TvPadPolicy;
+import tv.wanban.service.nes.NesGameModule;
 
 /**
  * v0.2.3 五项改动的单元覆盖：

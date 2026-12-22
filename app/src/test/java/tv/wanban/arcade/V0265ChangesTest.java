@@ -10,6 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 import org.junit.Test;
+import tv.wanban.core.hall.ArcadeView;
+import tv.wanban.core.hall.HallModel;
+import tv.wanban.core.hall.GameCatalog;
+import tv.wanban.core.hall.PauseDialog;
+import tv.wanban.core.ui.UiTokens;
 
 /**
  * v0.2.6.5（1220 的 0.2.6.4 反馈）：
@@ -21,9 +26,9 @@ import org.junit.Test;
 public class V0265ChangesTest {
 
     private static final String SRC = "src/main/java/tv/wanban/arcade/";
-    private static final String ARCADE_VIEW = SRC + "ArcadeView.java";
-    private static final String HALL_MODEL = SRC + "HallModel.java";
-    private static final String GAME_CATALOG = SRC + "GameCatalog.java";
+    private static final String ARCADE_VIEW = "src/main/java/tv/wanban/core/hall/ArcadeView.java";
+    private static final String HALL_MODEL = "src/main/java/tv/wanban/core/hall/HallModel.java";
+    private static final String GAME_CATALOG = "src/main/java/tv/wanban/core/hall/GameCatalog.java";
 
     private static String read(String path) {
         for (String base : new String[] {"", "app/"}) {
@@ -56,7 +61,7 @@ public class V0265ChangesTest {
     }
 
     private static Object hall(String favorites, int[] mineIds) throws Exception {
-        Class<?> c = Class.forName("tv.wanban.arcade.HallModel");
+        Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         Object model = c.getDeclaredConstructor(String.class).newInstance(favorites);
         c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) mineIds);
         return model;
@@ -132,8 +137,8 @@ public class V0265ChangesTest {
     /* ---------- 反馈 2：无图水印名下移、只画亮起的支持图标 ---------- */
 
     @Test public void coverNameSitsLowerInTheCard() throws Exception {
-        Class<?> catalog = Class.forName("tv.wanban.arcade.GameCatalog");
-        Class<?> tokens = Class.forName("tv.wanban.arcade.UiTokens");
+        Class<?> catalog = Class.forName("tv.wanban.core.hall.GameCatalog");
+        Class<?> tokens = Class.forName("tv.wanban.core.ui.UiTokens");
         float scale = tokens.getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
         float y = catalog.getDeclaredField("COVER_NAME_Y").getFloat(null);
         assertEquals("无图水印名压到封面竖向中部", 96f * scale, y, 0.01f);
