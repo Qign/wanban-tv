@@ -1,57 +1,91 @@
 # 玩伴 TV
 
-面向安卓电视的轻量单人小游戏大厅。**v0.4.2 起，内置 Java 小游戏（贪吃蛇、坦克大战、俄罗斯方块、2048、打砖块、五子棋、推箱子、斗地主练习版、天天过马路、飞机大战、黄金矿工）已整体移出主包**，源码归档在 `D:\AI\待分发`（包与中文名对照见该目录 `README.md`）；主包内置内容只剩内嵌网页应用（小恐龙 / GamesOnTV / Surf / 快手 / 节奏接物·TV）与市场分发的 FC / DEX 小应用。下文提到这些内置玩法的地方均为移出前的历史说明。
+面向安卓电视的轻量单人小游戏大厅：纯 Java 自绘界面、无游戏引擎，内容以「网页应用 + 游戏市场」分发。
 
-## 第一版范围
+> 当前版本 **v0.4.0.7**（versionCode 52，Beta 测试包）。大版本沿革见文末「版本沿革」。
 
-- Android TV，先面向一台 ARM64（arm64-v8a）电视验证
-- 电视横屏全屏显示，支持 Leanback 启动入口
-- 遥控器方向键导航大厅和游玩贪吃蛇、俄罗斯方块、2048、打砖块、五子棋、推箱子
-- 游戏手柄通过 Android `KeyEvent` / `MotionEvent` 输入，使用标准 Xbox 按键布局语义
-- 游戏手柄方向键或左摇杆移动坦克，右摇杆瞄准，A 开火，START 暂停，SELECT 回大厅
-- 返回键从游戏回大厅
-- 本地保存贪吃蛇最高分
-- 黄金矿工采用确认键放钩的单动作玩法，包含 5 关、90 秒限时、重量回收速度差异、钻石和 TNT
-- 天天过马路采用逐格移动、汽车车道碰撞与本地最高分
-- 飞机大战采用方向键移动、自动射击、确认键立即使用炸弹，并记录本地最高分
-- 五子棋提供初级／中级／高级，推箱子提供 8 个递进关卡
-- 集中布局页右上角显示系统时间；坦克、打砖块、小恐龙、过马路、飞机采用沉浸布局，不显示系统时间
-- 贪吃蛇初始速度约为每 215 毫秒移动一格，并缓存快速转向输入
-- 使用低饱和深绿／灰绿界面色，避免强烈闪烁和明暗切换
-- 不依赖大型游戏引擎，减少安装包体积
+## 当前形态
 
-## 开发环境
-项目使用 Android Gradle Plugin 8.7.3、compileSdk 35。
+- **平台**：Android TV / Leanback，横屏全屏；仅 `arm64-v8a`（minSdk 23，targetSdk 28，compileSdk 35）
+- **主包内容**（v0.4.0.6 起）：5 款网页应用 + 游戏市场，不再内置 Java 小游戏
 
-## 电视实测
-0.1.4 及之前的 APK 已在电视实机安装验证；0.1.5 黄金矿工仍待电视实测。
+| 内容 | 说明 |
+| --- | --- |
+| 9 小恐龙 / 16 GamesOnTV / 18 Surf / 21 快手 PC 网页版 | `WebGameActivity` 内嵌 WebView 加载 |
+| 22 节奏接物 · TV | 离线内置 H5（`assets/webgame/rhythm_tv.html`，`WebViewAssetLoader` 虚拟域名，断网可玩） |
+| FC 模拟器游戏 | 游戏市场在线下载，FCEUmm 核心运行（清单 `assets/market/fc-rom.json`） |
+| 玩伴小应用（DEX） | 远端源 `wanban-apps` 的 `index.json` 分发，如 10 号「迷宫追逐」；`.wba` 包经 `DexRuntime` 加载 |
 
-## 0.1.4 输入与布局
+> v0.4.0.6 起内置 Java 小游戏（贪吃蛇、坦克大战、俄罗斯方块、2048、打砖块、五子棋、推箱子、斗地主练习版、天天过马路、飞机大战、黄金矿工）已整体移出主包，源码归档在内部目录 `D:\AI\待分发`（不在本仓库）；原 id 1–8、10–13 永久作废不复用。
 
-大厅支持遥控器、键盘、Android 标准手柄以及鼠标悬停和左键进入。游戏卡片按实际玩法支持显示遥控器、键盘、手柄、鼠标图标；坦克支持键盘和手柄，其他游戏保留遥控器支持。系统鼠标指针由 Android 绘制。
+## 主要功能
 
-| 游戏 | 键盘 | 鼠标 |
-| --- | --- | --- |
-| 贪吃蛇 | 方向键 / WASD，Enter / 空格暂停 | — |
-| 坦克大战 | 方向键 / WASD，J / 空格 / Enter 开火 | — |
-| 俄罗斯方块 | 方向键 / WASD，上 / W / Enter 旋转，空格直落 | — |
-| 2048 | 方向键 / WASD，结束后 Enter 重开 | — |
-| 打砖块 | 左右 / A D，Enter / 空格发射 | 横向移动挡板，左键发射 / 继续 |
-| 五子棋 | 方向键 / WASD，Enter 落子 | 选择难度、开始、点击最近交叉点落子 |
-| 推箱子 | 方向键 / WASD，Enter 撤回 | — |
-| 斗地主练习 | 左右 / A D 选牌，Enter 勾选，上 / W 出牌，下 / S / B 过牌 | 选择地主、选牌、出牌 / 过牌按钮 |
-| 小恐龙 | 空格 / Enter / 上 / W 跳跃；下键短暂下蹲 | 左键跳跃 |
-| 迷宫追逐 | 方向键 / WASD | — |
-| 天天过马路 | 方向键 / WASD，一次按下走一格 | — |
-| 飞机大战 | 方向键 / WASD，Enter / 空格立即使用炸弹 | — |
+- **大厅**：顶部导航 + 收藏 / 其余分区 + 分类筛选 + 游戏市场；遥控器 / 键盘 / 手柄 / 鼠标统一走 `InputRouter` + 各层 `FocusModel` 的语义路由，返回键分层（`BackLayerStack`）
+- **手机手柄**：TV 端局域网 HTTP + WebSocket（端口 8765），手机浏览器扫码打开 H5 虚拟手柄即可操控（`service.pad`，`assets/www/handheld.html`）
+- **FC 模拟器**：预编译 FCEUmm 核心（`libfceumm_libretro_android.so`，GPL-2.0）+ 自研 JNI 桥（`libwanban_nes.so`，`app/src/main/jni/nes_bridge.c`）；ROM 从市场下载到应用私有目录，带存档 / 即时存档与原生崩溃守护
+- **设置**：左侧分类导航 + 右侧行列表；「通用与操作」（音效 / 按键调试 / 手机方向键 / 手机手柄）与「版本与更新」（检查更新 / 下载 / 安装更新 / 更新通道 / 自动检查更新 / 下载代理加速）
+- **应用内在线更新**：从 GitHub Releases 检查与下载 APK；更新通道分「仅正式版」「正式版 + Beta」（可拉 Pre-release）；APK 下到私有目录后经只读 `content://` provider 交给系统安装器，不做静默安装；固定签名覆盖安装不丢本地 ROM / 最高分 / 收藏
 
-`Esc` / 遥控器返回键返回大厅；键盘 `P` / 菜单 / 手柄 START 暂停，暂停后确认继续。手柄 SELECT 返回大厅；B 在斗地主中为过牌，在其他游戏中返回大厅。确认与炸弹不响应按键重复。方块、五子棋、大厅和选牌光标受控连发，其余逐格玩法按一下走一步；坦克、飞机和挡板按住移动、松开停止。失焦、后台、设备移除或配置变化会暂停并清除按住状态，恢复无需重启。
+## 技术栈与结构
 
-斗地主仍为简化练习规则，支持单张、对子、三张、炸弹、王炸和顺子，不包含完整标准斗地主牌型或叫分流程；当前轮会分别展示玩家、电脑 A 和电脑 B 已出的牌。小恐龙按上键跳过仙人掌，按下键进入短暂下蹲来躲低飞障碍，遥控器轻点下键也会保留躲避动作约半秒。迷宫追逐前三关各有一个幽灵、每三步追一步；被抓后回到起点，已收集的豆子保留。12 个预设难度都通过自动寻路清场验证。
+- Java 17，纯自绘 Canvas UI；外部依赖仅 `junit:junit:4.13.2`（test）与 `androidx.webkit:webkit:1.11.0`（离线 H5）
+- AGP 8.7.3，Gradle Wrapper 9.7.1；`packaging.jniLibs.useLegacyPackaging = true`（核心 so 必须真实落盘）
+- 单测 291 项（32 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
 
-构建使用 D 盘外置 JDK / Android SDK / Gradle 缓存。0.1.5 新增黄金矿工；0.1.4 新增键鼠、输入切换与布局仍需电视实测；既有版本的电视验证不代替本轮验证。
+```
+app/src/main/java/tv/wanban/
+  arcade/    壳：MainActivity、WebGameActivity、UpdateApkProvider
+  sdk/       GameRegistry、GameMetadata、InputSpec、约定契约
+  core/      hall（大厅/游戏层）、input（输入路由）、settings（设置页）、ui（UiTokens）、lifecycle
+  service/   nes（FC 引擎）、rom（ROM 下载/库）、market（市场源）、apps（DEX 小应用）、
+             web（网页应用）、pad（手机手柄）、update（在线更新）
+  apps/      内置小游戏占位（v0.4.0.6 起已移出）
+app/src/main/jni/nes_bridge.c      JNI 桥源码（产出 libwanban_nes.so，预编译放在 jniLibs）
+app/src/main/assets/               market（市场清单）、webgame（离线 H5）、www（手机手柄页）
+```
 
+## 构建
 
-## 黄金矿工 0.1.5
+前置：JDK 17、Android SDK（platform 35 + build-tools）；只有重编 so 时才需要 NDK（r30）。
 
-用遥控器确认键放钩，钩子往返摆动；伸出和回收途中再次按键不触发动作。5 关逐步解锁，每关 90 秒。初期目标下调为 250、450、750 元；后两关为 1150、1600 元，先让玩家熟悉摆钩和拉回。钻石轻且价值高，大物件拉回较慢；第 3 关起出现 TNT。通关、关卡最佳收入和最高累计分保存在本地。
+```bash
+# local.properties 写入 sdk.dir=<Android SDK 路径>（该文件不入库）
+./gradlew testDebugUnitTest assembleRelease
+# 离线构建：加 --offline；若缺 lint 缓存：-x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
+
+# 产物：app/build/outputs/apk/release/WanbanTV-arm64-v<versionName>-release.apk
+```
+
+**签名**：`keystore/wanban-release.jks` + `wanban-release.properties` 不入库，需自备；缺失时构建不报错，但产物签名不一致，无法覆盖安装（会丢数据）。
+
+**重编 JNI 桥**（改了 `nes_bridge.c` 或搬了 `NesCore` 的包之后必须执行）：
+
+```bash
+$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
+  -shared -fPIC -O2 -o app/src/main/jniLibs/arm64-v8a/libwanban_nes.so \
+  app/src/main/jni/nes_bridge.c -llog -ldl
+```
+
+> `libwanban_nes.so` 用静态 JNI 命名（`Java_tv_wanban_service_nes_NesCore_*`），符号名必须与 `NesCore` 的 Java 包名一致；`JniSymbolTest` 会检查并卡住不一致的提交（v0.4.0.6 就因此出过 FC 全部打不开的线上问题）。
+
+## 版本与发版
+
+- 版本号单一来源：`app/build.gradle.kts` 的 `appVersionName` / `appVersionCode`；开发期第 4 位递增（`0.4.0.x`），`versionCode` 必须单调递增
+- 测试包流程：`main` 提交 → 升第 4 位 → `assembleRelease` → `git commit` + `tag vX` → 推送 → GitHub **Pre-release**（Beta 通道可见）
+- 正式版：测试包验收通过后打三段号（如 `0.4.1`）发正式 Release，正式通道只认 `releases/latest`
+- APK / `RELEASE_NOTES_*.md` / keystore 不进代码库，只作为 GitHub Release 资产
+
+已发布：https://github.com/Qign/wanban-tv/releases
+
+## 版本沿革
+
+| 版本 | 要点 |
+| --- | --- |
+| 0.1.x – 0.2.6 | 第一版大厅与内置 Java 小游戏（贪吃蛇等 11 款 + 小恐龙网页版）、键鼠/手柄输入、设置与版本检查 |
+| 0.3.0 | UI 统一收口（`UiTokens` 设计变量、返回键分层、收藏分区、卡片 5 列） |
+| 0.3.0.1 – 0.3.0.11 | 手机手柄扫码链路：TV 端 8765 局域网服务 + 手机 H5 虚拟手柄 |
+| 0.4.0 | 手机手柄扫码即用；下线抖音 / 快手 web 封装 |
+| 0.4.0.3 | 设置页重构（左侧分类 + 右侧行）、应用内在线更新、移除内置 FC（改市场下载）、22 号节奏接物·TV |
+| 0.4.0.4 – 0.4.0.5 | 代码分层归类（壳 / sdk / core / service / apps）、交互协议（输入声明 / 路由 / 焦点模型）、内置删除 10 号改由 DEX 小应用分发 |
+| 0.4.0.6 | 开放 Beta 更新通道（可拉 Pre-release）；11 款内置 Java 小游戏移出主包 |
+| 0.4.0.7 | 修复搬包后 JNI 符号失配导致 FC 模拟器全部打不开；新增 JNI 符号守门单测 |
