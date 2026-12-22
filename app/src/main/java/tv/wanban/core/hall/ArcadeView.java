@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.KeyCharacterMap;
 import android.hardware.input.InputManager;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -182,6 +183,11 @@ public final class ArcadeView extends View {
         }
         @Override public void onPhonePadControl(final String action) {
             post(new Runnable() { @Override public void run() { handlePhonePadControl(action); } });
+        }
+        @Override public void onPhonePadKeyboard(final int keyCode, final boolean down, final int repeatCount) {
+            post(new Runnable() {
+                @Override public void run() { applyPhonePadKeyboard(keyCode, down, repeatCount); }
+            });
         }
     };
 
@@ -414,7 +420,11 @@ public final class ArcadeView extends View {
                 invalidate();
             }
         }
-        else if (dexRuntime.isApp(screen)) dexRuntime.draw(raw, screen, now);
+        else if (dexRuntime.isApp(screen)) {
+            /* v0.4.0.8：暂停面板打开时不再整帧重画 DEX 小游戏，避免 31fps 空转。
+             * 面板自身动画由末尾的 postInvalidateDelayed(32) 继续驱动。 */
+            if (!paused) dexRuntime.draw(raw, screen, now);
+        }
         else {
             drawMenu(raw);
             if (intro.visible()) drawIntroCard(raw);
@@ -447,7 +457,14 @@ public final class ArcadeView extends View {
          * 现在固定画在最上层，任何入口点开都立即可见。 */
         phonePadDialog.draw(raw, phonePadServer, SystemClock.uptimeMillis());
         raw.restore();
-        postInvalidateDelayed(32);
+        /* v0.4.0.8 帧调度：DEX 小应用运行态跟随 VSync（约 60fps），
+           大厅/菜单/暂停面板保持原 32ms 节奏（暂停面板动画依赖该分支）。
+           paused 由 openPause / closePause / pauseForBackground 维护。 */
+        if (dexRuntime.isApp(screen) && !paused) {
+            postInvalidateOnAnimation();
+        } else {
+            postInvalidateDelayed(32);
+        }
     }
 
     private void drawMenu(Canvas c) {
@@ -1169,6 +1186,23 @@ public final class ArcadeView extends View {
     /** ⑤: MainActivity 注入"真正退出应用"的动作，View 自己不持有 Activity。 */
     public void setExitHost(Runnable host) {
         exitHost = host;
+    }
+
+    /**
+     * v0.4.0.x：手机键鼠「键盘」模式的派发出口。
+     *
+     * <p>键盘按键要按真实键盘语义走完整条分发链（{@code Activity.dispatchKeyEvent} →
+     * DecorView → 焦点 View），菜单键别名兜底、重复计数规则才和物理键盘一致。
+     * 沿用「View 不持有 Activity」的约定：宿主 Activity 启动时把这个出口注进来。
+     */
+    public interface KeySink {
+        boolean dispatch(KeyEvent event);
+    }
+
+    private KeySink keySink;
+
+    public void setKeySink(KeySink sink) {
+        keySink = sink;
     }
 
     boolean isHallExitVisible() {
@@ -2383,6 +2417,34 @@ public final class ArcadeView extends View {
     }
 
     /**
+     * v0.4.0.x：手机键盘 → 普通键盘事件（键鼠模式）。
+     *
+     * <p>三条硬约束，缺一条就会把键盘事件污染成手柄事件：
+     * 1) deviceId 不能用 {@link #PHONE_PAD_DEVICE_ID}。那个 id 命中 {@link #isPhonePadEvent}，
+     *    会被 {@link #handlePhonePadKeyDown} 直通到 {@link GamepadInput#buttonForKeyCode}，
+     *    w/a/s/d 就被翻成方向动作、字母打不出来。这里用虚拟键盘 id + {@link InputDevice#SOURCE_KEYBOARD}。
+     * 2) 不置 {@link #phonePadDispatching}。键盘是通用输入语义，扫码浮层、卡片菜单、
+     *    暂停面板该吃键就让它们吃，顺序必须与物理键盘一致。
+     * 3) 派发出口由宿主注入（{@link #setKeySink}）；没有宿主时退化为本地 onKeyDown/onKeyUp，
+     *    保证大厅至少还能用。
+     *
+     * @param repeatCount 前端只能给出「是不是长按重复」，因此落成 0 / 1
+     */
+    private void applyPhonePadKeyboard(int keyCode, boolean down, int repeatCount) {
+        long now = SystemClock.uptimeMillis();
+        KeyEvent event = new KeyEvent(now, now,
+                down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP,
+                keyCode, Math.max(0, repeatCount), 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+                InputDevice.SOURCE_KEYBOARD);
+        if (keySink != null) {
+            keySink.dispatch(event);
+            return;
+        }
+        if (down) onKeyDown(keyCode, event); else onKeyUp(keyCode, event);
+    }
+
+    /**
      * v0.3.0.5：手机摇杆上报——同样是通用手柄语义。
      *
      * <p>轴值先写进 {@link GamepadInput} 供 game 循环取用；屏幕需要「方向跳格」
@@ -2567,6 +2629,7 @@ public final class ArcadeView extends View {
     public boolean settingsPhonePadOn() { return phonePadServiceOn; }
     public String settingsPhonePadStatus() { return phonePadSettingStatus(); }
     public String settingsAcceleratorText() { return library.acceleratorLine(); }
+    public String settingsAcceleratorOptionText() { return library.acceleratorOptionText(); }
 
     public void settingsToggleSound() { setGameSound(!soundOn); }
     public void settingsToggleKeyDebug() {

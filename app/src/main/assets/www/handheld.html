@@ -13,7 +13,6 @@
    * 与设计稿的唯一差异：中文「暂停」按钮不再放页头，按用户要求移到底部按钮区（与 HOME 同排）。
    */
   :root{
-    /* 由 fit() 实时写入：s = min(vw/812, vh/375) */
     --s:1;
     --bg:#0F1319;
     --panel:#0F1319;
@@ -36,18 +35,14 @@
     --red:#FF6B6B;
     --toast-bg:rgba(18,23,33,.96);
   }
-  /*
-   * [修复·长按复制] 原写法把 user-select:none + -webkit-touch-callout:none 挂在 * 上，
-   * 又把 touch-action:none 挂在 html,body 上（touch-action 会沿祖先链取交集，等于全页生效），
-   * 手机浏览器长按永远弹不出「复制」菜单。现在改成只锁手柄控件，其余文本一律放行。
-   */
   *{
     box-sizing:border-box;
     -webkit-tap-highlight-color:transparent;
   }
   /* 只有手柄控件屏蔽长按选中/系统菜单，保证操作不被打断 */
   .k,.dk,.abtn,.stick,.stick .knob,.stick .hit,
-  .chip,.hline,.sheet,.sheet button,.fs-gate,.rotate{
+  .chip,.hline,.sheet,.sheet button,.fs-gate,.rotate,
+  .bk,.bk *{
     -webkit-user-select:none;
     -moz-user-select:none;
     -ms-user-select:none;
@@ -67,14 +62,12 @@
     height:100%;margin:0;padding:0;background:#0F1319;color:var(--text);
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Roboto,"Helvetica Neue",sans-serif;
     overflow: hidden;
-    /* manipulation 只关掉双击缩放延迟，不影响长按选词（none 才会挡） */
     touch-action: manipulation;
     overscroll-behavior:none;
   }
   .app{
     position:fixed;left:0;top:0;right:0;bottom:0;
     display:flex;flex-direction:column;
-    /* 旧内核只认 constant()，新内核认 env()，两条都留着兜底。 */
     padding:constant(safe-area-inset-top,0px) constant(safe-area-inset-right,0px) constant(safe-area-inset-bottom,0px) constant(safe-area-inset-left,0px);
     padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
     background:#0F1319;
@@ -88,7 +81,6 @@
   .hd{position:absolute;left:0;top:0;width:100%;height:56px;background:#0D1017;z-index:3;}
   .brand{position:absolute;left:28px;top:18px;font-size:calc(17px * var(--s));font-weight:600;letter-spacing:.3px;color:var(--brand);white-space:nowrap;line-height:calc(21px * var(--s));}
   .chip{position:absolute;top:14px;height:28px;border-radius:calc(14px * var(--s));display:flex;align-items:center;justify-content:center;gap:calc(5px * var(--s));padding:0 calc(8px * var(--s));line-height:1;white-space:nowrap;font-family:inherit;font-size:calc(12px * var(--s));border:calc(1.5px * var(--s)) solid var(--key-line);background:var(--key-face-btn);color:#C7CFDE;overflow:hidden;text-overflow:ellipsis;touch-action:manipulation;}
-  /* 状态胶囊：设计稿 fill #132A1F / stroke #24402F / dot 8px #3DD68C */
   #status{background:var(--green-face);border-color:var(--green-edge);color:var(--green-text);}
   #status .dot{width:calc(8px * var(--s));height:calc(8px * var(--s));border-radius:50%;background:#77839A;flex:0 0 auto;}
   #status.live .dot{background:var(--green);box-shadow:0 0 9px rgba(61,214,140,.9);}
@@ -98,17 +90,14 @@
   #status.bad .dot{background:#EF5B5B;}
   @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
 
-  /* 1P 切换：设计稿 stroke #6E7CFF，本期只展示不可点 */
   #slot{flex-direction:column;gap:calc(1px * var(--s));border-color:var(--blue-chip);background:#1E2431;opacity:.55;}
   #slot b{font-size:calc(15px * var(--s));font-weight:700;color:#FFFFFF;}
   #slot i{font-style:normal;font-size:calc(9px * var(--s));color:var(--text-dim);}
   #slot[disabled]{cursor:default;}
   .act{font-size:calc(12px * var(--s));}
   .act:active{background:#26303F;border-color:#3B465C;}
-  #retry{}
   #disconnect{font-size:calc(11px * var(--s));color:#F0A0A0;border-color:rgba(239,91,91,.4);}
   #fullscreen{font-size:calc(12px * var(--s));color:#BFD0FF;border-color:rgba(110,124,255,.45);}
-  /* 模式按钮：顶栏按钮组最前面一个，点开弹窗在 手柄1 / 手柄2 / 鼠标 / 键盘 之间切换 */
   #modeBtn{color:#BFD0FF;border-color:rgba(110,124,255,.42);}
   #modeBtn b{font-size:calc(13px * var(--s));font-weight:700;color:#FFFFFF;line-height:1;}
   #modeBtn i{font-style:normal;font-size:calc(10px * var(--s));color:#7C8AA5;line-height:1;}
@@ -133,7 +122,6 @@
   .home{background:var(--key-face);border-radius:calc(12px * var(--s));font-size:calc(10px * var(--s));color:var(--text-faint);}
   .home[disabled]{opacity:.75;}
 
-  /* 暂停：设计稿里在页头，现按用户要求放到底部按钮区，配色沿用 #1E2431 面板 + 绿色描边强调 */
   .pause{
     background:#1E2431;border-color:var(--green);color:#C7CFDE;
     border-radius:16px;font-size:calc(13px * var(--s));gap:8px;
@@ -148,12 +136,10 @@
     background:#26303F;border-color:#4F8CFF;color:#DCE6F7;transform:scale(.96);
   }
 
-  /* 摇杆：设计稿 base 130 / 108，knob 56 / 48，色 #12161F / #6E7CFF */
   .stick{
     position:absolute;border-radius:50%;
     border:calc(2px * var(--s)) solid var(--key-line);background:var(--key-face-dim);
     touch-action:none;
-    /* 触摸热区交给外扩的 .hit，本体只画底座 */
     pointer-events:none;
     transition:box-shadow .14s ease,border-color .12s ease;
   }
@@ -162,12 +148,7 @@
     background:radial-gradient(circle at 34% 30%,#96A2FF 0%,var(--blue-chip) 48%,#5460D6 100%);
     box-shadow:0 calc(4px * var(--s)) calc(11px * var(--s)) rgba(0,0,0,.5);
     pointer-events:none;will-change:transform;
-    /*
-     * [手感] 原来这里有 transition:transform .05s linear —— 每次 pointermove 都会重启一次
-     * CSS 过渡，帽子永远慢手指半拍，快速画圈就发「黏」。位移改由 JS 每帧插值驱动，故删掉。
-     */
   }
-  /* 外扩热区：比底座大 35%，手指落在附近就能接管摇杆（王者同思路） */
   .stick .hit{
     position:absolute;left:50%;top:50%;
     width:135%;height:135%;
@@ -180,7 +161,6 @@
   }
   .stick.active{border-color:rgba(110,124,255,.85);box-shadow:0 0 calc(18px * var(--s)) rgba(110,124,255,.25);}
   .stick.active .hit{border-color:rgba(110,124,255,.32);background:radial-gradient(circle,rgba(110,124,255,.11) 0%,rgba(110,124,255,0) 72%);}
-  /* 按下即定心的视觉标记 */
   .stick .origin{
     position:absolute;left:50%;top:50%;
     width:calc(7px * var(--s));height:calc(7px * var(--s));
@@ -190,7 +170,6 @@
   }
   .stick.active .origin{opacity:1;}
 
-  /* ABXY：64px 圆形（原设计 52px，按用户要求放大），设计稿原色 */
   .abtn{
     position:absolute;border:0;padding:0;border-radius:50%;touch-action:none;
     display:flex;align-items:center;justify-content:center;
@@ -203,7 +182,6 @@
   .abtn.a{background:var(--green);color:#07251A;}
   .abtn.active,.abtn:active{filter:brightness(1.18);transform:scale(.94);}
 
-  /* 方向键：布局1 为 42px 方块（圆角 5）；布局2 与摇杆对调后放大到 AB 键同级 52px，用 .big 同步放大字号 */
   .dk{
     position:absolute;touch-action:none;
     border:calc(2px * var(--s)) solid var(--key-line);border-radius:5px;
@@ -215,14 +193,12 @@
   .dk.big{font-size:calc(25px * var(--s));font-weight:600;background:#141926;}
   .dk.active,.dk:active{background:#1B2230;border-color:#4F8CFF;transform:scale(.95);}
 
-  /* ---------------- 模式层：鼠标（触控板）/ 键盘（QWERTY） ---------------- */
+  /* ---------------- 模式层：鼠标 / 键盘 ---------------- */
   .mlayer,.klayer{position:absolute;left:0;top:0;width:100%;height:100%;z-index:1;display:none;}
-  /* 靠 stage 上的模式类切换显隐：手柄 / 触控板 / 键盘三者互斥 */
   .stage.m-mouse .pad,.stage.m-kb .pad{display:none;}
   .stage.m-mouse .mlayer{display:block;}
   .stage.m-kb .klayer{display:block;}
 
-  /* 触控板主体 */
   .tp{
     position:absolute;touch-action:none;overflow:hidden;
     border:calc(1.5px * var(--s)) solid var(--key-line);border-radius:calc(14px * var(--s));
@@ -235,7 +211,6 @@
   .tp.active{border-color:rgba(110,124,255,.6);}
   .tp.active .tip{opacity:.12;}
   .tp.dragging{border-color:var(--green);}
-  /* 手指位置的可视反馈 */
   .tp .cur{
     position:absolute;left:0;top:0;width:calc(30px * var(--s));height:calc(30px * var(--s));
     margin:calc(-15px * var(--s)) 0 0 calc(-15px * var(--s));border-radius:50%;
@@ -250,7 +225,6 @@
   }
   .tp.active .badge{opacity:1;}
 
-  /* 滚轮条 */
   .wheel{
     position:absolute;touch-action:none;
     border:calc(1.5px * var(--s)) solid var(--key-line);border-radius:calc(12px * var(--s));
@@ -263,7 +237,6 @@
   .wheel.active{border-color:rgba(110,124,255,.6);color:#BFD0FF;background:#171D29;}
   .wheel.active .ar{color:#AFC1FF;}
 
-  /* 鼠标按键 */
   .mbtn{
     position:absolute;touch-action:none;padding:0;
     border:calc(1.5px * var(--s)) solid var(--key-line);border-radius:calc(12px * var(--s));
@@ -277,7 +250,6 @@
   .mbtn.lock.on{background:#22C97C;border-color:#22C97C;color:#04140C;}
   .mbtn.lock.on i{color:#0B3A22;}
 
-  /* QWERTY 键 */
   .kb{
     position:absolute;touch-action:none;padding:0;
     border:calc(1.5px * var(--s)) solid var(--key-line);border-radius:calc(9px * var(--s));
@@ -292,10 +264,46 @@
   .kb.act{background:#1B2F27;border-color:rgba(61,214,140,.5);color:#8FF0BB;font-size:calc(15px * var(--s));}
   .kb.space{font-size:calc(12px * var(--s));color:var(--text-faint);letter-spacing:2px;}
 
+  /* ---------------- 手柄·大 模式 ---------------- */
+  .bigpad{position:absolute;left:0;top:0;width:100%;height:100%;z-index:1;display:none;}
+  .stage.m-big .pad,.stage.m-big .mlayer,.stage.m-big .klayer{display:none;}
+  .stage.m-big .bigpad{display:block;}
+
+  .bk{
+    position:absolute;padding:0;margin:0;touch-action:none;
+    border:calc(2px * var(--s)) solid var(--key-line);
+    background:var(--key-face);color:var(--text);
+    font-family:inherit;line-height:1;
+    display:flex;align-items:center;justify-content:center;
+    transition:background .07s ease,border-color .07s ease,transform .06s ease;
+  }
+  .bk.active,.bk:active{
+    background:#26303F;border-color:#4F8CFF;color:#DCE6F7;transform:scale(.96);
+  }
+
+  /* 方向键（SVG 箭头，currentColor 跟随按钮色，彻底避免长按复制） */
+  .dk-big{background:var(--key-face-dim);}
+  .dk-big .ico{width:48%;height:48%;display:block;pointer-events:none;color:var(--text);}
+  .dk-big.up    .ico{transform:rotate(-90deg);}
+  .dk-big.left  .ico{transform:rotate(180deg);}
+  .dk-big.down  .ico{transform:rotate(90deg);}
+  .dk-big.active .ico,.dk-big:active .ico{color:#DCE6F7;}
+
+  /* ABXY 大键：圆形、无边框、沿用现有配色 */
+  .abtn-big{border:0;border-radius:50%;font-size:calc(30px * var(--s));font-weight:700;color:#FFFFFF;}
+  .abtn-big.y{background:var(--yellow);color:#1B1206;}
+  .abtn-big.x{background:var(--blue);color:#FFFFFF;}
+  .abtn-big.b{background:var(--red);color:#FFFFFF;}
+  .abtn-big.a{background:var(--green);color:#07251A;}
+  .abtn-big.active,.abtn-big:active{filter:brightness(1.18);transform:scale(.94);border:0;}
+
+  /* 功能键：视图 / 菜单 / 返回 */
+  .bk.fn{border-radius:calc(12px * var(--s));background:var(--key-face-btn);color:#C7CFDE;font-size:calc(12px * var(--s));letter-spacing:.5px;}
+  .bk.fn.back{border-color:rgba(239,91,91,.42);color:#F0A0A0;}
+
   /* ---------------- 模式选择弹窗 ---------------- */
   .sheet .card.wide{width:min(92vw,560px);}
   .sheet .mode-grid{width:100%;}
-  /* .sheet button 的通用样式权重更高，这里显式覆盖掉 flex / height */
   .sheet .mode-opt{flex:0 0 auto;height:auto;border-radius:calc(12px * var(--s));}
   .mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:calc(8px * var(--s));}
   .mode-opt{
@@ -311,7 +319,6 @@
   .mode-opt.cur{border-color:rgba(61,214,140,.65);background:rgba(34,201,124,.12);}
   .mode-opt.cur b{color:#8FF0BB;}
 
-  /* ---------------- 短提示：不阻断手柄、无错不显示 ---------------- */
   .toast{
     position:absolute;left:50%;top:calc(62px * var(--s));
     transform:translateX(-50%) translateY(-8px);
@@ -325,11 +332,9 @@
   }
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
   .toast.warn{border-color:rgba(245,181,68,.45);color:#F3CD8B;}
-  /* 鼠标 / 键盘模式下顶部会被控件占满，提示改贴底部，别压住数字行（fit() 写的是内联 top，这里必须 important） */
   .stage.m-kb .toast,.stage.m-mouse .toast{top:auto !important;bottom:calc(5px * var(--s));}
   .toast.bad{border-color:rgba(239,91,91,.45);color:#FFA3A3;}
 
-  /* ---------------- 本地暂停卡片 ---------------- */
   .sheet{
     position:fixed;left:0;top:0;right:0;bottom:0;z-index:40;
     display:none;align-items:center;justify-content:center;
@@ -356,7 +361,6 @@
   }
   .sheet button:active{transform:scale(.97);}
 
-  /* ---------------- 全屏门帘（一键进全屏，必须由手势触发） ---------------- */
   .fs-gate{
     position:fixed;left:0;top:0;right:0;bottom:0;z-index:60;
     display:none;align-items:center;justify-content:center;
@@ -365,7 +369,6 @@
   }
   .fs-gate.show{display:flex;}
 
-  /* 竖屏提示 */
   .rotate{display:none;}
   @media (orientation:portrait){
     .rotate{
@@ -381,7 +384,6 @@
   <div class="viewport" id="vp">
     <div class="stage" id="stage">
 
-      <!-- 页头 0,0 812x56 · 品牌左锚，功能按钮组右对齐（暂停按钮保持删除） -->
       <div class="hd">
         <div class="brand" data-gl="28" data-gy="18">玩伴TV</div>
         <button class="chip act" data-gr="480" data-gy="14" data-gw="88" data-gh="28" id="modeBtn">模式<b id="modeName">手柄1</b><i>▾</i></button>
@@ -393,15 +395,10 @@
       </div>
       <div class="hline"></div>
 
-      <!-- 手柄区：坐标全部取 phoneA_connected 的设计绝对坐标（含 56 页头）
-           data-gl = 距左边缘 / data-gr = 距右边缘 / data-gc = 距中心偏移，fit() 统一按 s 换算 -->
       <div class="pad">
-        <!-- 左肩键 L1(24,68,116x38) / L2(24,114,116x32) -->
         <button class="k trig" data-code="LB" data-gl="24" data-gy="68" data-gw="116" data-gh="38" data-grad="10">L1</button>
         <button class="k trig low" data-code="LT" data-gl="24" data-gy="114" data-gw="116" data-gh="32" data-grad="10">L2</button>
 
-        <!-- 左摇杆 base(44,194,130x130) · knob 56x56 居中
-             布局2：整体搬到原十字键的位置（中心 274,281） -->
         <div class="stick" id="stick" data-axis="1"
              data-gl="44" data-gy="194" data-gw="130" data-gh="130"
              data-l2-gl="213" data-l2-gy="216" data-l2-gw="130" data-l2-gh="130">
@@ -410,8 +407,6 @@
           <div class="knob" id="knob" data-kx="37" data-ky="37" data-kw="56" data-kh="56"></div>
         </div>
 
-        <!-- 十字键 布局1：42x42（上253,218 左211,260 右295,259 下253,301）
-             十字键 布局2：搬到原摇杆位置（中心 109,259），尺寸放大到 AB 键同级 52x52 -->
         <button class="dk" data-code="DPAD_UP" aria-label="上" data-gl="253" data-gy="218" data-gw="42" data-gh="42" data-grad="5"
                 data-l2-gl="83" data-l2-gy="181" data-l2-gw="52" data-l2-gh="52" data-l2-grad="8">&#8593;</button>
         <button class="dk" data-code="DPAD_LEFT" aria-label="左" data-gl="211" data-gy="260" data-gw="42" data-gh="42" data-grad="5"
@@ -421,34 +416,26 @@
         <button class="dk" data-code="DPAD_DOWN" aria-label="下" data-gl="253" data-gy="301" data-gw="42" data-gh="42" data-grad="5"
                 data-l2-gl="83" data-l2-gy="285" data-l2-gw="52" data-l2-gh="52" data-l2-grad="8">&#8595;</button>
 
-        <!-- 视图(177,156,76x28) 左锚 / 菜单(559,156,76x28) 右锚 -->
         <button class="k pill" data-code="SELECT" data-gl="177" data-gy="156" data-gw="76" data-gh="28" data-grad="14">视图</button>
         <button class="k pill" data-code="START" data-gr="177" data-gy="156" data-gw="76" data-gh="28" data-grad="14">菜单</button>
 
-        <!-- HOME(374,196,64x24)：按中心锚定（设计中心 x=406） -->
         <button class="k home" id="homeKey" disabled aria-label="HOME" data-gc="0" data-gy="196" data-gw="64" data-gh="24" data-grad="12">HOME</button>
 
-        <!-- 右肩键 R1(672,68) / R2(672,114) -->
         <button class="k trig" data-code="RB" data-gr="24" data-gy="68" data-gw="116" data-gh="38" data-grad="10">R1</button>
         <button class="k trig low" data-code="RT" data-gr="24" data-gy="114" data-gw="116" data-gh="32" data-grad="10">R2</button>
 
-        <!-- 右摇杆 base(475,232,108x108) · knob 48x48 居中（视觉控件，TV 端只有左轴） -->
         <div class="stick" id="stickR" data-axis="0" data-gr="229" data-gy="232" data-gw="108" data-gh="108">
           <div class="hit"></div>
           <div class="origin"></div>
           <div class="knob" id="knobR" data-kx="30" data-ky="30" data-kw="48" data-kh="48"></div>
         </div>
 
-        <!-- ABXY 52x52：Y(665,182) X(617,230) B(713,230) A(665,279) -->
         <button class="abtn y" data-code="Y" data-gr="95" data-gy="182" data-gw="52" data-gh="52">Y</button>
         <button class="abtn x" data-code="X" data-gr="143" data-gy="230" data-gw="52" data-gh="52">X</button>
         <button class="abtn b" data-code="B" data-gr="47" data-gy="230" data-gw="52" data-gh="52">B</button>
         <button class="abtn a" data-code="A" data-gr="95" data-gy="279" data-gw="52" data-gh="52">A</button>
       </div>
 
-      <!-- ============ 鼠标模式：手机当触控板 ============
-           单指拖动移光标 / 轻点＝左键 / 双指轻点＝右键 / 双指拖动＝滚动
-           坐标同样走 data-* 设计坐标，由 fit() 统一等比换算 -->
       <div class="mlayer">
         <div class="tp" id="tp" data-gl="24" data-gy="64" data-gw="664" data-gh="232" data-grad="14">
           <div class="cur" id="tpCur"></div>
@@ -467,8 +454,34 @@
         <button class="mbtn lock" id="dragLock" data-gl="588" data-gy="304" data-gw="100" data-gh="44" data-grad="12">拖拽<i>锁定</i></button>
       </div>
 
-      <!-- ============ 键盘模式：键位由脚本按权重生成，复用同一套缩放 ============ -->
       <div class="klayer" id="klayer"></div>
+
+      <!-- ============ 手柄·大 模式：顶部功能键 + 左右两组大按钮 ============
+           功能键：y=58 h=36；D-pad/ABXY：92x92，十字无缝，左右贴边（边距 14）
+           方向键用内联 SVG 箭头（currentColor），无文本节点，长按不触发复制 -->
+      <div class="bigpad">
+        <button class="bk fn" data-code="SELECT" data-gl="226" data-gy="58" data-gw="112" data-gh="36" data-grad="12">视图</button>
+        <button class="bk fn" data-code="START"  data-gl="350" data-gy="58" data-gw="112" data-gh="36" data-grad="12">菜单</button>
+        <button class="bk fn back" data-code="BACK" data-gl="474" data-gy="58" data-gw="112" data-gh="36" data-grad="12">返回</button>
+
+        <button class="bk dk-big up" data-code="DPAD_UP" data-gl="106" data-gy="94" data-gw="92" data-gh="92" data-grad="20" aria-label="上">
+          <svg class="ico" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M42 24H6" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M30 12L42 24L30 36" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="bk dk-big left" data-code="DPAD_LEFT" data-gl="14" data-gy="186" data-gw="92" data-gh="92" data-grad="20" aria-label="左">
+          <svg class="ico" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M42 24H6" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M30 12L42 24L30 36" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="bk dk-big right" data-code="DPAD_RIGHT" data-gl="198" data-gy="186" data-gw="92" data-gh="92" data-grad="20" aria-label="右">
+          <svg class="ico" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M42 24H6" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M30 12L42 24L30 36" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="bk dk-big down" data-code="DPAD_DOWN" data-gl="106" data-gy="278" data-gw="92" data-gh="92" data-grad="20" aria-label="下">
+          <svg class="ico" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M42 24H6" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M30 12L42 24L30 36" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+
+        <button class="bk abtn-big y" data-code="Y" data-gl="614" data-gy="94" data-gw="92" data-gh="92">Y</button>
+        <button class="bk abtn-big x" data-code="X" data-gl="522" data-gy="186" data-gw="92" data-gh="92">X</button>
+        <button class="bk abtn-big b" data-code="B" data-gl="706" data-gy="186" data-gw="92" data-gh="92">B</button>
+        <button class="bk abtn-big a" data-code="A" data-gl="614" data-gy="278" data-gw="92" data-gh="92">A</button>
+      </div>
 
       <div class="toast" id="toast" data-gy="62"></div>
     </div>
@@ -484,7 +497,6 @@
   </div>
 </div>
 
-<!-- 模式选择弹窗：手柄1 / 手柄2 / 鼠标 / 键盘 -->
 <div class="sheet" id="modeSheet">
   <div class="card wide">
     <h2>选择输入模式</h2>
@@ -492,6 +504,7 @@
     <div class="mode-grid" id="modeGrid">
       <button class="mode-opt" data-mode="pad1"><b>手柄 1</b><span>摇杆在左，十字键居中（默认）</span></button>
       <button class="mode-opt" data-mode="pad2"><b>手柄 2</b><span>十字键移到左侧并放大，摇杆居中</span></button>
+      <button class="mode-opt" data-mode="padBig"><b>手柄·大</b><span>大按钮：方向键 + ABXY + 视图/菜单/返回</span></button>
       <button class="mode-opt" data-mode="mouse"><b>鼠标</b><span>手机当触控板，点按即左键</span></button>
       <button class="mode-opt" data-mode="kb"><b>键盘</b><span>完整 QWERTY，支持大小写与符号</span></button>
     </div>
@@ -522,13 +535,14 @@
   var klayerEl = document.getElementById("klayer");
   var stageEl = document.getElementById("stage");
 
-  var MODE_KEY = "***";
-  var LAYOUT_KEY = "***";      // 旧版本只存布局，这里迁移成 pad1 / pad2
+  var MODE_KEY = "wanban_pad_mode";
+  var LAYOUT_KEY = "wanban_pad_layout";
   var MODES = {
-    pad1: { name: "手柄1", layout: 1 },
-    pad2: { name: "手柄2", layout: 2 },
-    mouse: { name: "鼠标", layout: 1 },
-    kb: { name: "键盘", layout: 1 }
+    pad1:   { name: "手柄1",  layout: 1 },
+    pad2:   { name: "手柄2",  layout: 2 },
+    padBig: { name: "手柄·大", layout: 1 },
+    mouse:  { name: "鼠标",   layout: 1 },
+    kb:     { name: "键盘",   layout: 1 }
   };
   var mode = "pad1";
   var layout = 1;
@@ -576,7 +590,7 @@
 
   /* ---------------- 自适应：设计稿 812 x 375 整块等比缩放，按钮比例不变 ---------------- */
 
-    var DESIGN_W = 812;
+  var DESIGN_W = 812;
   var DESIGN_H = 375;
   var HEAD_H = 56;
   var geoList = null;
@@ -588,8 +602,6 @@
     return isFinite(v) ? v : 0;
   }
 
-  /* 一次性把 data-* 里的设计坐标读进内存，之后 resize 只做纯计算，不再回读 DOM 属性。
-     布局2 的坐标写在 data-l2-* 上，没写的字段自动沿用布局1。 */
   function readBox(el, pfx) {
     var p = pfx ? "data-" + pfx + "-" : "data-";
     function has(n) { return el.hasAttribute(n); }
@@ -634,13 +646,6 @@
     }
   }
 
-  /*
-   * s = min(vw/812, vh/375)
-   * - 尺寸、圆角、纵向坐标统一乘 s；
-   * - 横向按锚点分散：左组贴 x*s，右组贴 vw-(812-x-w)*s，中部按中心偏移；
-   * - 页头贴顶，手柄区在剩余高度内垂直居中；
-   * - 不再用 transform:scale 缩放整块，触摸热区与实际位置天然一致。
-   */
   function fit() {
     var w = vp ? vp.clientWidth : window.innerWidth;
     var h = vp ? vp.clientHeight : window.innerHeight;
@@ -677,9 +682,9 @@
       kg.el.style.height = (kg.h * s) + "px";
     }
     syncSticks();
+    if (mode === "kb" && klayerEl && klayerEl.children.length) buildKeyboard();
   }
 
-  /* 手柄1 / 手柄2 只是同一套手柄的两套坐标，这里负责重排 */
   function applyLayout(next) {
     layout = next === 1 || next === 2 ? next : layout;
     var dks = document.querySelectorAll(".dk");
@@ -690,16 +695,17 @@
     fit();
   }
 
-  /* 切换输入模式：手柄1 / 手柄2 / 鼠标 / 键盘 */
   function applyMode(next, quiet) {
     if (!MODES[next]) next = "pad1";
     mode = next;
-    releaseAll();                       // 先归位，别把按住的键 / 鼠标状态带过去
+    releaseAll();
     if (stageEl) {
       stageEl.classList.remove("m-mouse");
       stageEl.classList.remove("m-kb");
+      stageEl.classList.remove("m-big");
       if (mode === "mouse") stageEl.classList.add("m-mouse");
       else if (mode === "kb") stageEl.classList.add("m-kb");
+      else if (mode === "padBig") stageEl.classList.add("m-big");
     }
     applyLayout(MODES[mode].layout);
     if (modeNameEl) modeNameEl.textContent = MODES[mode].name;
@@ -716,13 +722,8 @@
     if (!quiet) toast("已切到「" + MODES[mode].name + "」模式", "", 2200);
   }
 
-  function showModeSheet() {
-    if (!modeSheetEl) return;
-    modeSheetEl.className = "sheet show";
-  }
-  function hideModeSheet() {
-    if (modeSheetEl) modeSheetEl.className = "sheet";
-  }
+  function showModeSheet() { if (modeSheetEl) modeSheetEl.className = "sheet show"; }
+  function hideModeSheet() { if (modeSheetEl) modeSheetEl.className = "sheet"; }
 
   function scheduleFit() {
     if (fitRaf) return;
@@ -742,7 +743,7 @@
   document.addEventListener("fullscreenchange", scheduleFit);
   document.addEventListener("webkitfullscreenchange", scheduleFit);
 
-  /* ---------------- 顶部短提示：默认不占位、无错不显示、5 秒自动消失 ---------------- */function toast(text, kind, ms) {
+  function toast(text, kind, ms) {
     if (!text) return;
     toastEl.textContent = text;
     toastEl.className = "toast show" + (kind ? " " + kind : "");
@@ -756,8 +757,6 @@
     statusEl.className = "chip" + (kind ? " " + kind : "");
     statusText.textContent = text;
   }
-
-  /* ---------------- WebSocket ---------------- */
 
   function wsUrl() {
     var proto = (location.protocol === "https:") ? "wss:" : "ws:";
@@ -826,7 +825,6 @@
         toast("电视上已关闭手机手柄，打开开关后点「重试连接」", "warn", 6000);
         return;
       }
-      /* 普通掉线：胶囊变灰 + 一句「连接失败」，后台自动重试 3 次。 */
       setState("bad", "连接失败");
       toast("连接失败", "bad", 2600);
       scheduleReconnect();
@@ -890,7 +888,7 @@
     }
   }
 
-  /* ---------------- 按键：全部走通用 Android 手柄语义 ---------------- */
+  function hidePauseSheet() { if (pauseSheet) pauseSheet.className = "sheet"; }
 
   function releaseAll() {
     for (var code in active) {
@@ -902,7 +900,6 @@
     var nodes = document.querySelectorAll(".active");
     for (var i = 0; i < nodes.length; i++) nodes[i].classList.remove("active");
     resetStick();
-    /* 鼠标 / 键盘模式下的按住状态也要归位，否则切模式会把左键或字符卡在按下态 */
     releaseMouse();
     releaseKeyboard();
   }
@@ -941,26 +938,16 @@
     })(keys[i]);
   }
 
-  /*
-   * ---------------- 摇杆（王者荣耀式手感） ----------------
-   * 左杆上报轴，右杆仍是视觉控件（TV 端目前只吃左轴）。四处改动：
-   *  1) 按下即定心：手指落在热区哪里，摇杆中心就挪到哪里（钳制在原点附近），不必先摸到帽子；
-   *  2) 每帧指数插值跟随：位移全部由 rAF 驱动，不再挂 CSS transition，去掉那半拍延迟；
-   *  3) 松手弹簧回中：带一点过冲的自然回弹，而不是瞬移归零；
-   *  4) 软死区 + 橡皮筋限位：中框微抖不出值，推到底也不硬撞。
-   * 另外 getBoundingClientRect 只在按下和重排时量一次，拖动过程不再逐事件回读布局。
-   */
-
   var sticks = [];
   var lastAX = 0, lastAY = 0;
-  var ST_TRAVEL = 0.38;    // 帽子最大行程 = 底座宽 × 0.38（原 0.2846，行程拉满更舒展）
-  var ST_ORIGIN = 0.26;    // 动态中心允许偏移 = 底座宽 × 0.26
-  var ST_SNAP = 0.16;      // 落在中心这个范围内时不定心，保证微调稳
-  var ST_FOLLOW = 34;      // 跟随速率，越大越跟手
+  var ST_TRAVEL = 0.38;
+  var ST_ORIGIN = 0.26;
+  var ST_SNAP = 0.16;
+  var ST_FOLLOW = 34;
   var ST_ORIGIN_FOLLOW = 22;
-  var SPRING_K = 340;      // 回中刚度
-  var SPRING_D = 25;       // 回中阻尼，ζ≈0.68，留一点回弹
-  var DEADZONE = 0.10;     // 软死区（占行程比例）
+  var SPRING_K = 340;
+  var SPRING_D = 25;
+  var DEADZONE = 0.10;
 
   function clamp1(v) { return v < -1 ? -1 : (v > 1 ? 1 : v); }
 
@@ -978,7 +965,6 @@
     }
   }
 
-  /* 布局/屏幕尺寸变了，重新量一次摇杆几何。鼠标/键盘模式下摇杆是隐藏的（宽度 0），跳过不覆盖 */
   function syncSticks() {
     for (var i = 0; i < sticks.length; i++) {
       var st = sticks[i];
@@ -1002,11 +988,7 @@
 
     var st = {
       el: el, knob: knob, report: report, down: false,
-      tx: 0, ty: 0,      // 目标位移
-      cx: 0, cy: 0,      // 平滑后的位移
-      ox: 0, oy: 0,      // 动态中心目标偏移
-      sx: 0, sy: 0,      // 平滑后的中心偏移
-      vx: 0, vy: 0,      // 弹簧速度
+      tx: 0, ty: 0, cx: 0, cy: 0, ox: 0, oy: 0, sx: 0, sy: 0, vx: 0, vy: 0,
       rect: rect, w: rect.width || 1,
       travel: (rect.width || 1) * ST_TRAVEL,
       maxOrigin: (rect.width || 1) * ST_ORIGIN,
@@ -1020,24 +1002,18 @@
     };
     sticks.push(st);
 
-    /* 把手指位置换算成「中心偏移 + 行程」 */
     function aim(px, py) {
       var bcx = st.rect.left + st.rect.width / 2;
       var bcy = st.rect.top + st.rect.height / 2;
       var odx = px - bcx, ody = py - bcy;
       var ol = Math.sqrt(odx * odx + ody * ody);
-      if (ol < st.w * ST_SNAP) {
-        odx = 0; ody = 0;
-      } else if (ol > st.maxOrigin) {
-        odx = odx / ol * st.maxOrigin;
-        ody = ody / ol * st.maxOrigin;
-      }
+      if (ol < st.w * ST_SNAP) { odx = 0; ody = 0; }
+      else if (ol > st.maxOrigin) { odx = odx / ol * st.maxOrigin; ody = ody / ol * st.maxOrigin; }
       st.ox = odx; st.oy = ody;
-
       var dx = px - (bcx + odx), dy = py - (bcy + ody);
       var raw = Math.sqrt(dx * dx + dy * dy);
       var t = st.travel, mag = raw;
-      if (raw > t) mag = t + (Math.min(raw, t * 2.4) - t) * 0.22;   // 橡皮筋
+      if (raw > t) mag = t + (Math.min(raw, t * 2.4) - t) * 0.22;
       st.tx = raw ? dx / raw * mag : 0;
       st.ty = raw ? dy / raw * mag : 0;
     }
@@ -1082,7 +1058,6 @@
     hit.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
 
-  /* 每帧：跟手插值 / 弹簧回中 / 死区整形 */
   function stepStick(st, dt) {
     if (st.down) {
       var a = 1 - Math.exp(-ST_FOLLOW * dt);
@@ -1111,16 +1086,14 @@
     var t = st.travel || 1;
     var ax = st.cx / t, ay = st.cy / t;
     var m = Math.sqrt(ax * ax + ay * ay);
-    if (m <= DEADZONE) {
-      ax = 0; ay = 0;
-    } else {
-      var k = (m - DEADZONE) / (1 - DEADZONE) / m;   // 死区外重新铺满 0..1
+    if (m <= DEADZONE) { ax = 0; ay = 0; }
+    else {
+      var k = (m - DEADZONE) / (1 - DEADZONE) / m;
       ax *= k; ay *= k;
       var om = Math.sqrt(ax * ax + ay * ay);
       if (om > 1) { ax /= om; ay /= om; }
     }
     ax = clamp1(ax); ay = clamp1(ay);
-    /* 变化不足 0.015 不往电视灌，避免每帧一条无意义的小数；归零必须发出去 */
     if (Math.abs(ax - lastAX) > 0.015 || Math.abs(ay - lastAY) > 0.015 ||
         (ax === 0 && ay === 0 && (lastAX !== 0 || lastAY !== 0))) {
       lastAX = ax; lastAY = ay;
@@ -1134,6 +1107,11 @@
 
   var axisTimer = null;
   var lastFrame = 0;
+  /* 键鼠模式没有 axis 流：鼠标不滑、键盘不敲时一个报文都不发，TV 侧
+   * PhonePadLink 5 秒收不到东西就判超时，浮层会退回等待扫码。
+   * 这里用 1 秒一次的 ping 兜住空置期，靠 pong 往返顺带探活。 */
+  var PING_MS = 1000;
+  var lastPing = 0;
 
   function tick(now) {
     now = now || Date.now();
@@ -1152,23 +1130,16 @@
       mouseFlush();
       if (axisDirty) { axisDirty = false; send({ type: "axis", x: 0, y: 0, seq: Date.now() }); }
     }
+    /* 心跳：键鼠模式没有 axis 流，手柄模式摇杆静止时同样一个报文都不发，
+     * 两种空置都会撞上 TV 侧 5 秒看门狗。统一 1 秒一次 ping 兜住。 */
+    if (now - lastPing >= PING_MS) {
+      lastPing = now;
+      send({ type: "ping", t: String(now), seq: now });
+    }
     if (window.requestAnimationFrame) axisTimer = requestAnimationFrame(tick);
     else axisTimer = setTimeout(function () { tick(Date.now()); }, 16);
   }
 
-  /*
-   * ================= 鼠标 / 键盘模式 =================
-   * 事件格式全部集中在 PROTO / sendMouse / sendKey 三处，电视端字段不同就只改这里。
-   * 约定（与 W3C PointerEvent / KeyboardEvent + Android KeyEvent 对齐）：
-   *   {type:"mouse", action:"move",  dx, dy, seq, t}      增量位移，电视端不需要知道手机分辨率
-   *   {type:"mouse", action:"down"|"up", button:"left|right|middle", seq, t}
-   *   {type:"mouse", action:"wheel", dx, dy, seq, t}      dy>0 向下滚
-   *   {type:"keyboard", action:"down"|"up", key, code, keyCode, modifiers, seq, t}
-   *   key = W3C key（可打印字符或 "ArrowLeft" 这类特殊名）
-   *   code = W3C KeyboardEvent.code（"KeyA" / "Digit1" / "Space" / "BracketLeft" …）
-   *   keyCode = Android KeyEvent.KEYCODE_*（字母 A..Z=29..54、0=7、1..9=8..16、空格62、回车66、退格67）
-   *             个别符号键码拿不准时发 null，电视端按 code 自行映射
-   */
   var PROTO = { mouseType: "mouse", keyType: "keyboard", modeType: "mode" };
   var protoSeq = 0;
 
@@ -1189,12 +1160,10 @@
       keyCode: desc.kc === undefined ? null : desc.kc,
       modifiers: mods
     };
-    /* 长按重复：Android 侧是 down + repeatCount，这里用 repeat 计数表达 */
     if (opts && opts.repeat) msg.repeat = opts.repeat;
     return send(stamp(msg));
   }
 
-  /* ---------------- 鼠标模式：手机当触控板 ---------------- */
   var tpEl = document.getElementById("tp");
   var tpCur = document.getElementById("tpCur");
   var tpBadge = document.getElementById("tpBadge");
@@ -1203,7 +1172,7 @@
   var sensBtnEl = document.getElementById("sensBtn");
   var sensValEl = document.getElementById("sensVal");
 
-  var SENS_KEY = "***";
+  var SENS_KEY = "wanban_mouse_sens";
   var SENS = [{ k: "低", mul: 0.7 }, { k: "中", mul: 1 }, { k: "高", mul: 1.65 }];
   var sensIdx = 1;
   try {
@@ -1239,7 +1208,6 @@
     if (wheelEl) wheelEl.classList.remove("active");
   }
 
-  /* 触摸板事件是高频的，位移先累加，交给 tick() 每帧合并成一条，别把管道灌满 */
   function mouseFlush() {
     if (mode !== "mouse") return;
     if (mouse.dx || mouse.dy) {
@@ -1280,10 +1248,9 @@
       mouse.mx = nx; mouse.my = ny;
       paintCursor();
       if (mouse.maxCount >= 2) {
-        mouse.wdy += vy * 1.7;                 // 双指：竖向位移转成滚轮
+        mouse.wdy += vy * 1.7;
       } else {
         var sp = Math.sqrt(vx * vx + vy * vy);
-        /* 速度增益：慢速精细对准、快速一次到位，这是触控板跟手的关键 */
         var gain = (1 + Math.min(2.1, sp * 0.055)) * SENS[sensIdx].mul;
         mouse.dx += vx * gain;
         mouse.dy += vy * gain;
@@ -1302,7 +1269,7 @@
         if (mouse.lock) {
           pressButton("left", false);
         } else if (travel < 16 && dur < 320) {
-          clickButton(two ? "right" : "left");   // 轻点＝左键，双指轻点＝右键
+          clickButton(two ? "right" : "left");
         }
         mouse.down = false; mouse.maxCount = 0;
         tpEl.classList.remove("active");
@@ -1364,9 +1331,7 @@
     dragLockEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
 
-  function paintSens() {
-    if (sensValEl) sensValEl.textContent = SENS[sensIdx].k;
-  }
+  function paintSens() { if (sensValEl) sensValEl.textContent = SENS[sensIdx].k; }
   if (sensBtnEl) {
     sensBtnEl.addEventListener("click", function (e) {
       e.preventDefault();
@@ -1379,10 +1344,10 @@
   }
   paintSens();
 
-  /* ---------------- 键盘模式：完整 QWERTY（字母 / 符号两层 + 大小写） ---------------- */
   var KB = { layer: "letters", shift: false };
   var KX0 = 24, KTW = 764, KGAP = 4, KTOP = 62, KROWH = 44, KSTEP = 48;
   var kbRepeat = null;
+  var kbPressed = {};
 
   function kbdLetter(ch) {
     return { label: ch, key: ch, code: "Key" + ch.toUpperCase(), kc: 29 + (ch.charCodeAt(0) - 97), w: 1 };
@@ -1390,7 +1355,6 @@
   function kbdDigit(ch) {
     return { label: ch, key: ch, code: "Digit" + ch, kc: ch === "0" ? 7 : 7 + parseInt(ch, 10), w: 1 };
   }
-  /* 符号统一按「主键 + 是否吃 Shift」描述，Android 端可直接注入 移位键+主键 */
   var SYM = {
     "!": ["Digit1", 8, 1], "@": ["Digit2", 9, 1], "#": ["Digit3", 10, 1], "$": ["Digit4", 11, 1],
     "%": ["Digit5", 12, 1], "^": ["Digit6", 13, 1], "&": ["Digit7", 14, 1], "*": ["Digit8", 15, 1],
@@ -1455,423 +1419,158 @@
   function buildKeyboard() {
     if (!klayerEl) return;
     klayerEl.innerHTML = "";
+    var s = scaleK || 1;
     var rows = kbRows();
     for (var r = 0; r < rows.length; r++) {
       var row = rows[r], sum = 0, i;
       for (i = 0; i < row.length; i++) sum += row[i].w || 1;
       var unit = (KTW - KGAP * (row.length - 1)) / sum;
       var x = KX0;
+      var top = KTOP + r * KSTEP;
       for (i = 0; i < row.length; i++) {
-        var d = row[i], w = (d.w || 1) * unit;
-        if (d.blank) { x += w + KGAP; continue; }
-        var b = document.createElement("button");
-        b.className = "kb" + (d.cls ? " " + d.cls : "");
-        b.textContent = kbLabel(d);
-        b.setAttribute("data-gy", String(KTOP + r * KSTEP));
-        b.setAttribute("data-gh", String(KROWH));
-        b.setAttribute("data-gl", String(Math.round(x * 100) / 100));
-        b.setAttribute("data-gw", String(Math.round(w * 100) / 100));
-        b.setAttribute("data-grad", "9");
-        if (d.fn === "shift" && KB.shift) b.classList.add("on");
-        b.__kb = d;
-        klayerEl.appendChild(b);
-        x += w + KGAP;
+        var d = row[i];
+        var w = d.w || 1;
+        var bw = w * unit;
+        if (!d.blank) {
+          var el = document.createElement("button");
+          el.type = "button";
+          el.className = "kb" + (d.cls ? " " + d.cls : "") + (d.fn === "shift" && KB.shift ? " on" : "");
+          el.textContent = kbLabel(d);
+          el.style.left = (x * s) + "px";
+          el.style.top = (top * s) + "px";
+          el.style.width = (bw * s) + "px";
+          el.style.height = (KROWH * s) + "px";
+          el.setAttribute("data-kid", r + "-" + i);
+          bindKbBtn(el, d);
+          klayerEl.appendChild(el);
+        }
+        x += bw + KGAP;
       }
     }
-    geoList = null;                 // 键位是新建的，让 fit() 重新收集一次坐标
-    fit();
-    bindKbKeys();
   }
 
-  function kbStopRepeat() {
-    if (kbRepeat) { clearInterval(kbRepeat.timer); clearTimeout(kbRepeat.delay); kbRepeat = null; }
-  }
-  function kbStartRepeat(d) {
-    kbStopRepeat();
-    var hold = { n: 0, timer: null, delay: setTimeout(function () {
-      hold.timer = setInterval(function () {
-        hold.n++;
-        sendKey("down", d, { repeat: hold.n });
-      }, 110);
-    }, 420) };
-    kbRepeat = hold;
-  }
-
-  function bindKbKeys() {
-    var btns = klayerEl.querySelectorAll(".kb");
-    for (var i = 0; i < btns.length; i++) (function (el) {
-      var d = el.__kb || {};
-      /* Shift / 切层走 click：一次点击只切一次，按住连点不会来回翻 */
-      if (d.fn === "shift" || d.fn === "layer") {
-        el.addEventListener("click", function (e) {
-          e.preventDefault();
-          if (d.fn === "shift") KB.shift = !KB.shift;
-          else KB.layer = KB.layer === "letters" ? "symbols" : "letters";
-          buildKeyboard();
-        });
-      }
-      el.addEventListener("pointerdown", function (e) {
-        e.preventDefault();
-        if (d.fn === "shift" || d.fn === "layer") return;
-        if (el.setPointerCapture) { try { el.setPointerCapture(e.pointerId); } catch (err) { } }
-        var dd = d;
-        if (KB.shift && KB.layer === "letters" && /^[a-z]$/.test(d.key)) {
-          dd = { label: d.label, key: d.key.toUpperCase(), code: d.code, kc: d.kc, shift: true };
-        }
-        el.__sent = dd;
-        el.classList.add("active");
-        sendKey("down", dd);
-        if (dd.code === "Backspace" || dd.code === "Space" || /^Arrow/.test(dd.code || "")) kbStartRepeat(dd);
-      });
-      var up = function () {
-        el.classList.remove("active");
-        kbStopRepeat();
-        if (el.__sent) { sendKey("up", el.__sent); el.__sent = null; }
+  function bindKbBtn(el, d) {
+    var kid = el.getAttribute("data-kid");
+    el.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      if (el.setPointerCapture) { try { el.setPointerCapture(e.pointerId); } catch (err) { } }
+      if (d.fn === "shift") { KB.shift = !KB.shift; buildKeyboard(); return; }
+      if (d.fn === "layer") { KB.layer = (KB.layer === "letters") ? "symbols" : "letters"; KB.shift = false; buildKeyboard(); return; }
+      if (kbPressed[kid]) return;
+      kbPressed[kid] = d;
+      el.classList.add("active");
+      sendKey("down", d);
+      if (kbRepeat) { clearTimeout(kbRepeat); kbRepeat = null; }
+      var rep = 0;
+      var loop = function () {
+        kbRepeat = setTimeout(function () {
+          rep++;
+          sendKey("down", d, { repeat: rep });
+          loop();
+        }, 55);
       };
-      el.addEventListener("pointerup", up);
-      el.addEventListener("pointercancel", up);
-      el.addEventListener("lostpointercapture", up);
-      el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-    })(btns[i]);
+      kbRepeat = setTimeout(function () {
+        rep++;
+        sendKey("down", d, { repeat: rep });
+        loop();
+      }, 400);
+    });
+    var up = function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      if (d.fn === "shift" || d.fn === "layer") return;
+      if (kbPressed[kid]) {
+        delete kbPressed[kid];
+        el.classList.remove("active");
+        sendKey("up", d);
+      }
+      if (kbRepeat) { clearTimeout(kbRepeat); kbRepeat = null; }
+    };
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("pointerleave", up);
+    el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
 
   function releaseKeyboard() {
-    kbStopRepeat();
-    if (!klayerEl) return;
-    var on = klayerEl.querySelectorAll(".kb.active");
-    for (var i = 0; i < on.length; i++) on[i].classList.remove("active");
+    if (kbRepeat) { clearTimeout(kbRepeat); kbRepeat = null; }
+    for (var kid in kbPressed) {
+      if (kbPressed.hasOwnProperty(kid)) sendKey("up", kbPressed[kid]);
+    }
+    kbPressed = {};
+    if (klayerEl) {
+      var act = klayerEl.querySelectorAll(".kb.active");
+      for (var i = 0; i < act.length; i++) act[i].classList.remove("active");
+    }
   }
 
-
-
-  /* ---------------- 暂停：独立控制通道，不走 START ---------------- */
-  function showPauseSheet() {
-    pauseSheet.className = "sheet show";
-  }
-
-  function hidePauseSheet() {
-    pauseSheet.className = "sheet";
-  }
-
-  /* 暂停按钮已按用户要求移除：仅保留 control 通道与电视端推送的暂停卡片 */
-
-  document.getElementById("pauseResume").addEventListener("click", function (e) {
-    e.preventDefault();
-    hidePauseSheet();
-    send({ type: "control", action: "resume" });
-  });
-
-  document.getElementById("pauseClose").addEventListener("click", function (e) {
-    e.preventDefault();
-    hidePauseSheet();
-  });
-
-  /* ---------------- 顶栏按钮 ---------------- */
-
-  /* 模式切换：点「模式」按钮弹出四选一，选完即切换并关闭 */
   if (modeBtnEl) {
-    modeBtnEl.addEventListener("click", function (e) {
-      e.preventDefault();
-      showModeSheet();
-    });
-    modeBtnEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    modeBtnEl.addEventListener("click", function (e) { e.preventDefault(); showModeSheet(); });
   }
   if (modeGridEl) {
-    var mopts = modeGridEl.querySelectorAll(".mode-opt");
-    for (var mo = 0; mo < mopts.length; mo++) (function (el) {
-      el.addEventListener("click", function (e) {
-        e.preventDefault();
-        applyMode(el.getAttribute("data-mode"));
-        hideModeSheet();
-      });
-      el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-    })(mopts[mo]);
-  }
-  if (modeSheetEl) {
-    /* 点遮罩空白处关闭，点卡片内部不关 */
-    modeSheetEl.addEventListener("click", function (e) {
-      if (e.target === modeSheetEl) hideModeSheet();
+    modeGridEl.addEventListener("click", function (e) {
+      var t = e.target;
+      while (t && t !== modeGridEl && !t.getAttribute) t = t.parentNode;
+      if (!t || t === modeGridEl) return;
+      var m = t.getAttribute("data-mode");
+      if (!m) return;
+      hideModeSheet();
+      applyMode(m, false);
     });
   }
   var modeCancelEl = document.getElementById("modeCancel");
   if (modeCancelEl) {
     modeCancelEl.addEventListener("click", function (e) { e.preventDefault(); hideModeSheet(); });
   }
-
-  retryEl.addEventListener("click", function (e) {
-    e.preventDefault();
-    wantLive = true;
-    userClosed = false;
-    retryCount = 0;
-    hidePauseSheet();
-    closeQuietly(ws);
-    ws = null;
-    connect();
-  });
-
-  disconnectEl.addEventListener("click", function (e) {
-    e.preventDefault();
-    wantLive = false;
-    userClosed = true;
-    releaseAll();
-    hidePauseSheet();
-    send({ type: "bye", reason: "client bye" });
-    closeQuietly(ws);
-    ws = null;
-    live = false;
-    setState("", "已断开");
-    toast("已断开，点「重试连接」可以接回来", "", 5000);
-  });
-
-  /* ---------------- 心跳与生命周期 ---------------- */
-
-  function heartbeat() {
-    if (ws && ws.readyState === 1) send({ type: "ping", t: String(Date.now()) });
+  if (modeSheetEl) {
+    modeSheetEl.addEventListener("click", function (e) { if (e.target === modeSheetEl) hideModeSheet(); });
   }
 
-  window.addEventListener("beforeunload", function () {
-    send({ type: "bye", reason: "page closed" });
-    closeQuietly(ws);
-  });
-
-  document.addEventListener("visibilitychange", function () {
-    if (document.hidden) {
+  if (retryEl) {
+    retryEl.addEventListener("click", function (e) {
+      e.preventDefault();
+      retryCount = 0;
+      userClosed = false;
+      wantLive = true;
+      connect();
+    });
+  }
+  if (disconnectEl) {
+    disconnectEl.addEventListener("click", function (e) {
+      e.preventDefault();
+      userClosed = true;
+      wantLive = false;
       releaseAll();
-      hidePauseSheet();
-    }
-  });
-
-  /*
-   * ---------------- 长按 / 选择 / 复制 ----------------
-   * [修复] 原来 contextmenu / selectstart / copy / dragstart 四个事件被无条件
-   * preventDefault，再叠加 *{user-select:none;-webkit-touch-callout:none} 和
-   * body{touch-action:none}，手机浏览器长按根本弹不出「复制」。
-   * 现在改成只锁手柄控件，页面文本一律放行原生长按菜单。
-   */
-
-  var CONTROL_SEL = ".k,.dk,.abtn,.stick,.tp,.wheel,.mbtn,.kb,.chip.act,.sheet,.fs-gate,.rotate";
-
-  function matchesSel(node, sel) {
-    if (!node || node.nodeType !== 1) return false;
-    var fn = node.matches || node.msMatchesSelector || node.webkitMatchesSelector;
-    return fn ? fn.call(node, sel) : false;
+      if (ws) { closeQuietly(ws); ws = null; }
+      setState("", "已断开");
+      toast("已断开，点「重试连接」可以接回来");
+    });
   }
-
-  function isControl(target) {
-    var node = target;
-    if (!node) return false;
-    if (node.nodeType !== 1) node = node.parentNode;
-    while (node && node !== document.documentElement) {
-      if (matchesSel(node, CONTROL_SEL)) return true;
-      node = node.parentNode;
-    }
-    return false;
-  }
-
-  function shieldOnlyControls(name) {
-    document.addEventListener(name, function (e) {
-      if (isControl(e.target)) e.preventDefault();
-    }, { passive: false });
-  }
-
-  shieldOnlyControls("contextmenu");
-  shieldOnlyControls("selectstart");
-  shieldOnlyControls("copy");
-  shieldOnlyControls("dragstart");
-
-  /*
-   * 兜底：部分国产浏览器 / 内嵌 WebView 的长按菜单不一定出现，这里给可复制文本
-   * 再加一层——长按 550ms 直接写剪贴板。优先 Clipboard API，局域网 http 页面
-   * 拿不到 clipboard 对象时降级到 Range + execCommand，最后再退到临时 textarea。
-   */
-  var COPY_SEL = ".brand,#statusText,.toast";
-  var pressTimer = null;
-  var pressMoved = false;
-  var pressX = 0, pressY = 0;
-
-  function copyText(text, node) {
-    if (!text) return false;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      try { navigator.clipboard.writeText(text); return true; } catch (e) { }
-    }
-    var sel = window.getSelection ? window.getSelection() : null;
-    var oldRange = null;
-    try {
-      if (sel && sel.rangeCount) oldRange = sel.getRangeAt(0);
-      var range = document.createRange();
-      range.selectNodeContents(node);
-      if (sel) { sel.removeAllRanges(); sel.addRange(range); }
-      if (document.execCommand && document.execCommand("copy")) return true;
-    } catch (e) { }
-    try {
-      var ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;font-size:12px;";
-      document.body.appendChild(ta);
-      ta.select();
-      var ok = !!(document.execCommand && document.execCommand("copy"));
-      document.body.removeChild(ta);
-      if (ok) return true;
-    } catch (e) { }
-    try {
-      if (sel) { sel.removeAllRanges(); if (oldRange) sel.addRange(oldRange); }
-    } catch (e) { }
-    return false;
-  }
-
-  document.addEventListener("pointerdown", function (e) {
-    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-    var node = e.target && e.target.closest ? e.target.closest(COPY_SEL) : null;
-    if (!node) return;
-    var text = (node.textContent || "").replace(/\s+/g, " ").trim();
-    if (!text) return;
-    pressX = e.clientX; pressY = e.clientY; pressMoved = false;
-    pressTimer = setTimeout(function () {
-      pressTimer = null;
-      if (pressMoved) return;
-      if (copyText(text, node)) toast("已复制 · " + (text.length > 16 ? text.slice(0, 16) + "…" : text), "", 1800);
-    }, 550);
-  }, { passive: true });
-
-  document.addEventListener("pointermove", function (e) {
-    if (!pressTimer) return;
-    if (Math.abs(e.clientX - pressX) > 9 || Math.abs(e.clientY - pressY) > 9) pressMoved = true;
-  }, { passive: true });
-
-  function clearPress() {
-    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-    pressMoved = false;
-  }
-  document.addEventListener("pointerup", clearPress, { passive: true });
-  document.addEventListener("pointercancel", clearPress, { passive: true });
-
-  /* ---------------- 全屏 + 锁横屏（一键进入，沿用 0.3.0.3 实现） ---------------- */
-
-  var fsEl = document.getElementById("fs");
-  var fsRetryAt = 0;
-
-  function fsElement() {
-    return document.fullscreenElement || document.webkitFullscreenElement
-      || document.mozFullScreenElement || document.msFullscreenElement || null;
-  }
-
-  function isFullscreen() { return !!fsElement(); }
-
-  function lockLandscape() {
-    try {
-      if (screen.orientation && screen.orientation.lock) {
-        var lock = screen.orientation.lock("landscape");
-        if (lock && lock.catch) lock.catch(function () { });
-      } else if (screen.lockOrientation) {
-        screen.lockOrientation("landscape");
-      } else if (screen.mozLockOrientation) {
-        screen.mozLockOrientation("landscape");
-      }
-    } catch (e) { }
-  }
-
-  function showFsGate() { if (fsEl) fsEl.className = "fs-gate show"; }
-  function hideFsGate() { if (fsEl) fsEl.className = "fs-gate"; }
-
-  var fsUserExited = false;
-
-  function onFullscreenChange() {
-    if (isFullscreen()) {
-      fsUserExited = false;
-      hideFsGate();
-      lockLandscape();
-    } else if (!fsUserExited) {
-      showFsGate();
-    }
-    setTimeout(fit, 150);
-  }
-
-  function enterFullscreen() {
-    var el = document.documentElement;
-    var request = el.requestFullscreen || el.webkitRequestFullscreen
-      || el.webkitRequestFullScreen || el.mozRequestFullScreen || el.msRequestFullscreen;
-    if (request) {
-      try {
-        var task = request.call(el);
-        if (task && task.then) task.then(onFullscreenChange).catch(function () { });
-      } catch (e) { }
-    }
-    lockLandscape();
-  }
-
-  /* 退出全屏：与 enterFullscreen 对称，覆盖各内核前缀 */
-  function exitFullscreen() {
-    var el = document;
-    var exit = el.exitFullscreen || el.webkitExitFullscreen
-      || el.webkitCancelFullScreen || el.mozCancelFullScreen || el.msExitFullscreen;
-    if (!exit) { fsUserExited = true; return; }
-    try {
-      var task = exit.call(el);
-      if (task && task.then) task.then(onFullscreenChange).catch(function () { });
-      else onFullscreenChange();
-    } catch (e) { }
-  }
-
-  /* 顶栏「全屏」按钮：单击在 进入全屏 / 退出全屏 之间切换 */
-  function toggleFullscreen() {
-    if (isFullscreen()) {
-      fsUserExited = true;
-      hideFsGate();
-      exitFullscreen();
-    } else {
-      fsUserExited = false;
-      hideFsGate();
-      enterFullscreen();
-    }
-  }
-
   if (fullscreenEl) {
     fullscreenEl.addEventListener("click", function (e) {
       e.preventDefault();
-      toggleFullscreen();
+      var el = document.documentElement;
+      if (el.requestFullscreen) el.requestFullscreen();
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
     });
-    fullscreenEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
 
-  if (fsEl) {
-    var requestFromGesture = function (event) {
-      if (event) event.preventDefault();
-      hideFsGate();
-      enterFullscreen();
-    };
-    fsEl.addEventListener("click", requestFromGesture);
-    fsEl.addEventListener("touchend", requestFromGesture, { passive: false });
-    document.addEventListener("touchstart", function () {
-      if (isFullscreen() || !fsEl || fsEl.className.indexOf("show") < 0) return;
-      var now = Date.now();
-      if (now < fsRetryAt) return;
-      fsRetryAt = now + 1500;
-      enterFullscreen();
-    }, { passive: true });
+  var pauseResumeEl = document.getElementById("pauseResume");
+  var pauseCloseEl = document.getElementById("pauseClose");
+  if (pauseResumeEl) {
+    pauseResumeEl.addEventListener("click", function (e) {
+      e.preventDefault();
+      send({ type: "control", action: "pause_resume" });
+      hidePauseSheet();
+    });
   }
-
-  document.addEventListener("fullscreenchange", onFullscreenChange);
-  document.addEventListener("webkitfullscreenchange", onFullscreenChange);
-  window.addEventListener("orientationchange", function () {
-    lockLandscape();
-    setTimeout(lockLandscape, 300);
-  });
-
-  document.addEventListener("gesturestart", function (e) { e.preventDefault(); }, { passive: false });
-  document.addEventListener("gesturechange", function (e) { e.preventDefault(); }, { passive: false });
-  document.addEventListener("dblclick", function (e) { e.preventDefault(); }, { passive: false });
-  document.addEventListener("touchmove", function (e) {
-    if (e.touches && e.touches.length > 1) e.preventDefault();
-  }, { passive: false });
+  if (pauseCloseEl) {
+    pauseCloseEl.addEventListener("click", function (e) { e.preventDefault(); hidePauseSheet(); });
+  }
 
   applyMode(mode, true);
-  enterFullscreen();
-  if (window.innerWidth > window.innerHeight) lockLandscape();
-
-  tick();
+  scheduleFit();
   connect();
-  setInterval(heartbeat, 2000);
+  tick(0);
 })();
 </script>
 </body>

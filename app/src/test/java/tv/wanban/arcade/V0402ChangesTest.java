@@ -146,13 +146,13 @@ public class V0402ChangesTest {
 
     @Test public void versionBumpedTo0405() {
         String gradle = read("build.gradle.kts");
-        /* 0.4.0.1..0.4.0.6 按第 4 位递增规则逐版升号；本轮修复包升到 0.4.0.7 / 52。 */
-        assertFalse("0.4.0.6 已由 0.4.0.7 接续", gradle.contains("appVersionName = \"0.4.0.6\""));
-        assertTrue("versionName 升到 0.4.0.7", gradle.contains("appVersionName = \"0.4.0.7\""));
+        /* 0.4.0.1..0.4.0.6 按第 4 位递增规则逐版升号；本轮修复包升到 0.4.0.8 / 53（0.4.0.7 / 52 已占用）。 */
+        assertFalse("0.4.0.7 已由 0.4.0.8 接续", gradle.contains("appVersionName = \"0.4.0.7\""));
+        assertTrue("versionName 升到 0.4.0.8", gradle.contains("appVersionName = \"0.4.0.8\""));
         Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 52", 52, Integer.parseInt(matcher.group(1)));
-        assertFalse("不能残留 51 的 versionCode", gradle.contains("appVersionCode = 51"));
+        assertEquals("versionCode 升到 53", 53, Integer.parseInt(matcher.group(1)));
+        assertFalse("不能残留 52 的 versionCode", gradle.contains("appVersionCode = 52"));
     }
 
     /* ---------------- 工具 ---------------- */

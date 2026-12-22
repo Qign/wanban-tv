@@ -498,7 +498,7 @@ public final class SettingsScreen implements UpdateCenter.Listener {
                 break;
             case SettingsPage.FOCUS_PROXY:
                 view.settingsToggleAccelerator();
-                toast("下载代理：" + view.settingsAcceleratorText());
+                toast("下载代理：" + view.settingsAcceleratorOptionText());
                 break;
             default:
                 break;
@@ -923,7 +923,7 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         }
         textInBox(c, SettingsPage.TEXT_PROXY_TITLE, px(AUTO_X), px(proxyTop), px(PROXY_ROW_H),
                 px(TEXT_H2), UiTokens.SPEC_TEXT_PRIMARY, true);
-        textRightInBox(c, view.settingsAcceleratorText(), px(PROXY_VALUE_RIGHT), px(proxyTop),
+        textRightInBox(c, view.settingsAcceleratorOptionText(), px(PROXY_VALUE_RIGHT), px(proxyTop),
                 px(PROXY_ROW_H), px(TEXT_BODY),
                 proxyFocused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
         textCenterInBox(c, "›", px(PROXY_CHEVRON_CENTER_X), px(proxyTop), px(PROXY_ROW_H),

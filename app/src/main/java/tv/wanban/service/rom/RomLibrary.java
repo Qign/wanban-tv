@@ -261,9 +261,19 @@ public final class RomLibrary {
         return acceleratorLine();
     }
 
-    public String acceleratorLine() {
-        String gate = proxy == null || proxy.isEmpty() ? "gh-proxy.org"
+    private String acceleratorGate() {
+        return proxy == null || proxy.isEmpty() ? "gh-proxy.org"
                 : proxy.replace("https://", "").replace("http://", "");
+    }
+
+    /** 供设置页显示用的简短开关文案：开=加速(gateway)、关=直连 */
+    public String acceleratorOptionText() {
+        String gate = acceleratorGate();
+        return accelerator ? "加速(" + gate + ")" : "直连";
+    }
+
+    public String acceleratorLine() {
+        String gate = acceleratorGate();
         String mode = accelerator ? "加速开（" + gate + "）" : "加速关（raw 直连）";
         return "在线 ROM " + entries.size() + " 款 · " + mode + " · 设置页可切换";
     }

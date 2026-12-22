@@ -81,7 +81,7 @@ public final class SettingsPage {
 
     /* ---------------- 首页静态页脚（设计稿原文，不接真实网络/代理状态） ---------------- */
 
-    public static final String HOME_FOOT = "当前网络：玩伴家庭网络_5G · 下载代理：自动 · 手机手柄已连接";
+    public static final String HOME_FOOT = "";
 
     /* ---------------- 手机手柄状态文案（沿用旧口径，供 ArcadeView 取值） ---------------- */
 

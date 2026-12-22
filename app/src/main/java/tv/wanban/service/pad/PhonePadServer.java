@@ -55,6 +55,20 @@ public final class PhonePadServer {
          * 没有的「暂停」按钮，以及本地暂停卡片上的「继续游戏」。
          */
         void onPhonePadControl(String action);
+
+        /**
+         * v0.4.0.x：手机键鼠模式的键盘按键（H5 上的 QWERTY）。
+         *
+         * <p>与 {@link #onPhonePadKey} 严格分开，不能合并：手柄键要翻译成 Android 手柄键码
+         * 并走手柄直通链路，键盘键要按普通键盘语义注入——方向键挪焦点、Enter 确认、
+         * 字母按原始键码走文本输入。混在一起会让字母键被 {@code GamepadInput.buttonForKeyCode}
+         * 翻成手柄动作。
+         *
+         * @param keyCode     Android 键码，由前端按同一口径算好（字母 29+，数字 7+）
+         * @param down        true 按下 / false 抬起
+         * @param repeatCount 长按重复计数，首次按下为 0；前端只有布尔量，重复时给 1
+         */
+        void onPhonePadKeyboard(int keyCode, boolean down, int repeatCount);
     }
 
     /**
@@ -599,6 +613,10 @@ public final class PhonePadServer {
          * 残余报文在管道里，也不能再影响 TV 状态和游戏输入。 */
         if (!"hello".equals(type) && client != clientSocket) return;
         long now = android.os.SystemClock.uptimeMillis();
+        /* v0.4.0.x：报文即心跳。键鼠模式没有 axis 流，鼠标停着、键盘不敲的时候
+         * 原本一个报文都不发，5 秒就被 timedOut 判掉线，浮层退回等待扫码。
+         * 这里统一续期，后续 mouse/keyboard/mode 落到 default 分支也不会再误判掉线。 */
+        if (!"hello".equals(type) && link.connected()) link.touch(now);
         switch (type) {
             case "hello": {
                 if (link.accept(field(text, "t"), peerIp, field(text, "deviceName"), now)) {
@@ -667,7 +685,31 @@ public final class PhonePadServer {
                 listener.onPhonePadControl(action);
                 return;
             }
+            case "keyboard": {
+                /* v0.4.0.x：键鼠模式的键盘通道。keyCode 由前端按 Android 口径算好，
+                 * 个别符号（反斜杠、反引号）前端给 null —— 直接丢，不做猜测翻译。
+                 * 这里只做协议解析与合法性过滤，键码语义交给界面层按普通键盘注入。 */
+                if (!link.connected()) return;
+                String rawCode = field(text, "keyCode");
+                if (rawCode == null || rawCode.isEmpty() || "null".equalsIgnoreCase(rawCode)) return;
+                int code = (int) number(text, "keyCode");
+                if (code <= 0) return;
+                boolean down = !"up".equalsIgnoreCase(field(text, "action"));
+                listener.onPhonePadKeyboard(code, down, repeatCountOf(field(text, "repeat")));
+                return;
+            }
             default:
+        }
+    }
+
+    /** 前端只上报「是不是长按重复」，重复计数据此归一成 0 / 1。 */
+    private static int repeatCountOf(String raw) {
+        if (raw == null || raw.isEmpty()) return 0;
+        if ("true".equalsIgnoreCase(raw)) return 1;
+        try {
+            return Math.max(0, (int) Double.parseDouble(raw.trim()));
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 

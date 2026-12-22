@@ -33,6 +33,16 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         arcadeView.setExitHost(new Runnable() {
             @Override public void run() { exitToDesktop(); }
         });
+        /*
+         * v0.4.0.x：手机键鼠的键盘按键出口留在 Activity 这一层——dispatchKeyEvent 走完整条
+         * 分发链（DecorView → 焦点 View），菜单键别名兜底与 KeyDiagnostics 记录和物理键盘一致。
+         * 大厅自己再退一步本地 onKeyDown 只会少掉菜单别名那条兜底，所以优先走这里。
+         */
+        arcadeView.setKeySink(new ArcadeView.KeySink() {
+            @Override public boolean dispatch(KeyEvent event) {
+                return MainActivity.this.dispatchKeyEvent(event);
+            }
+        });
         arcadeView.requestFocus();
         immersive();
     }
