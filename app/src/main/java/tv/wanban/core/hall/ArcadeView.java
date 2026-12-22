@@ -41,6 +41,8 @@ import tv.wanban.core.settings.SettingsScreen;
 import tv.wanban.core.settings.SettingsPage;
 import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.rom.RomLibrary;
+import tv.wanban.service.apps.AppLibrary;
+import tv.wanban.service.apps.DexRuntime;
 import tv.wanban.service.web.WebGameModule;
 import tv.wanban.service.pad.PhonePadServer;
 import tv.wanban.service.pad.PhonePadLink;
@@ -114,6 +116,7 @@ public final class ArcadeView extends View {
     private final ArcadeInput input = new ArcadeInput();
     private long repeatAt;
     private int repeatAction = -1, pointerDownScreen = -1, pointerDownCard = -1;
+    private String repeatToken;
     /* v0.2.5.1: 按下时命中的 Tab 序号，抬起时要求同一个 Tab 才算一次点击。 */
     private int pointerDownTab = -1;
     private boolean pointerDown;
@@ -244,6 +247,8 @@ public final class ArcadeView extends View {
     private final NesGameModule nes;
     // A5: 在线 ROM 白名单与下载状态；大厅卡片第二行、加速开关都从这里取。
     private final RomLibrary library;
+    private final AppLibrary appLibrary;
+    private final DexRuntime dexRuntime;
     /* v0.2.5.1: 大厅三 Tab 的纯逻辑（Tab/焦点/收藏/命中），绘制与按键只做转发。 */
     private final HallModel hall;
     /* v0.2.5.1: 市场卡片的下载介绍卡（未下载/下载中/就绪/失败 四态）。 */
@@ -327,6 +332,25 @@ public final class ArcadeView extends View {
         nes = new NesGameModule(context);
         library = RomLibrary.load(context);
         library.setTarget(this);
+        /* 阶段 2：wanban-apps 渠道小应用（DEX）与 FC 源共用同一套市场/卡片/下载状态机。 */
+        appLibrary = AppLibrary.load(context);
+        appLibrary.setTarget(this);
+        dexRuntime = new DexRuntime(context);
+        dexRuntime.setListener(new DexRuntime.Listener() {
+            @Override public void onAppFailure(int slot, String message) {
+                hallWarning = message;
+                if (screen == slot) {
+                    pauseDialog.close();
+                    paused = false;
+                    screen = MENU;
+                    menuScroll = 0f;
+                    hall.setTabFocused(false);
+                    resetController();
+                }
+                hallRefresh();
+                invalidate();
+            }
+        });
         hall = new HallModel(prefs.getString("fav_ids", null));
         /* 大厅页 FocusModel 依赖 hall 实例，放在字段声明处会触发未初始化前向引用，故在构造器内装配。 */
         hallFocus = new HallFocusModel(hall, new HallFocusModel.Host() {
@@ -412,6 +436,7 @@ public final class ArcadeView extends View {
                 invalidate();
             }
         }
+        else if (dexRuntime.isApp(screen)) dexRuntime.draw(raw, screen, now);
         else if (screen >= RemoteMiniGames.TETRIS) remoteGames.draw(raw, screen, now);
         else {
             drawMenu(raw);
@@ -580,7 +605,9 @@ public final class ArcadeView extends View {
 
     /* v0.2.5.3: 网页游戏没有 ROM，卡片第二行写它们自己的操作方式。 */
     private String cardSubtitle(int gameId) {
-        return WebGameModule.isWeb(gameId) ? WebGameModule.cardText(gameId) : library.cardText(gameId);
+        if (WebGameModule.isWeb(gameId)) return WebGameModule.cardText(gameId);
+        if (dexRuntime.isApp(gameId)) return appLibrary.cardText(gameId);
+        return library.cardText(gameId);
     }
 
     /**
@@ -798,7 +825,7 @@ public final class ArcadeView extends View {
 
     private int badgeColor(int kind) {
         if (kind == HallModel.KIND_BOARD) return PRIMARY;
-        if (kind == HallModel.KIND_WEB) return SUCCESS;
+        if (kind == HallModel.KIND_WEB || kind == HallModel.KIND_APP) return SUCCESS;
         return ACCENT;
     }
 
@@ -890,7 +917,11 @@ public final class ArcadeView extends View {
     private void syncIntroCard() {
         if (!intro.visible()) return;
         int id = intro.gameId();
-        intro.sync(library.state(id), library.percent(id), library.error(id));
+        if (dexRuntime.isApp(id)) {
+            intro.sync(appLibrary.state(id), appLibrary.percent(id), appLibrary.error(id));
+        } else {
+            intro.sync(library.state(id), library.percent(id), library.error(id));
+        }
     }
 
     /* v0.2.5.2: 大厅卡片详情覆盖层（收藏/取消收藏 · 进入游戏 · 移除游戏）。 */
@@ -1462,6 +1493,23 @@ public final class ArcadeView extends View {
                 return true;
             }
         }
+        if(dexRuntime.isApp(screen)){
+            /* C-02：小应用直接吃语义 token（含 secondary），不再经旧键码兼容层。 */
+            if(token==null)return controllerHandled || super.onKeyDown(keyCode,event);
+            long appNow=SystemClock.uptimeMillis();
+            if(event.getRepeatCount()>0){
+                if(!InputSpec.of(screen).repeats(token))return true;
+                if(!token.equals(repeatToken)||appNow-repeatAt>=140){
+                    repeatAt=appNow;repeatToken=token;
+                    dexRuntime.onKeyDown(screen,token,appNow);
+                    if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
+                }
+                return true;
+            }
+            boolean handledApp=dexRuntime.onKeyDown(screen,token,appNow);
+            if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
+            return handledApp || true;
+        }
         int action=ArcadeInput.map(screen,keyCode,controller);
         if(action==ArcadeInput.NONE)return controllerHandled || super.onKeyDown(keyCode,event);
         long now=SystemClock.uptimeMillis();
@@ -1473,7 +1521,7 @@ public final class ArcadeView extends View {
         input.press(event.getDeviceId(),keyCode,action);
         repeatAt=now;repeatAction=action;
         // ⑤: 大厅的返回键不再直接交给系统退出，统一由 handleBack() 先弹确认框。
-        boolean remote=screen>=RemoteMiniGames.TETRIS && !NesGameModule.isNes(screen);
+        boolean remote=screen>=RemoteMiniGames.TETRIS && !NesGameModule.isNes(screen) && !dexRuntime.isApp(screen);
         boolean wasPaused=remote?remoteGames.isPaused():paused;
         boolean handled=dispatchAction(action,now);
         if(wasPaused || (remote?remoteGames.isPaused():paused))resetController();
@@ -1585,6 +1633,12 @@ public final class ArcadeView extends View {
                 return true;
             }
             return false;
+        }
+        if(dexRuntime.isApp(screen)){
+            String token=Keymap.legacyToken(action);
+            boolean handled=token!=null&&dexRuntime.onKeyDown(screen,token,now);
+            if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
+            return handled;
         }
         return remoteGames.onKeyDown(screen,action,now);
     }
@@ -1714,6 +1768,7 @@ public final class ArcadeView extends View {
         for(Integer id:registered){
             if(metaOf(id)==null)continue;
             if(RomLibrary.isOnlineId(id)&&library.state(id)!=HallCardText.READY)continue;
+            if(dexRuntime.isApp(id)&&appLibrary.state(id)!=HallCardText.READY)continue;
             available.add(id);
         }
         return HallModel.order(registered,hall.favorites(),available);
@@ -1725,6 +1780,8 @@ public final class ArcadeView extends View {
         for(int id=RomLibrary.BASE_ID;id<RomLibrary.BASE_ID+RomLibrary.CAPACITY;id++){
             if(RomLibrary.entry(id)!=null)ids.add(id);
         }
+        /* C-01：市场网格先列 FC 源条目，再接小应用源条目（源切换条留待阶段 3 源切换 UI）。 */
+        for(int id:appLibrary.entryIds())ids.add(id);
         int[] out=new int[ids.size()];
         for(int i=0;i<out.length;i++)out[i]=ids.get(i);
         return out;
@@ -1774,6 +1831,13 @@ public final class ArcadeView extends View {
             invalidate();
             return;
         }
+        if(dexRuntime.isApp(id)&&appLibrary.state(id)!=HallCardText.READY){
+            /* 小应用同理：未安装/安装中/失败先进介绍卡，就绪才直接进。 */
+            intro.open(id,appLibrary.state(id));
+            intro.sync(appLibrary.state(id),appLibrary.percent(id),appLibrary.error(id));
+            invalidate();
+            return;
+        }
         startGame(id);
     }
 
@@ -1801,6 +1865,15 @@ public final class ArcadeView extends View {
             }
             screen=MENU;
         }
+        else if(dexRuntime.isApp(screen)){
+            /* 小应用就绪才允许启动；DexRuntime 内部加载失败会贴 hallWarning 并回大厅。 */
+            if(!appLibrary.prepare(screen)){invalidate();return;}
+            dexRuntime.start(screen,SystemClock.uptimeMillis());
+            if(dexRuntime.blocked(screen)){
+                hallWarning=dexRuntime.message(screen);
+                screen=MENU;menuScroll=0f;hall.setTabFocused(false);
+            }
+        }
         else remoteGames.start(screen,SystemClock.uptimeMillis());
         invalidate();
     }
@@ -1812,11 +1885,16 @@ public final class ArcadeView extends View {
         switch(action){
             case DownloadIntroCard.ACT_DOWNLOAD:
             case DownloadIntroCard.ACT_RETRY:
-                library.prepare(id);
-                intro.sync(library.state(id),library.percent(id),library.error(id));
+                if(dexRuntime.isApp(id)){
+                    appLibrary.prepare(id);
+                    intro.sync(appLibrary.state(id),appLibrary.percent(id),appLibrary.error(id));
+                }else{
+                    library.prepare(id);
+                    intro.sync(library.state(id),library.percent(id),library.error(id));
+                }
                 break;
             case DownloadIntroCard.ACT_CANCEL:
-                library.cancel(id);
+                if(dexRuntime.isApp(id))appLibrary.cancel(id);else library.cancel(id);
                 intro.close();
                 break;
             case DownloadIntroCard.ACT_BACKGROUND:
@@ -1917,6 +1995,14 @@ public final class ArcadeView extends View {
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean handled=gamepadInput.onKeyUp(event);
         input.release(event.getDeviceId(),key);
+        if(dexRuntime.isApp(screen)){
+            String token=Keymap.tokenFor(InputSpec.of(screen),key,controller);
+            if(token!=null){
+                handled=dexRuntime.onKeyUp(screen,token,SystemClock.uptimeMillis())||handled;
+                if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
+            }
+            return handled || token!=null || super.onKeyUp(key,event);
+        }
         int action=ArcadeInput.map(screen,key,controller);
         if(screen>=RemoteMiniGames.TETRIS && !NesGameModule.isNes(screen) && action!=ArcadeInput.NONE)
             handled=remoteGames.onKeyUp(screen,action,SystemClock.uptimeMillis()) || handled;
@@ -2175,6 +2261,7 @@ public final class ArcadeView extends View {
         if(screen!=MENU){paused=true;pauseDialog.open();}
         remoteGames.pause(now);
         if(NesGameModule.isNes(screen))nes.pause(now);
+        if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);
         resetController();invalidate();
     }
     void resetController() {
@@ -2183,6 +2270,8 @@ public final class ArcadeView extends View {
         menuTapAt=0;
         remoteGames.releaseInputs();
         nes.releaseInputs();
+        if(dexRuntime.isApp(screen))dexRuntime.releaseInputs(screen);
+        repeatToken=null;
     }
 
     /* ---------------- v0.2.5.2: 大厅菜单键 → 卡片详情 ---------------- */
@@ -2198,6 +2287,7 @@ public final class ArcadeView extends View {
         int id = hall.selectedId();
         if (id <= 0 || metaOf(id) == null) return;
         if (RomLibrary.isOnlineId(id) && library.state(id) != HallCardText.READY) return;
+        if (dexRuntime.isApp(id) && appLibrary.state(id) != HallCardText.READY) return;
         cardMenu.open(id);
         /* v0.2.5.5: 记下呼出时刻，紧跟其后的那次抬手不算"点空白关闭"。 */
         cardMenuOpenedAt = SystemClock.uptimeMillis();
@@ -2266,6 +2356,15 @@ public final class ArcadeView extends View {
     private void removeGame(int id) {
         GameMetadata meta = metaOf(id);
         String name = meta == null ? ("游戏 " + id) : meta.name;
+        if (dexRuntime.isApp(id)) {
+            if (appLibrary.remove(id)) {
+                dexRuntime.evict(id);
+                hallWarning = "已移除 " + name + "（市场里可重新安装）";
+            } else hallWarning = "移除失败 " + name + "：本机小应用没有删掉";
+            hallRefresh();
+            invalidate();
+            return;
+        }
         if (!RomLibrary.isOnlineId(id)) {
             /* 预置 ROM 随包发布，删了补不回来，这里只提示不真删。 */
             hallWarning = name + " 是预置游戏，不能移除";
@@ -2289,6 +2388,7 @@ public final class ArcadeView extends View {
         paused=true;lastTankStep=lastMove=now;
         remoteGames.pause(now);
         if(NesGameModule.isNes(screen))nes.pause(now);
+        if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);
         resetController();
         invalidate();
     }
@@ -2299,6 +2399,7 @@ public final class ArcadeView extends View {
         pauseDialog.close();
         paused=false;lastTankStep=lastMove=now;
         if(NesGameModule.isNes(screen))nes.resume(now);
+        else if(dexRuntime.isApp(screen))dexRuntime.resume(screen,now);
         else if(screen>=RemoteMiniGames.TETRIS)remoteGames.resume(now);
         resetController();
         invalidate();
@@ -2311,12 +2412,14 @@ public final class ArcadeView extends View {
         if(screen==SNAKE)startSnake();
         else if(screen==TANKS){tankLevel=1;startTanks();}
         else if(NesGameModule.isNes(screen)){nes.setRom(screen);nes.restart(now);invalidate();}
+        else if(dexRuntime.isApp(screen)){dexRuntime.stop(screen);dexRuntime.start(screen,now);invalidate();}
         else{remoteGames.start(screen,now);invalidate();}
     }
 
     private void exitToHall() {
         pauseDialog.close();
         if(NesGameModule.isNes(screen))nes.stop();
+        else if(dexRuntime.isApp(screen))dexRuntime.stop(screen);
         resetController();
         screen=MENU;paused=over=false;
         scrollToSelected();

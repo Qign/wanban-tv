@@ -2,7 +2,7 @@ package tv.wanban.service.rom;
 import tv.wanban.service.nes.NesHeader;
 
 /**
- * A5.1: one row of {@code assets/roms/index.json} — the hand-picked white list.
+ * A5.1: one row of {@code assets/market/fc-rom.json} — the hand-picked FC white list (C-01).
  *
  * <p>The list is deliberately small (45 rows against 856 files in the upstream repo):
  * every row here has a name, a type, a year and an expected byte count, which is what

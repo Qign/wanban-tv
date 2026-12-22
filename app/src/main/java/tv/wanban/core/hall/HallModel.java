@@ -8,6 +8,7 @@ import tv.wanban.core.ui.UiTokens;
 import tv.wanban.core.settings.SettingsScreen;
 import tv.wanban.service.nes.NesRom;
 import tv.wanban.service.rom.RomLibrary;
+import tv.wanban.service.market.AppIdRegistry;
 import tv.wanban.service.web.WebGameModule;
 
 /**
@@ -72,8 +73,8 @@ public final class HallModel {
     /*
      * v4（C 板）：分类不再作为筛选维度（chips 已取消），只用来出卡片左上角的角标。
      */
-    static final int KIND_BUILTIN = 0, KIND_FC = 1, KIND_WEB = 2, KIND_NES = 3, KIND_BOARD = 4;
-    static final String[] KIND_TITLES = {"内置", "FC 经典", "网页", "NES", "棋牌"};
+    static final int KIND_BUILTIN = 0, KIND_FC = 1, KIND_WEB = 2, KIND_NES = 3, KIND_BOARD = 4, KIND_APP = 5;
+    static final String[] KIND_TITLES = {"内置", "FC 经典", "网页", "NES", "棋牌", "小应用"};
 
     /** 棋牌对战：五子棋 6、斗地主·练习 8（其余内置游戏归 FC 经典）。 */
     private static final int BOARD_GOMOKU = 6;
@@ -162,6 +163,7 @@ public final class HallModel {
      * 顺序不能反：NES ROM 卡的 id 段与内置游戏不重叠，但 Web 判定优先可避免将来重叠。
      */
     static int categoryOf(int gameId) {
+        if (AppIdRegistry.isAppSlot(gameId)) return KIND_APP;
         if (WebGameModule.isWeb(gameId)) return KIND_WEB;
         if (gameId >= NesRom.FIRST_ID && gameId <= NesRom.LAST_ID) return KIND_NES;
         if (gameId == BOARD_GOMOKU || gameId == BOARD_DOUDIZHU) return KIND_BOARD;
@@ -375,6 +377,8 @@ public final class HallModel {
     static boolean isKnownGame(int gameId) {
         if (gameId <= 0) return false;
         if (WebGameModule.isRetired(gameId)) return false;
+        /* C-01 §4.4：小应用槽位 300..499 由 AppIdRegistry 持有，清单晚到时收藏也不该被当脏数据清掉。 */
+        if (AppIdRegistry.isAppSlot(gameId)) return true;
         if (GameRegistry.get().find(gameId) != null) return true;
         return RomLibrary.isOnlineId(gameId);
     }

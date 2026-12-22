@@ -128,9 +128,8 @@ public final class GameRegistry {
         register(dino, InputSpec.fromMetadata(dino).toBuilder()
                 .keymap(InputActions.CONFIRM, "keyboard:w", "remote:dpad_up", "gamepad:dpad_up")
                 .build());
-        // 10 迷宫追逐：只吃方向键，没有确认键
-        register(new GameMetadata(10, "迷宫追逐", "迷", RM | KB | GP, CENTERED, DPAD,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD, "")));
+        /* 10 迷宫追逐已移出宿主（v0.4.0.5）：改由 wanban-apps 渠道分发 DEX 小应用 tv.wanban.maze，
+           10 号按「下架不复用」原则永久作废，不再注册。 */
         register(new GameMetadata(11, "天天过马路", "路", RM | KB | GP, IMMERSIVE, DPAD | OK,
                 RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK, "确认")));
         register(new GameMetadata(12, "飞机大战", "机", RM | KB | GP, IMMERSIVE, DPAD | OK | HOLD,

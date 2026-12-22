@@ -52,6 +52,10 @@ public class HallConsistencyTest {
 
     @Test public void thirteenLegacyTitlesMatchTheirIdNameAndModule() {
         for (int id = 1; id <= HallConsistencyCheck.EXPECTED_NAMES.length; id++) {
+            if (HallConsistencyCheck.isRetiredId(id)) {
+                assertNull("retired game " + id + " must not be registered", GameCatalog.meta(id));
+                continue;
+            }
             GameMetadata meta = GameCatalog.meta(id);
             assertNotNull("game " + id + " registered", meta);
             assertEquals("game " + id + " name", HallConsistencyCheck.EXPECTED_NAMES[id - 1], meta.name);
@@ -62,6 +66,14 @@ public class HallConsistencyTest {
                     NesGameModule.class, meta.module);
             assertTrue("game " + id + " listed in the hall", GameCatalog.slotOfGame(id) >= 0);
         }
+    }
+
+    @Test public void mazeChaseIsRetiredFromHost() {
+        /* v0.4.0.5: 迷宫追逐移出宿主，改由 wanban-apps 渠道 DEX 小应用（tv.wanban.maze）分发；10 号永不复用。 */
+        assertNull(GameCatalog.meta(10));
+        assertTrue(GameCatalog.slotOfGame(10) < 0);
+        for (GameMetadata meta : GameRegistry.get().all()) assertNotEquals(10, meta.id);
+        assertTrue(HallConsistencyCheck.isRetiredId(10));
     }
 
     @Test public void builtInEmulatorTitlesAreRetired() {

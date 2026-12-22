@@ -21,7 +21,7 @@ import tv.wanban.core.hall.GameCatalog;
 import tv.wanban.core.hall.HallCardText;
 import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.nes.NesHeader;
-import tv.wanban.service.nes.NesRom;
+import tv.wanban.service.market.AppIdRegistry;
 
 /**
  * A5.1 / A5.2: the white-listed FC library and the state machine behind each card.
@@ -33,7 +33,7 @@ import tv.wanban.service.nes.NesRom;
  */
 public final class RomLibrary {
     private static final String TAG = "WanbanRom";
-    private static final String INDEX_ASSET = "roms/index.json";
+    private static final String INDEX_ASSET = "market/fc-rom.json";
     private static final String KEY_ACCELERATOR = "rom_accelerator";
 
     /** ids 100..299 keep the built-ins (14/15) untouched. */
@@ -47,9 +47,8 @@ public final class RomLibrary {
     private final File dir;
     private final Map<Integer, RomEntry> entries = new HashMap<Integer, RomEntry>();
     private final Map<Integer, String> errors = new HashMap<Integer, String>();
-    private final Map<Integer, NesHeader> builtInHeads = new HashMap<Integer, NesHeader>();
-    private final Map<Integer, Long> builtInSizes = new HashMap<Integer, Long>();
     private final RomDownloader downloader = new RomDownloader();
+    private final AppIdRegistry slots;
     private View target;
     private String repo = "";
     private String base = "";
@@ -61,6 +60,7 @@ public final class RomLibrary {
         this.context = app == null ? context : app;
         this.prefs = this.context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
         this.dir = RomStore.dir(this.context.getFilesDir());
+        this.slots = AppIdRegistry.load(this.context);
         this.accelerator = prefs.getBoolean(KEY_ACCELERATOR, true);
         readIndex();
     }
@@ -127,7 +127,9 @@ public final class RomLibrary {
                         row.optString("name", ""), row.optString("file", ""),
                         row.optLong("size", 0), row.optString("type", ""), row.optInt("year", 0),
                         row.optString("controls", ""), remote);
-                int id = BASE_ID + i;
+                /* C-01 §4.4: 槽位由持久映射表给出（首启按顺序冻结 100+i），后补条目不再按下标漂移。 */
+                int id = slots.slotOfFc(item.slug, i);
+                if (id < 0) continue;
                 entries.put(id, item);
                 GameRegistry.get().register(new GameMetadata(id, item.name, item.glyph(),
                         GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD
@@ -185,9 +187,8 @@ public final class RomLibrary {
     public String cardText(int gameId) {
         RomEntry item = entries.get(gameId);
         if (item != null) return HallCardText.online(item, state(gameId), percent(gameId), error(gameId));
-        NesRom rom = NesRom.byId(gameId);
-        if (rom == null) return "";
-        return HallCardText.builtIn(rom.name, builtInSize(rom), builtInProbe(rom));
+        /* v0.4.0.3: 内置 FC 已下线（NesRom.ALL 为空），没有资产内 ROM 可再生成卡片文案。 */
+        return "";
     }
 
     /**
@@ -292,45 +293,5 @@ public final class RomLibrary {
     private void refresh() {
         View view = target;
         if (view != null) view.postInvalidate();
-    }
-
-    private NesHeader builtInProbe(NesRom rom) {
-        NesHeader head = builtInHeads.get(rom.id);
-        if (head != null) return head;
-        try {
-            InputStream in = context.getAssets().open("roms/" + rom.asset);
-            byte[] window = new byte[16];
-            int got = 0;
-            while (got < window.length) {
-                int read = in.read(window, got, window.length - got);
-                if (read <= 0) break;
-                got += read;
-            }
-            in.close();
-            head = NesHeader.parse(window, got, builtInSize(rom));
-        } catch (Exception error) {
-            Log.e(TAG, "asset header " + rom.asset + ": " + error);
-            head = NesHeader.NONE;
-        }
-        builtInHeads.put(rom.id, head);
-        return head;
-    }
-
-    private long builtInSize(NesRom rom) {
-        Long cached = builtInSizes.get(rom.id);
-        if (cached != null) return cached;
-        long total = 0;
-        try {
-            InputStream in = context.getAssets().open("roms/" + rom.asset);
-            byte[] buffer = new byte[16384];
-            int got;
-            while ((got = in.read(buffer)) > 0) total += got;
-            in.close();
-        } catch (Exception error) {
-            Log.e(TAG, "asset size " + rom.asset + ": " + error);
-            total = 0;
-        }
-        builtInSizes.put(rom.id, total);
-        return total;
     }
 }

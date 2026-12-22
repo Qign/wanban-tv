@@ -36,10 +36,11 @@ public class V0254ChangesTest {
     }
 
     @Test public void hallLostExactlyOneSlot() {
-        /* v0.4.0.3：上界到 22（节奏接物），作废 17 / 19 / 20，加上下线的内置 FC 14 / 15，实际 17 行。 */
+        /* v0.4.0.3：上界到 22（节奏接物），作废 17 / 19 / 20，加上下线的内置 FC 14 / 15，实际 17 行。
+           v0.4.0.5：10 迷宫追逐移出宿主（改为 wanban-apps 渠道 DEX 小应用），实际 16 行。 */
         assertEquals(22, HallConsistencyCheck.EXPECTED_COUNT);
-        assertEquals(17, GameCatalog.slots());
-        assertEquals(17, GameRegistry.get().all().size());
+        assertEquals(16, GameCatalog.slots());
+        assertEquals(16, GameRegistry.get().all().size());
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
     }
 

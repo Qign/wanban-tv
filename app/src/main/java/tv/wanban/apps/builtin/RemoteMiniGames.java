@@ -26,7 +26,8 @@ import tv.wanban.service.web.WebGameModule;
 /** Small single-player games designed around Android TV D-pad and confirm keys. */
 public final class RemoteMiniGames {
     public static final int TETRIS = 3, MERGE_2048 = 4, BRICK_BREAKER = 5, GOMOKU = 6, SOKOBAN = 7,
-            LANDLORD = 8, DINO = 9, MAZE_CHASE = 10, CROSSY = 11, PLANE_WARS = 12, GOLD_MINER = 13;
+            LANDLORD = 8, DINO = 9, CROSSY = 11, PLANE_WARS = 12, GOLD_MINER = 13;
+    /* 10 迷宫追逐已移出宿主，改为 wanban-apps 渠道的 DEX 小应用（id tv.wanban.maze），10 号永久作废不复用。 */
     /* v0.3.0：框体 / 导航 / 弹层色值走 UiTokens（唯一颜色源）；游戏内元素配色保持原样。 */
     private static final int BG = BACKGROUND, PANEL = SURFACE_ELEVATED;
     private static final int WHITE = TEXT_PRIMARY;
@@ -51,7 +52,6 @@ public final class RemoteMiniGames {
         paused=value;releaseInputs();
     }
     private final LandlordGame landlord = new LandlordGame();
-    private final MazeChaseGame mazeChase = new MazeChaseGame();
     private final CrossyRoadGame crossy = new CrossyRoadGame();
     private final PlaneWarsGame planeWars = new PlaneWarsGame();
     private final GoldMinerGame goldMiner = new GoldMinerGame();
@@ -110,7 +110,6 @@ public final class RemoteMiniGames {
             case SOKOBAN: choosingSokobanLevel=true; startSokoban(); break;
             case LANDLORD: landlord.start(random); break;
             case DINO: break; /* v0.2.5.1: 恐龙改为网页封装（WebGameModule） */
-            case MAZE_CHASE: mazeChase.start(); break;
             case CROSSY: crossy.start(now); break;
             case PLANE_WARS: planeWars.start(now); break;
             case GOLD_MINER: goldMiner.start(now); break;
@@ -130,7 +129,6 @@ public final class RemoteMiniGames {
             case SOKOBAN: drawSokoban(c); break;
             case LANDLORD: landlord.draw(c,p,now,!paused); break;
             case DINO: break;
-            case MAZE_CHASE: mazeChase.draw(c,now); break;
             case CROSSY: crossy.draw(c,now,!paused); break;
             case PLANE_WARS: planeWars.setMovement(moveX,moveY);planeWars.draw(c,now,!paused); break;
             case GOLD_MINER: goldMiner.draw(c,now,!paused); break;
@@ -157,7 +155,6 @@ public final class RemoteMiniGames {
             case SOKOBAN:return sokobanKey(key);
             case LANDLORD:return landlord.onKey(key,now);
             case DINO:return false;
-            case MAZE_CHASE:return mazeChase.onKey(key);
             case CROSSY:return crossy.onKey(key,now);
             case PLANE_WARS:return planeWars.onKeyDown(key,now);
             case GOLD_MINER:return goldMiner.onKey(key,now);

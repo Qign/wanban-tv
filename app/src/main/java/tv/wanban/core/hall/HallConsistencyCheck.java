@@ -9,6 +9,7 @@ import tv.wanban.sdk.GameRegistry;
 import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.nes.NesRom;
 import tv.wanban.service.web.WebGameModule;
+import tv.wanban.service.market.AppIdRegistry;
 import tv.wanban.apps.builtin.RemoteGameModule;
 
 /**
@@ -36,28 +37,37 @@ public final class HallConsistencyCheck {
    v0.4.0: 19 / 20 两款短视频网页应用整体下线，网页应用回到 3 条，注册表总数 17。
    v0.4.0.1: 新增 21 快手（PC 网页版，桌面 UA），网页应用 4 条，注册表总数 18。
    v0.4.0.3: 新增 22 节奏接物 · TV（离线内置 H5），网页应用 5 条；内置 FC 14 / 15 下线，注册表总数 17；作废仍是 17 / 19 / 20。
+   v0.4.0.5: 10 迷宫追逐移出宿主（改为 wanban-apps 渠道 DEX 小应用），10 号永久作废，注册表总数 16。
    EXPECTED_COUNT 是「id 上界」基准，EXPECTED_ROWS 是「行数下限」基准：
-   上界 = 22（末位网页应用 节奏接物），行数下限钉 17（14 / 15 内置 FC 下线，17 / 19 / 20 永久作废）——
+   上界 = 22（末位网页应用 节奏接物），行数下限钉 16（14 / 15 内置 FC 下线，10 / 17 / 19 / 20 永久作废）——
    下限只用来发现"行数塌了"，多出一行不是问题，所以新增游戏不必抬高它。 */
     public static final int EXPECTED_COUNT = 22;
 
-    /** 注册表应有的内置行数下限：id 1..22 减掉永久作废的 17 / 19 / 20 与下线的 14 / 15 实为 17 行。 */
-    public static final int EXPECTED_ROWS = 17;
+    /** 注册表应有的内置行数下限：id 1..22 减掉永久作废的 10 / 17 / 19 / 20 与下线的 14 / 15 实为 16 行。 */
+    public static final int EXPECTED_ROWS = 16;
+
+    /** 已下架且永不复用的内置 id（10 迷宫追逐移出宿主，改由渠道小应用分发）。 */
+    static final int[] RETIRED_IDS = {10};
+
+    public static boolean isRetiredId(int id) {
+        for (int retired : RETIRED_IDS) if (id == retired) return true;
+        return false;
+    }
 
     public static final String[] EXPECTED_NAMES = {
             "贪吃蛇", "坦克大战", "俄罗斯方块", "2048", "打砖块", "五子棋", "推箱子",
-            "斗地主 · 练习", "小恐龙", "迷宫追逐", "天天过马路", "飞机大战", "黄金矿工",
+            "斗地主 · 练习", "小恐龙", "", "天天过马路", "飞机大战", "黄金矿工",
     };
 
     public static final String[] EXPECTED_ICONS = {
-            "S", "T", "方", "2048", "球", "五", "箱", "牌", "恐", "迷", "路", "机", "金",
+            "S", "T", "方", "2048", "球", "五", "箱", "牌", "恐", "", "路", "机", "金",
     };
 
     /** id → module owner: null means the code still lives in ArcadeView, WebGameModule = embedded WebView. */
     public static final Class<?>[] EXPECTED_MODULES = {
             null, null, RemoteGameModule.class, RemoteGameModule.class, RemoteGameModule.class,
             RemoteGameModule.class, RemoteGameModule.class, RemoteGameModule.class,
-            RemoteGameModule.class, RemoteGameModule.class, RemoteGameModule.class,
+            RemoteGameModule.class, null, RemoteGameModule.class,
             RemoteGameModule.class, RemoteGameModule.class,
     };
 
@@ -120,7 +130,9 @@ public final class HallConsistencyCheck {
             if (meta.icon == null || meta.icon.isEmpty()) out.add("game " + meta.id + " has no icon");
             if (meta.devices == 0) out.add("game " + meta.id + " declares no device");
 
-            if (meta.id >= 1 && meta.id <= EXPECTED_NAMES.length) {
+            if (isRetiredId(meta.id)) {
+                out.add("retired game id " + meta.id + " is registered again");
+            } else if (meta.id >= 1 && meta.id <= EXPECTED_NAMES.length) {
                 int index = meta.id - 1;
                 if (!EXPECTED_NAMES[index].equals(meta.name))
                     out.add("game " + meta.id + " is named '" + meta.name
@@ -136,14 +148,16 @@ public final class HallConsistencyCheck {
                    to the emulator module, or tapping the card would boot nothing.
                    v0.4.0: 内嵌网页游戏（9 / 16 / 18）现在都落在 EXPECTED_COUNT 以内，
                    这条分支只处理运行时新增的在线 FC 图书馆条目。 */
-                if (!WebGameModule.isWeb(meta.id) && meta.module != NesGameModule.class)
+                /* v0.4.0.5: 300..499 是 wanban-apps 渠道的 DEX 小应用槽位，由 DexRuntime 分发。 */
+                if (!AppIdRegistry.isAppSlot(meta.id) && !WebGameModule.isWeb(meta.id)
+                        && meta.module != NesGameModule.class)
                     out.add("online game " + meta.id + " does not dispatch to NesGameModule");
             }
         }
         /* v0.2.5.4: 17 (Flappy Bird) 永久作废，连续性检查跳过它，别把下架当成缺表。
            v0.4.0.3: 14 / 15 内置 FC 下线，同样按作废号位跳过。 */
         for (int id = 1; id <= EXPECTED_COUNT; id++)
-            if (!ids.contains(id) && !WebGameModule.isRetired(id) && !NesRom.isRetired(id))
+            if (!ids.contains(id) && !isRetiredId(id) && !WebGameModule.isRetired(id) && !NesRom.isRetired(id))
                 out.add("missing game id " + id);
 
         /* v0.2.5.3: the embedded web games own no engine module, so they are vetted by

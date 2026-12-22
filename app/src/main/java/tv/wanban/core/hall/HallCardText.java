@@ -57,7 +57,7 @@ public final class HallCardText {
         return out.toString();
     }
 
-    static String sizeHint(long bytes) {
+    public static String sizeHint(long bytes) {
         if (bytes <= 0) return "体积未知";
         if (bytes >= 1048576L) {
             double value = Math.round(bytes / 1048576.0 * 10) / 10.0;
@@ -66,7 +66,7 @@ public final class HallCardText {
         return Math.max(1L, Math.round(bytes / 1024.0)) + "K";
     }
 
-    static String trim(String text, int max) {
+    public static String trim(String text, int max) {
         if (text == null) return "";
         String clean = text.replace('\n', ' ').trim();
         if (clean.length() == 0) return "";

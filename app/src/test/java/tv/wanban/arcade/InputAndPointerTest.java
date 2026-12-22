@@ -15,7 +15,6 @@ import tv.wanban.core.ui.GameViewport;
 import tv.wanban.service.web.WebGameModule;
 import tv.wanban.apps.builtin.RemoteMiniGames;
 import tv.wanban.apps.builtin.LandlordGame;
-import tv.wanban.apps.builtin.MazeChaseGame;
 import tv.wanban.apps.builtin.PlaneWarsGame;
 
 /** Rules and integration regressions, using Android stubs (not hardware simulation). */
@@ -146,17 +145,9 @@ public class InputAndPointerTest {
         call(g,"pass",new Class<?>[]{int.class,long.class},2,4L);
         assertEquals(0,read(g,"turn"));assertTrue(((List<?>)read(g,"lastRanks")).isEmpty());
     }
-    @Test public void mazeCountsOrdinaryAndPowerPelletsInAllLevels()throws Exception{
-        MazeChaseGame game=new MazeChaseGame();game.start();
-        for(int level=0;level<12;level++){
-            int count=0;char[][] maze=(char[][])read(game,"maze");
-            for(char[] row:maze)for(char cell:row)if(cell=='.'||cell=='o')count++;
-            assertEquals(count,read(game,"pellets"));game.nextLevel();
-        }
-    }
     @Test public void allGameScreensCanRenderAndReceiveCanonicalInput(){
         RemoteMiniGames games=new RemoteMiniGames();Canvas canvas=new Canvas();
-        for(int game=3;game<=13;game++){
+        for(int game=3;game<=13;game++){ if(game==10)continue;
             games.start(game,100);games.draw(canvas,game,132);
             games.onKeyDown(game,KeyEvent.KEYCODE_DPAD_CENTER,140);
             games.setMovement(.5f,0);games.draw(canvas,game,172);
@@ -177,50 +168,5 @@ public class InputAndPointerTest {
         int[] seats=new int[3];for(int i=0;i<3;i++)seats[i]=(Integer)read(plays.get(i),"seat");
         Arrays.sort(seats);assertArrayEquals(new int[]{0,1,2},seats);
         game.draw(new android.graphics.Canvas(),new android.graphics.Paint(),1500,true);
-    }
-    private int[] pathToPellet(MazeChaseGame game)throws Exception{
-        char[][] maze=(char[][])read(game,"maze");int x=(Integer)read(game,"px"),y=(Integer)read(game,"py");
-        int start=y*17+x;int[] previous=new int[17*11],direction=new int[17*11];Arrays.fill(previous,-1);
-        java.util.ArrayDeque<Integer> queue=new java.util.ArrayDeque<>();queue.add(start);previous[start]=start;
-        int[] dx={0,1,0,-1},dy={-1,0,1,0};int target=-1;
-        while(!queue.isEmpty()){
-            int at=queue.remove(),cx=at%17,cy=at/17;
-            if(at!=start&&(maze[cy][cx]=='.'||maze[cy][cx]=='o')){target=at;break;}
-            for(int d=0;d<4;d++){int nx=cx+dx[d],ny=cy+dy[d],next=ny*17+nx;
-                if(nx>=0&&nx<17&&ny>=0&&ny<11&&maze[ny][nx]!='#'&&previous[next]<0){previous[next]=at;direction[next]=d;queue.add(next);}}
-        }
-        if(target<0)return null;java.util.ArrayList<Integer> reverse=new java.util.ArrayList<>();
-        while(target!=start){reverse.add(direction[target]);target=previous[target];}
-        int[] result=new int[reverse.size()];for(int i=0;i<result.length;i++)result[i]=reverse.get(result.length-1-i);return result;
-    }
-    @Test public void everyMazeLevelIncludingLevelTwoCanClearEveryPellet()throws Exception{
-        for(int level=1;level<=12;level++){
-            MazeChaseGame game=new MazeChaseGame();set(game,"level",level);call(game,"newLevel",new Class<?>[0]);
-            @SuppressWarnings("unchecked") List<Object> ghosts=(List<Object>)read(game,"ghosts");ghosts.clear();
-            int moves=0;
-            while((Integer)read(game,"pellets")>0&&moves<1000){
-                int[] path=pathToPellet(game);assertNotNull("Level "+level+" has a reachable remaining pellet",path);
-                int[] dx={0,1,0,-1},dy={-1,0,1,0};
-                for(int d:path){int x=(Integer)read(game,"px"),y=(Integer)read(game,"py");
-                    call(game,"stepPlayer",new Class<?>[]{int.class,int.class},x+dx[d],y+dy[d]);moves++;
-                }
-            }
-            assertEquals("Level "+level+" clears without an unreachable pellet",0,read(game,"pellets"));
-            assertEquals(true,read(game,"won"));
-        }
-    }
-    @Test public void mazeLevelTwoUsesForgivingGhostTimingAndKeepsDotsAfterHit()throws Exception{
-        MazeChaseGame game=new MazeChaseGame();set(game,"level",2);call(game,"newLevel",new Class<?>[0]);
-        assertEquals(1,((List<?>)read(game,"ghosts")).size());assertEquals(3,read(game,"ghostMoveInterval"));
-        int px=(Integer)read(game,"px"),py=(Integer)read(game,"py");int tx=-1,ty=-1;
-        int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
-        for(int[] d:offsets)if((Boolean)call(game,"open",new Class<?>[]{int.class,int.class},px+d[0],py+d[1])){tx=px+d[0];ty=py+d[1];break;}
-        assertTrue(tx>=0);int pellets=(Integer)read(game,"pellets");
-        Object ghost=((List<?>)read(game,"ghosts")).get(0);set(ghost,"x",tx);set(ghost,"y",ty);
-        call(game,"stepPlayer",new Class<?>[]{int.class,int.class},tx,ty);
-        assertEquals(2,read(game,"lives"));assertEquals(pellets-1,read(game,"pellets"));
-        assertEquals(1,read(game,"px"));assertEquals(1,read(game,"py"));
-        assertEquals("After respawning, collected dots stay cleared",pellets-1,read(game,"pellets"));
-        assertEquals(3,read(game,"ghostMoveInterval"));
     }
 }

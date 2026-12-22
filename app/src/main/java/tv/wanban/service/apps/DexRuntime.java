@@ -1,0 +1,273 @@
+package tv.wanban.service.apps;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import dalvik.system.DexClassLoader;
+
+import java.io.File;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+import tv.wanban.sdk.AppContext;
+import tv.wanban.sdk.GameApp;
+import tv.wanban.service.market.AppIdRegistry;
+import tv.wanban.service.market.SourceIndex;
+
+/**
+ * E-07 §4: loads installed {@code .wba} (kind=DEX) mini-apps and runs them as hall games.
+ *
+ * <p>One {@link DexClassLoader} per app, parented by {@link SdkOnlyClassLoader}; the entry
+ * class must be public, non-abstract, constructible with {@code (AppContext)} or {@code ()}
+ * and implement {@link GameApp}. Every callback is wrapped: an uncaught exception disables
+ * that app for the rest of the session, calls {@code stop()} as a guard, reports to the
+ * listener and never retries automatically.
+ */
+public final class DexRuntime {
+    private static final String TAG = "WanbanDex";
+    private static final int MAX_STACK_LINES = 6;
+
+    /** 大厅收到异常通知后负责提示并回大厅（post 到主线程，避免在回调中途重入绘制）。 */
+    public interface Listener {
+        void onAppFailure(int slot, String message);
+    }
+
+    private static final class Loaded {
+        final DexClassLoader loader;
+        final GameApp app;
+
+        Loaded(DexClassLoader loader, GameApp app) {
+            this.loader = loader;
+            this.app = app;
+        }
+    }
+
+    private final Context context;
+    private final File filesDir;
+    private final Handler main;
+    private final Map<Integer, Loaded> loaded = new HashMap<Integer, Loaded>();
+    private final Set<Integer> blocked = new HashSet<Integer>();
+    private final Map<Integer, String> messages = new HashMap<Integer, String>();
+    private Listener listener;
+
+    public DexRuntime(Context context) {
+        Context app = context.getApplicationContext();
+        this.context = app == null ? context : app;
+        this.filesDir = this.context.getFilesDir();
+        this.main = new Handler(Looper.getMainLooper());
+    }
+
+    public void setListener(Listener listener) { this.listener = listener; }
+
+    public static boolean isApp(int slot) { return AppIdRegistry.isAppSlot(slot); }
+
+    public boolean blocked(int slot) { return blocked.contains(slot); }
+
+    public String message(int slot) {
+        String text = messages.get(slot);
+        return text == null ? "" : text;
+    }
+
+    /** 移除并重装后允许再试：清掉本轮的禁用标记与已加载实例（不自动重试，等下一次显式启动）。 */
+    public void unblock(int slot) {
+        blocked.remove(slot);
+        messages.remove(slot);
+    }
+
+    /** 卸载 / 重装前丢掉类与实例缓存，关闭旧 loader。 */
+    public void evict(int slot) {
+        Loaded entry = loaded.remove(slot);
+        if (entry != null) {
+            try { entry.app.stop(); } catch (Throwable ignored) { }
+            close(entry.loader);
+        }
+        unblock(slot);
+    }
+
+    /** Starts (or resumes from the cached instance) the app on {@code slot}. */
+    public boolean start(int slot, long now) {
+        if (!isApp(slot) || blocked.contains(slot)) return false;
+        Loaded entry = loaded.get(slot);
+        if (entry == null) {
+            entry = load(slot);
+            if (entry == null) return false;
+        }
+        final Loaded target = entry;
+        try {
+            target.app.start(now);
+            return true;
+        } catch (Throwable error) {
+            fail(slot, "start", error);
+            return false;
+        }
+    }
+
+    public void draw(Canvas canvas, int slot, long now) {
+        Loaded entry = loaded.get(slot);
+        if (entry == null || blocked.contains(slot)) return;
+        try {
+            entry.app.draw(canvas, now);
+        } catch (Throwable error) {
+            fail(slot, "draw", error);
+        }
+    }
+
+    public boolean onKeyDown(int slot, String action, long now) {
+        Loaded entry = loaded.get(slot);
+        if (entry == null || blocked.contains(slot) || action == null) return false;
+        try {
+            return entry.app.onKeyDown(action, now);
+        } catch (Throwable error) {
+            fail(slot, "onKeyDown", error);
+            return false;
+        }
+    }
+
+    public boolean onKeyUp(int slot, String action, long now) {
+        Loaded entry = loaded.get(slot);
+        if (entry == null || blocked.contains(slot) || action == null) return false;
+        try {
+            return entry.app.onKeyUp(action, now);
+        } catch (Throwable error) {
+            fail(slot, "onKeyUp", error);
+            return false;
+        }
+    }
+
+    public void pause(int slot, long now) {
+        Loaded entry = loaded.get(slot);
+        if (entry == null || blocked.contains(slot)) return;
+        try {
+            entry.app.pause(now);
+        } catch (Throwable error) {
+            Log.w(TAG, "pause threw: " + brief(error));
+        }
+    }
+
+    public void resume(int slot, long now) {
+        Loaded entry = loaded.get(slot);
+        if (entry == null || blocked.contains(slot)) return;
+        try {
+            entry.app.resume(now);
+        } catch (Throwable error) {
+            Log.w(TAG, "resume threw: " + brief(error));
+        }
+    }
+
+    /** GameApp has no releaseInputs; kept so the hall's reset path reads the same for apps. */
+    public void releaseInputs(int slot) { }
+
+    public void stop(int slot) {
+        Loaded entry = loaded.get(slot);
+        if (entry == null) return;
+        try {
+            entry.app.stop();
+        } catch (Throwable error) {
+            Log.w(TAG, "stop threw: " + brief(error));
+        }
+    }
+
+    /* ---------------- loading ---------------- */
+
+    private Loaded load(int slot) {
+        AppLibrary library = AppLibrary.get();
+        SourceIndex.Item item = library == null ? null : library.item(slot);
+        if (item == null) {
+            failOnly(slot, "小应用清单缺失");
+            return null;
+        }
+        File dir = DexInstaller.appDir(filesDir, item.id, item.version);
+        File dex = new File(dir, "app.dex");
+        if (!dex.isFile()) {
+            failOnly(slot, "小应用「" + item.name + "」尚未安装");
+            return null;
+        }
+        File opt = new File(new File(filesDir, "apps"), "dexopt/" + item.id);
+        if (!opt.exists() && !opt.mkdirs()) {
+            failOnly(slot, "小应用「" + item.name + "」优化目录不可写");
+            return null;
+        }
+        DexClassLoader loader = null;
+        try {
+            SdkOnlyClassLoader parent = new SdkOnlyClassLoader(DexRuntime.class.getClassLoader());
+            loader = new DexClassLoader(dex.getAbsolutePath(), opt.getAbsolutePath(), null, parent);
+            Class<?> raw = loader.loadClass(item.entry);
+            int modifiers = raw.getModifiers();
+            boolean usable = Modifier.isPublic(modifiers) && !Modifier.isAbstract(modifiers)
+                    && !raw.isInterface() && GameApp.class.isAssignableFrom(raw);
+            if (!usable) {
+                Log.e(TAG, "bad entry " + item.entry + " for " + item.id);
+                close(loader);
+                failOnly(slot, "小应用「" + item.name + "」入口无效");
+                return null;
+            }
+            GameApp app = construct(raw, new DexAppContext(context, item, dir));
+            Loaded result = new Loaded(loader, app);
+            loaded.put(slot, result);
+            return result;
+        } catch (Throwable error) {
+            Log.e(TAG, "load " + item.id + " failed: " + brief(error));
+            close(loader);
+            failOnly(slot, "小应用「" + item.name + "」加载失败");
+            return null;
+        }
+    }
+
+    private static GameApp construct(Class<?> raw, AppContext appContext) throws Exception {
+        try {
+            Constructor<?> withContext = raw.getConstructor(AppContext.class);
+            return (GameApp) withContext.newInstance(appContext);
+        } catch (NoSuchMethodException noContextCtor) {
+            Constructor<?> empty = raw.getConstructor();
+            return (GameApp) empty.newInstance();
+        }
+    }
+
+    /* ---------------- failure isolation ---------------- */
+
+    private void fail(int slot, String method, Throwable error) {
+        Log.e(TAG, "app " + slot + " disabled in " + method + ": " + brief(error));
+        Loaded entry = loaded.remove(slot);
+        if (entry != null) {
+            try { entry.app.stop(); } catch (Throwable ignored) { }
+            close(entry.loader);
+        }
+        failOnly(slot, "小应用异常已停用（" + method + "）");
+    }
+
+    private void failOnly(final int slot, final String message) {
+        blocked.add(slot);
+        messages.put(slot, message);
+        final Listener current = listener;
+        if (current != null) {
+            main.post(new Runnable() {
+                @Override public void run() { current.onAppFailure(slot, message); }
+            });
+        }
+    }
+
+    private static void close(DexClassLoader loader) {
+        if (loader == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && loader instanceof java.io.Closeable) {
+            try { ((java.io.Closeable) loader).close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static String brief(Throwable error) {
+        StringBuilder out = new StringBuilder(String.valueOf(error));
+        StackTraceElement[] trace = error.getStackTrace();
+        if (trace != null) {
+            int limit = Math.min(MAX_STACK_LINES, trace.length);
+            for (int i = 0; i < limit; i++) out.append("\n    at ").append(trace[i]);
+        }
+        return out.toString();
+    }
+}

@@ -117,10 +117,11 @@ public class GoldMinerRulesTest {
     @Test public void catalogShowsGoldMinerOnTheCardThatLaunchesIt(){
         /* one data path: the slot resolves to the game, the game supplies every field */
         int slot=GameCatalog.slotOfGame(13);
-        /* v0.4.0.3: 内置 FC 两张卡（14 / 15）下线，黄金矿工随之前移两格，槽位 14 → 12。 */
-        assertEquals(12,slot);
+        /* v0.4.0.3: 内置 FC 两张卡（14 / 15）下线，黄金矿工随之前移两格，槽位 14 → 12。
+           v0.4.0.5: 10 迷宫追逐移出宿主（改渠道 DEX 小应用），再前移一格，槽位 12 → 11。 */
+        assertEquals(11,slot);
         /* 槽位总数跟着注册表走：v0.4.0.3 下线内置 FC 并新增 22 节奏接物，注册表 17 行；
-           EXPECTED_ROWS 是下限基准（17），所以按"不少于下限"断言。 */
+           EXPECTED_ROWS 是下限基准（v0.4.0.5 起 16），所以按"不少于下限"断言。 */
         assertTrue(GameCatalog.slots() >= HallConsistencyCheck.EXPECTED_ROWS);
         assertEquals("黄金矿工",GameCatalog.titleOfSlot(slot));
         assertEquals("金",GameCatalog.iconOfSlot(slot));

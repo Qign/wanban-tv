@@ -1,0 +1,36 @@
+package tv.wanban.sdk;
+
+import java.io.IOException;
+import java.io.InputStream;
+
+/**
+ * 宿主注入给小应用的上下文，也是唯一的能力入口（SDK v1，见知识库 C-02 第四章）。
+ *
+ * <p>能力按清单 {@code capabilities} 供给：未声明 save 时写操作为空操作、读返回 null；
+ * 未声明 bestscore 时 {@link #bestScore()} 恒为 0；未声明 audio 时 {@link #playAudio(String)} 静默。
+ */
+public interface AppContext {
+    /** 设计视口：固定 1280×720，宿主负责缩放到实际画布。 */
+    int designWidth();
+
+    int designHeight();
+
+    /** 读包内 {@code assets/<path>}（只读流，调用方负责 close）；越出包根的路径会被拒绝。 */
+    InputStream openAsset(String path) throws IOException;
+
+    /** capability: save —— 按小应用 id 隔离的键值存档。 */
+    String saveGet(String key);
+
+    void savePut(String key, String value);
+
+    void saveRemove(String key);
+
+    /** capability: bestscore —— 按小应用 id 隔离的最高分。 */
+    int bestScore();
+
+    /** 仅当 score 大于当前最高分时刷新。 */
+    void submitScore(int score);
+
+    /** capability: audio —— 播放包内 {@code assets/audio/<name>}；不可用或不存在时静默。 */
+    void playAudio(String name);
+}
