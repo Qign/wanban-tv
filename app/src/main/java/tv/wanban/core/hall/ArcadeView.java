@@ -1494,11 +1494,33 @@ public final class ArcadeView extends View {
             }
         }
         if(dexRuntime.isApp(screen)){
-            /* C-02：小应用直接吃语义 token（含 secondary），不再经旧键码兼容层。 */
-            if(token==null)return controllerHandled || super.onKeyDown(keyCode,event);
+            InputSpec appSpec=InputSpec.of(screen);
             long appNow=SystemClock.uptimeMillis();
+            /* 暂停面板弹着时，实体键 / 手势返回与旧链路同义：先归面板（方向挪焦点、确认激活、返回继续），
+               不再下发给小应用——否则面板看得见、按键却全被游戏吃掉。 */
+            if(pauseDialog.visible()&&!phonePadDispatching){
+                if(token==null)return controllerHandled||super.onKeyDown(keyCode,event);
+                if(event.getRepeatCount()>0)return true;
+                return handlePauseAction(Keymap.legacyCode(appSpec,token),appNow);
+            }
+            /* C-03 4.4：cancel 先交应用（仅清单声明了 cancel 才给），未消费再由宿主 handleBack ——
+               游戏内即呼出暂停面板，覆盖层则逐层关闭；否则手势返回会被小应用层吞掉、卡在游戏里。 */
+            if(InputActions.CANCEL.equals(token)||InputActions.PAUSE.equals(token)){
+                if(event.getRepeatCount()>0)return true;
+                if(InputActions.CANCEL.equals(token)&&appSpec.hasAction(token)
+                        &&dexRuntime.onKeyDown(screen,token,appNow)){
+                    if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
+                    return true;
+                }
+                /* cancel 未声明/未消费、pause（恒由框架消费，C-03）一律走返回栈：游戏内=呼出暂停面板。 */
+                handleBack();
+                invalidate();
+                return true;
+            }
+            /* C-02：其余语义 token 直接吃（含 secondary），不再经旧键码兼容层。 */
+            if(token==null)return controllerHandled || super.onKeyDown(keyCode,event);
             if(event.getRepeatCount()>0){
-                if(!InputSpec.of(screen).repeats(token))return true;
+                if(!appSpec.repeats(token))return true;
                 if(!token.equals(repeatToken)||appNow-repeatAt>=140){
                     repeatAt=appNow;repeatToken=token;
                     dexRuntime.onKeyDown(screen,token,appNow);
@@ -1996,8 +2018,12 @@ public final class ArcadeView extends View {
         boolean handled=gamepadInput.onKeyUp(event);
         input.release(event.getDeviceId(),key);
         if(dexRuntime.isApp(screen)){
-            String token=Keymap.tokenFor(InputSpec.of(screen),key,controller);
-            if(token!=null){
+            InputSpec appSpec=InputSpec.of(screen);
+            String token=Keymap.tokenFor(appSpec,key,controller);
+            /* 与按下同一口径：pause 与未声明的 cancel 归框架（暂停面板 / 返回栈），不给小应用补发抬手。 */
+            boolean framework=InputActions.PAUSE.equals(token)
+                    ||(InputActions.CANCEL.equals(token)&&!appSpec.hasAction(token));
+            if(token!=null&&!framework){
                 handled=dexRuntime.onKeyUp(screen,token,SystemClock.uptimeMillis())||handled;
                 if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
             }
