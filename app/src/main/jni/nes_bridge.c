@@ -4,6 +4,12 @@
  * The core is shipped as a prebuilt shared object (jniLibs/arm64-v8a) and is
  * dlopen'ed at runtime, so this bridge only owns the libretro callback contract:
  * environment, video, audio, input, and savestate. No NES emulation lives here.
+ *
+ * IMPORTANT: exported JNI symbols below are named after the Java class
+ * {@code tv.wanban.service.nes.NesCore} (v0.4.0.7). If that class moves to a
+ * different package, rename every Java_tv_wanban_service_nes_NesCore_* symbol
+ * here AND rebuild libwanban_nes.so with the NDK, otherwise the JVM throws
+ * UnsatisfiedLinkError ("No implementation found") the moment the core is used.
  */
 
 #include <jni.h>
@@ -485,7 +491,7 @@ static void *open_core(const char *path) {
 }
 
 JNIEXPORT jboolean JNICALL
-Java_tv_wanban_arcade_NesCore_create(JNIEnv *env, jclass clazz, jstring core_path,
+Java_tv_wanban_service_nes_NesCore_create(JNIEnv *env, jclass clazz, jstring core_path,
                                      jstring system_dir, jstring save_dir) {
     (void) clazz;
     teardown();
@@ -534,7 +540,7 @@ Java_tv_wanban_arcade_NesCore_create(JNIEnv *env, jclass clazz, jstring core_pat
 }
 
 JNIEXPORT jboolean JNICALL
-Java_tv_wanban_arcade_NesCore_load(JNIEnv *env, jclass clazz, jstring rom_path) {
+Java_tv_wanban_service_nes_NesCore_load(JNIEnv *env, jclass clazz, jstring rom_path) {
     (void) clazz;
     if (!g_inited) return JNI_FALSE;
     if (g_loaded) {
@@ -585,7 +591,7 @@ Java_tv_wanban_arcade_NesCore_load(JNIEnv *env, jclass clazz, jstring rom_path) 
 
 
 JNIEXPORT jint JNICALL
-Java_tv_wanban_arcade_NesCore_runFrame(JNIEnv *env, jclass clazz, jintArray out) {
+Java_tv_wanban_service_nes_NesCore_runFrame(JNIEnv *env, jclass clazz, jintArray out) {
     (void) clazz;
     if (!g_loaded) return -1;
     guard_install();
@@ -609,14 +615,14 @@ Java_tv_wanban_arcade_NesCore_runFrame(JNIEnv *env, jclass clazz, jintArray out)
 }
 
 JNIEXPORT void JNICALL
-Java_tv_wanban_arcade_NesCore_setButtons(JNIEnv *env, jclass clazz, jint mask) {
+Java_tv_wanban_service_nes_NesCore_setButtons(JNIEnv *env, jclass clazz, jint mask) {
     (void) env;
     (void) clazz;
     g_buttons = (int16_t) (mask & 0x0FFF);
 }
 
 JNIEXPORT jint JNICALL
-Java_tv_wanban_arcade_NesCore_stateSize(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_stateSize(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     if (!g_loaded) return 0;
@@ -625,7 +631,7 @@ Java_tv_wanban_arcade_NesCore_stateSize(JNIEnv *env, jclass clazz) {
 }
 
 JNIEXPORT jint JNICALL
-Java_tv_wanban_arcade_NesCore_saveState(JNIEnv *env, jclass clazz, jbyteArray buffer) {
+Java_tv_wanban_service_nes_NesCore_saveState(JNIEnv *env, jclass clazz, jbyteArray buffer) {
     (void) clazz;
     if (!g_loaded) return 0;
     size_t need = p_serialize_size();
@@ -639,7 +645,7 @@ Java_tv_wanban_arcade_NesCore_saveState(JNIEnv *env, jclass clazz, jbyteArray bu
 }
 
 JNIEXPORT jboolean JNICALL
-Java_tv_wanban_arcade_NesCore_loadState(JNIEnv *env, jclass clazz, jbyteArray buffer, jint length) {
+Java_tv_wanban_service_nes_NesCore_loadState(JNIEnv *env, jclass clazz, jbyteArray buffer, jint length) {
     (void) clazz;
     if (!g_loaded || length <= 0) return JNI_FALSE;
     jsize len = (*env)->GetArrayLength(env, buffer);
@@ -651,35 +657,35 @@ Java_tv_wanban_arcade_NesCore_loadState(JNIEnv *env, jclass clazz, jbyteArray bu
 }
 
 JNIEXPORT void JNICALL
-Java_tv_wanban_arcade_NesCore_reset(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_reset(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     if (g_loaded) p_reset();
 }
 
 JNIEXPORT void JNICALL
-Java_tv_wanban_arcade_NesCore_destroy(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_destroy(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     teardown();
 }
 
 JNIEXPORT jint JNICALL
-Java_tv_wanban_arcade_NesCore_width(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_width(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     return (jint) g_width;
 }
 
 JNIEXPORT jint JNICALL
-Java_tv_wanban_arcade_NesCore_height(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_height(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     return (jint) g_height;
 }
 
 JNIEXPORT jint JNICALL
-Java_tv_wanban_arcade_NesCore_fps(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_fps(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     return (jint) (g_fps + 0.5);
@@ -687,14 +693,14 @@ Java_tv_wanban_arcade_NesCore_fps(JNIEnv *env, jclass clazz) {
 
 /* Binds/replaces the Java-side audio sink and caches the JavaVM. */
 JNIEXPORT void JNICALL
-Java_tv_wanban_arcade_NesCore_bindAudio(JNIEnv *env, jclass clazz, jobject sink) {
+Java_tv_wanban_service_nes_NesCore_bindAudio(JNIEnv *env, jclass clazz, jobject sink) {
     (void) clazz;
     audio_bind(env, sink);
 }
 
 /* 0 means "no ROM loaded yet"; the Java side keeps a silent AudioTrack then. */
 JNIEXPORT jint JNICALL
-Java_tv_wanban_arcade_NesCore_sampleRate(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_sampleRate(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     return (jint) g_sample_rate;
@@ -702,7 +708,7 @@ Java_tv_wanban_arcade_NesCore_sampleRate(JNIEnv *env, jclass clazz) {
 
 /* Toggled by the single in-game sound switch; does not touch the sink. */
 JNIEXPORT void JNICALL
-Java_tv_wanban_arcade_NesCore_setAudioEnabled(JNIEnv *env, jclass clazz, jboolean on) {
+Java_tv_wanban_service_nes_NesCore_setAudioEnabled(JNIEnv *env, jclass clazz, jboolean on) {
     (void) env;
     (void) clazz;
     g_audio_enabled = on ? 1 : 0;
@@ -710,7 +716,7 @@ Java_tv_wanban_arcade_NesCore_setAudioEnabled(JNIEnv *env, jclass clazz, jboolea
 
 /* Diagnostic hook used by the unit tests / dev log. */
 JNIEXPORT jlong JNICALL
-Java_tv_wanban_arcade_NesCore_audioFrames(JNIEnv *env, jclass clazz) {
+Java_tv_wanban_service_nes_NesCore_audioFrames(JNIEnv *env, jclass clazz) {
     (void) env;
     (void) clazz;
     return (jlong) g_audio_frames;

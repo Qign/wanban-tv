@@ -29,7 +29,7 @@ final class NesAudio {
     private boolean failed;
     private long pushed;
 
-    /** Called from native code (nes_bridge.c -> Java_tv_wanban_arcade_NesCore_bindAudio). */
+    /** Called from native code (nes_bridge.c -> Java_tv_wanban_service_nes_NesCore_bindAudio). */
     void onAudio(short[] samples, int frames) {
         AudioTrack sink = track;
         if (sink == null || failed || !enabled || samples == null || frames <= 0) return;

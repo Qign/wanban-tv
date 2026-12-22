@@ -450,7 +450,10 @@ public final class NesGameModule implements GameModule {
         try {
             return bootChecked();
         } catch (UnsatisfiedLinkError error) {
-            message = "模拟器原生库缺失";
+            /* v0.4.0.7: 走到这里时 .so 已经加载成功（ensureLoaded 先过了），抛的是
+             * "No implementation found" —— so 里的 JNI 符号与 Java 类包名对不上
+             * （例如搬包后没重编 so），不是文件缺失，别再误导成「原生库缺失」。 */
+            message = "模拟器组件版本不匹配，请更新应用";
             NesLog.e("nes", "boot UnsatisfiedLinkError", error);
             return false;
         } catch (Throwable error) {
