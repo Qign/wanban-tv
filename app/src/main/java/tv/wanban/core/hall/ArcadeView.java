@@ -1799,11 +1799,12 @@ public final class ArcadeView extends View {
     /** 「市场」：在线 ROM 白名单的全部条目，含已就绪（就绪卡给的是「进入游戏」）。 */
     private int[] hallMarketIds() {
         ArrayList<Integer> ids=new ArrayList<>();
+        /* C-01：市场网格先列「玩伴小应用」源（wanban-apps，槽位 300 起），再接 FC 源条目；
+           源切换条 UI 留待阶段 3，当前用固定顺序把自有渠道源放最上方（新装/新上架的小应用第一眼可见）。 */
+        for(int id:appLibrary.entryIds())ids.add(id);
         for(int id=RomLibrary.BASE_ID;id<RomLibrary.BASE_ID+RomLibrary.CAPACITY;id++){
             if(RomLibrary.entry(id)!=null)ids.add(id);
         }
-        /* C-01：市场网格先列 FC 源条目，再接小应用源条目（源切换条留待阶段 3 源切换 UI）。 */
-        for(int id:appLibrary.entryIds())ids.add(id);
         int[] out=new int[ids.size()];
         for(int i=0;i<out.length;i++)out[i]=ids.get(i);
         return out;
