@@ -7,11 +7,13 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.hardware.input.InputManager;
 import android.view.InputDevice;
 import android.view.MotionEvent;
+import android.view.PointerIcon;
 import android.view.View;
 
 import java.util.ArrayList;
@@ -20,8 +22,15 @@ import java.util.Random;
 import tv.wanban.arcade.MainActivity;
 import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.GamePalette;
+import tv.wanban.sdk.InputActions;
+import tv.wanban.sdk.InputEvent;
+import tv.wanban.sdk.InputSpec;
 import tv.wanban.core.input.ArcadeInput;
+import tv.wanban.core.input.DeviceProfile;
+import tv.wanban.core.input.FocusModel;
 import tv.wanban.core.input.GamepadInput;
+import tv.wanban.core.input.InputRouter;
+import tv.wanban.core.input.Keymap;
 import tv.wanban.core.input.VirtualPadInput;
 import tv.wanban.core.input.KeyDiagnostics;
 import tv.wanban.core.input.TvPadPolicy;
@@ -241,6 +250,41 @@ public final class ArcadeView extends View {
     private final DownloadIntroCard intro = new DownloadIntroCard();
     /* v0.2.5.2: 大厅菜单键呼出的卡片详情（收藏/取消收藏 · 进入游戏 · 移除游戏）。 */
     private final GameCardMenu cardMenu = new GameCardMenu();
+    /* v0.4.0.4（交互协议步骤 2 试点）：卡片详情弹窗走 FocusModel + InputRouter。 */
+    private final InputRouter inputRouter = new InputRouter();
+    private final GameCardMenuFocus cardMenuFocus = new GameCardMenuFocus(cardMenu, new GameCardMenuFocus.Host() {
+        @Override public void activateResult(int result, int gameId) { applyCardMenuResult(result, gameId); }
+        @Override public void dismiss() { cardMenu.close(); inputRouter.reset(); invalidate(); }
+        @Override public void changed() { invalidate(); }
+    });
+    /* v0.4.0.4（交互协议步骤 2）：其余大厅层同样走 FocusModel + InputRouter。 */
+    private final PauseDialogFocus pauseFocus = new PauseDialogFocus(pauseDialog, new PauseDialogFocus.Host() {
+        @Override public void activateItem(int cell) {
+            pauseDialog.select(cell);
+            activatePauseItem(SystemClock.uptimeMillis());
+        }
+        @Override public void dismiss() { closePause(); }
+        @Override public void changed() { invalidate(); }
+    });
+    private final HallExitPromptFocus hallExitFocus = new HallExitPromptFocus(hallExit, new HallExitPromptFocus.Host() {
+        @Override public void activateItem(int item) { hallExit.select(item); activateHallExit(); }
+        @Override public void dismiss() { hallExit.close(); inputRouter.reset(); invalidate(); }
+        @Override public void changed() { invalidate(); }
+    });
+    private final DownloadIntroCardFocus introFocus = new DownloadIntroCardFocus(intro, new DownloadIntroCardFocus.Host() {
+        @Override public void activateAction(int action) { applyIntroAction(action); }
+        @Override public void dismiss() { intro.close(); inputRouter.reset(); invalidate(); }
+        @Override public void changed() { invalidate(); }
+    });
+    private final PhonePadDialogFocus phonePadFocus = new PhonePadDialogFocus(phonePadDialog, new PhonePadDialogFocus.Host() {
+        @Override public void dismiss() { hidePhonePad(); inputRouter.reset(); }
+    });
+    private final HallFocusModel hallFocus;
+    private SettingsFocusModel settingsFocusModel;
+    /** 步骤 3：鼠标悬停在可交互项上时是否已切到手型光标，避免每帧重复设 PointerIcon。 */
+    private boolean handPointer;
+    /** 本次指针按下所路由的 FocusModel；MOVE / UP 必须仍落在同一层，避免索引串层。 */
+    private FocusModel gestureModel;
     /* v0.2.6.4：只剩手机虚拟键一个开关，落盘 phone_pad_on。 */
     private boolean phonePadOn = true;
     /* v0.2.5.6（1219 反馈 1）：菜单键按下后自动抬手的时间点。
@@ -284,6 +328,15 @@ public final class ArcadeView extends View {
         library = RomLibrary.load(context);
         library.setTarget(this);
         hall = new HallModel(prefs.getString("fav_ids", null));
+        /* 大厅页 FocusModel 依赖 hall 实例，放在字段声明处会触发未初始化前向引用，故在构造器内装配。 */
+        hallFocus = new HallFocusModel(hall, new HallFocusModel.Host() {
+            @Override public int tabAt(float x, float y) { return hallTabAt(x, y); }
+            @Override public int cardAt(float x, float y) { return cardAtHall(x, y); }
+            @Override public void activateTab(int tab) { selectHallTab(tab); }
+            @Override public void activateCard(int card) { activateHallCard(card); }
+            @Override public boolean scrollBy(float dy) { return scrollMenu(dy); }
+            @Override public void changed() { selected = hall.cardIndex(); invalidate(); }
+        });
         /* v0.2.5.6（1219 反馈 2）：全新安装默认静音。
          * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
         soundOn = prefs.getBoolean("sound_on", false);
@@ -924,11 +977,14 @@ public final class ArcadeView extends View {
         return Math.max(0f, hallContentHeight() - MENU_BOTTOM);
     }
 
-    private void scrollMenu(float delta) {
+    private boolean scrollMenu(float delta) {
         float limit = menuLimit();
-        if (limit <= 0f) return;
+        if (limit <= 0f) return false;
         float next = Math.max(0f, Math.min(limit, menuScroll + delta));
-        if (next != menuScroll) { menuScroll = next; invalidate(); }
+        if (next == menuScroll) return false;
+        menuScroll = next;
+        invalidate();
+        return true;
     }
 
     /* v0.2.6.6（1220 反馈 2）：右侧滚动条整条去掉，大厅不再画滚动条。 */
@@ -1267,38 +1323,14 @@ public final class ArcadeView extends View {
         return hallExit.isVisible();
     }
 
-    /** ⑤: 确认框自己的按键语义——左右换项、OK 确认、返回键当取消。 */
-    private void handleHallExitKey(int keyCode) {
-        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-            hallExit.close();
-            invalidate();
-            return;
-        }
-        if (isDirection(keyCode)) {
-            hallExit.move(keyCode);
-            invalidate();
-            return;
-        }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
-                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-            activateHallExit();
-        }
+    /** ⑤: 确认框的按键语义统一交给 FocusModel：左右换项、OK 确认、返回键取消。 */
+    private void handleHallExitKey(int keyCode, KeyEvent event) {
+        if (event != null && event.getAction() == KeyEvent.ACTION_UP) return;
+        routeKeyToken(keyCode, event, hallExitFocus);
     }
 
     private void handleHallExitTouch(MotionEvent event, float x, float y) {
-        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            int item = hallExit.itemAt(x, y);
-            if (item >= 0) {
-                hallExit.select(item);
-                activateHallExit();
-            }
-        } else if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            int item = hallExit.itemAt(x, y);
-            if (item >= 0) {
-                hallExit.select(item);
-                invalidate();
-            }
-        }
+        routePointer(event, hallExitFocus, x, y);
     }
 
     private void activateHallExit() {
@@ -1372,8 +1404,8 @@ public final class ArcadeView extends View {
         if(isPhonePadEvent(event))return handlePhonePadKeyDown(keyCode,event);
         /* v0.3.0.1：手机手柄扫码浮层是最高优先级模态层，先于一切浮层吃键。 */
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(keyCode,event);
-        if(hallExit.isVisible()){handleHallExitKey(keyCode);return true;}
-        if(cardMenu.visible()){handleCardMenuKey(keyCode);return true;}
+        if(hallExit.isVisible()){handleHallExitKey(keyCode,event);return true;}
+        if(cardMenu.visible()){handleCardMenuKey(keyCode,event);return true;}
         /* v0.2.5.2(1219 定义): 大厅菜单键只弹卡片详情，不再切加速通道；未下载的市场卡不响应。 */
         if(screen==MENU&&event.getRepeatCount()==0&&KeyDiagnostics.isMenuAlias(keyCode)){
             openCardMenu();return true;
@@ -1418,6 +1450,18 @@ public final class ArcadeView extends View {
     private boolean handleControllerKeyDown(int keyCode,KeyEvent event){
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean controllerHandled=controller && gamepadInput.onKeyDown(event);
+        /* 交互协议 4.2 + 6.6：键盘 M / 手柄 X 的 menu 动作。
+           大厅上下文为卡片详情；游戏内未声明 menu 时由框架弹暂停（手柄 X 按约定仅大厅生效）。 */
+        String token=Keymap.tokenFor(InputSpec.of(screen),keyCode,controller);
+        if(InputActions.MENU.equals(token)){
+            if(event.getRepeatCount()>0)return true;
+            if(screen==MENU){openCardMenu();return true;}
+            if(controller && keyCode==KeyEvent.KEYCODE_BUTTON_X)return true;
+            if(!InputSpec.of(screen).hasAction(InputActions.MENU)){
+                if(!pauseDialog.visible())openPause();
+                return true;
+            }
+        }
         int action=ArcadeInput.map(screen,keyCode,controller);
         if(action==ArcadeInput.NONE)return controllerHandled || super.onKeyDown(keyCode,event);
         long now=SystemClock.uptimeMillis();
@@ -1511,9 +1555,19 @@ public final class ArcadeView extends View {
         if(action==KeyEvent.KEYCODE_BACK)return handleBack();
         /* v0.2.5.1: 游戏内菜单键不再直接开面板 —— 短按透传 START，长按 500ms 才呼出（tickStartHold）。 */
         if(screen==MENU){
-            if(action==KeyEvent.KEYCODE_DPAD_CENTER){startSelected();return true;}
-            if(isDirection(action)){moveMenuSelection(action);return true;}
-            return false;
+            FocusModel model=activeFocusModel();
+            String token=Keymap.legacyToken(action);
+            if(model==null||token==null)return false;
+            boolean wasTabFocused=hall.tabFocused();
+            boolean handled=inputRouter.route(InputEvent.key(token,InputEvent.DOWN,
+                    DeviceProfile.REMOTE,now),model);
+            if(handled){
+                selected=hall.cardIndex();
+                if(wasTabFocused&&!hall.tabFocused()&&hall.tab()==HallModel.TAB_SETTINGS)settingsScreen().enterHome();
+                scrollToSelected();
+                invalidate();
+            }
+            return handled;
         }
         if(NesGameModule.isNes(screen)){
             /* v0.2.5.7（修法B）：方向只走标准键事件与摇杆电平采样，这里不再代发方向。 */
@@ -1533,6 +1587,116 @@ public final class ArcadeView extends View {
             return false;
         }
         return remoteGames.onKeyDown(screen,action,now);
+    }
+
+    /* ---------------- 交互协议步骤 2/3：FocusModel 路由与指针辅助 ---------------- */
+
+    /** 当前最上层可交互模型：扫码浮层 → 退出/卡片/介绍卡 → 暂停面板 → 大厅/设置。 */
+    private FocusModel activeFocusModel() {
+        if (phonePadDialog.visible()) return phonePadFocus;
+        if (hallExit.isVisible()) return hallExitFocus;
+        if (cardMenu.visible()) return cardMenuFocus;
+        if (pauseDialog.visible()) return pauseFocus;
+        if (screen == MENU) {
+            if (intro.visible()) return introFocus;
+            if (hall.tab() == HallModel.TAB_SETTINGS && !hall.tabFocused()) return settingsFocus();
+            return hallFocus;
+        }
+        return null;
+    }
+
+    private SettingsFocusModel settingsFocus() {
+        if (settingsFocusModel == null) settingsFocusModel = new SettingsFocusModel(settingsScreen());
+        return settingsFocusModel;
+    }
+
+    /**
+     * 菜单屏的指针目标层：设置页里顶部 Tab 仍归大厅模型，其余区域归设置页模型。
+     * 键盘/滚轮仍走 {@link #activeFocusModel()}，不改变现有设置页方向键语义。
+     */
+    private FocusModel menuPointerModel(float x, float y) {
+        FocusModel model = activeFocusModel();
+        if (model == settingsFocusModel && hallTabAt(x, y) >= 0) return hallFocus;
+        return model;
+    }
+
+    /** 按键 → 大厅语义 token（菜单/浮层层统一用 hall 声明，查不到返回 null）。 */
+    private String semanticTokenForKey(int keyCode, KeyEvent event) {
+        boolean controller = event != null && GamepadInput.isControllerKeyEvent(event);
+        return Keymap.tokenFor(InputSpec.of(0), keyCode, controller);
+    }
+
+    private String sourceForKey(KeyEvent event) {
+        return event != null && GamepadInput.isControllerKeyEvent(event)
+                ? DeviceProfile.GAMEPAD : DeviceProfile.KEYBOARD;
+    }
+
+    private boolean routeKeyToken(int keyCode, KeyEvent event, FocusModel model) {
+        if (model == null) return false;
+        String token = semanticTokenForKey(keyCode, event);
+        if (token == null) return false;
+        /* 4.2/6.3：只有显式声明可连发的 move.* 吃系统重复；confirm / cancel 等重复帧直接丢弃。 */
+        if (event != null && event.getRepeatCount() > 0 && !InputActions.isMove(token)) return false;
+        long now = event != null && event.getEventTime() > 0 ? event.getEventTime() : SystemClock.uptimeMillis();
+        return inputRouter.route(InputEvent.key(token, InputEvent.DOWN, sourceForKey(event), now), model);
+    }
+
+    /** 指针（鼠标 / 触屏）按下与抬起：交给 InputRouter 的 POINTER 动词。 */
+    private boolean routePointer(MotionEvent event, FocusModel model, float x, float y) {
+        if (model == null || event == null) return false;
+        boolean mouse = event.isFromSource(InputDevice.SOURCE_MOUSE);
+        String source = mouse ? DeviceProfile.MOUSE : DeviceProfile.TOUCH;
+        long now = SystemClock.uptimeMillis();
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            int hit = model.hit(x, y);
+            boolean handled = inputRouter.route(
+                    InputEvent.pointer(InputActions.POINTER_DOWN, InputEvent.DOWN, source, x, y, now), model);
+            if (mouse) updatePointerIcon(hit >= 0);
+            return handled;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            int hit = model.hit(x, y);
+            boolean handled = inputRouter.route(
+                    InputEvent.pointer(InputActions.POINTER_MOVE, InputEvent.AXIS, source, x, y, now), model);
+            if (mouse) updatePointerIcon(hit >= 0);
+            return handled;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            int hit = model.hit(x, y);
+            boolean handled = inputRouter.route(
+                    InputEvent.pointer(InputActions.POINTER_UP, InputEvent.UP, source, x, y, now), model);
+            if (handled) performClick();
+            if (mouse) updatePointerIcon(hit >= 0);
+            return handled;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            inputRouter.reset();
+            if (mouse) updatePointerIcon(false);
+        }
+        return false;
+    }
+
+    /** 大厅卡片激活：把焦点落到该卡并走既有 startSelected（含市场未下载 → 介绍卡）。 */
+    private void activateHallCard(int card) {
+        hall.setTabFocused(false);
+        hall.setCardIndex(card);
+        selected = card;
+        startSelected();
+    }
+
+    /** 鼠标悬停目标切换手型 / 默认箭头（只在大厅及大厅浮层使用；右键不映射）。 */
+    private void updatePointerIcon(boolean hand) {
+        if (handPointer == hand) return;
+        handPointer = hand;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+        try {
+            setPointerIcon(hand
+                    ? PointerIcon.getSystemIcon(getContext(), PointerIcon.TYPE_HAND)
+                    : PointerIcon.getSystemIcon(getContext(), PointerIcon.TYPE_DEFAULT));
+        } catch (Throwable ignored) {
+            // 个别 ROM 的 PointerIcon 实现异常时退回默认光标，不影响点击
+        }
     }
 
     /* ---------- v0.2.5.1 大厅：三 Tab（我的游戏 / 市场 / 设置）+ 下载介绍卡 ---------- */
@@ -1641,9 +1805,11 @@ public final class ArcadeView extends View {
         invalidate();
     }
 
-    private void handleIntroAction() {
+    private void handleIntroAction() { applyIntroAction(intro.activate()); }
+
+    private void applyIntroAction(int action) {
         int id=intro.gameId();
-        switch(intro.activate()){
+        switch(action){
             case DownloadIntroCard.ACT_DOWNLOAD:
             case DownloadIntroCard.ACT_RETRY:
                 library.prepare(id);
@@ -1762,12 +1928,23 @@ public final class ArcadeView extends View {
 
     @Override public boolean onGenericMotionEvent(MotionEvent event) {
         if(event.isFromSource(InputDevice.SOURCE_MOUSE)){
-            if(event.getActionMasked()==MotionEvent.ACTION_SCROLL && screen==MENU){
-                scrollMenu(-event.getAxisValue(MotionEvent.AXIS_VSCROLL)*70f);
-                return true;
+            int action=event.getActionMasked();
+            /* 步骤 3：滚轮经 InputRouter 的 SCROLL 动词交给当前层（大厅滚动）。 */
+            if(action==MotionEvent.ACTION_SCROLL){
+                if(screen==MENU){
+                    float dy=-event.getAxisValue(MotionEvent.AXIS_VSCROLL)*70f;
+                    FocusModel model=activeFocusModel();
+                    if(model!=null)inputRouter.route(
+                            InputEvent.scroll(dy,DeviceProfile.MOUSE,SystemClock.uptimeMillis()),model);
+                    return true;
+                }
+                return super.onGenericMotionEvent(event);
             }
-            if(event.getActionMasked()==MotionEvent.ACTION_HOVER_MOVE || event.getActionMasked()==MotionEvent.ACTION_MOVE)
+            if(action==MotionEvent.ACTION_HOVER_MOVE || action==MotionEvent.ACTION_MOVE
+                    || action==MotionEvent.ACTION_HOVER_ENTER || action==MotionEvent.ACTION_HOVER_EXIT)
                 return pointerMove(event) || super.onGenericMotionEvent(event);
+            /* 右键 / 侧键本期不映射，直接吞掉，不产生任何动作。 */
+            if(action==MotionEvent.ACTION_BUTTON_PRESS || action==MotionEvent.ACTION_BUTTON_RELEASE)return true;
             return super.onGenericMotionEvent(event);
         }
         if(gamepadInput.onGenericMotionEvent(event)){
@@ -1808,15 +1985,48 @@ public final class ArcadeView extends View {
         return super.onGenericMotionEvent(event);
     }
     @Override public boolean onHoverEvent(MotionEvent event) {
-        if(event.isFromSource(InputDevice.SOURCE_MOUSE))return pointerMove(event) || super.onHoverEvent(event);
+        if(event.isFromSource(InputDevice.SOURCE_MOUSE)){
+            if(event.getActionMasked()==MotionEvent.ACTION_HOVER_EXIT){updatePointerIcon(false);return true;}
+            return pointerMove(event) || super.onHoverEvent(event);
+        }
         return super.onHoverEvent(event);
     }
     private boolean pointerMove(MotionEvent event) {
-        if(pauseDialog.visible())return true;
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_HOVER_EXIT){updatePointerIcon(false);return true;}
         viewport.resize(getWidth(),getHeight());
         float x=viewport.x(event.getX()),y=viewport.y(event.getY());
-        /* v0.2.5.1: 悬停命中也按当前 Tab 走 hall，避免三 Tab 下高亮落到别的列表。 */
-        if(screen==MENU){int card=cardAtHall(x,y);if(card>=0){selected=card;invalidate();}return true;}
+        long now=SystemClock.uptimeMillis();
+        InputEvent move=InputEvent.pointer(InputActions.POINTER_MOVE,InputEvent.AXIS,
+                DeviceProfile.MOUSE,x,y,now);
+        /* v0.3.0.1：扫码浮层只做展示，悬停不穿透到下面。 */
+        if(phonePadDialog.visible()){updatePointerIcon(false);return true;}
+        if(hallExit.isVisible()){
+            int hit=hallExitFocus.hit(x,y);
+            inputRouter.route(move,hallExitFocus);
+            updatePointerIcon(hit>=0);return true;
+        }
+        if(cardMenu.visible()){
+            int hit=cardMenuFocus.hit(x,y);
+            inputRouter.route(move,cardMenuFocus);
+            updatePointerIcon(hit>=0);return true;
+        }
+        if(pauseDialog.visible()){
+            int hit=pauseFocus.hit(x,y);
+            inputRouter.route(move,pauseFocus);
+            updatePointerIcon(hit>=0);return true;
+        }
+        /* 步骤 3：大厅及大厅浮层的悬停 = 焦点（同一份 FocusModel 状态），悬停到可交互项换手型。 */
+        if(screen==MENU){
+            FocusModel model=menuPointerModel(x,y);
+            if(model!=null){
+                int hit=model.hit(x,y);
+                inputRouter.route(move,model);
+                updatePointerIcon(hit>=0);
+            }
+            return true;
+        }
+        updatePointerIcon(false);
         if(NesGameModule.isNes(screen))return true;
         return remoteGames.onPointerMove(screen,x,y);
     }
@@ -1824,6 +2034,9 @@ public final class ArcadeView extends View {
         boolean mouse=event.isFromSource(InputDevice.SOURCE_MOUSE);
         boolean touch=event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);
         if(!mouse&&!touch)return super.onTouchEvent(event);
+        /* 右键本期不映射：鼠标只认左键（按下判定在浮层分流之前，避免右键落进浮层）。 */
+        if(mouse&&event.getActionMasked()==MotionEvent.ACTION_DOWN
+                &&!event.isButtonPressed(MotionEvent.BUTTON_PRIMARY))return false;
         viewport.resize(getWidth(),getHeight());
         float x=viewport.x(event.getX()),y=viewport.y(event.getY());
         /* v0.3.0.1：扫码浮层吃掉全部触摸，点空白不穿透到下面的游戏/浮层。 */
@@ -1833,46 +2046,63 @@ public final class ArcadeView extends View {
         if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
         /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。 */
         if(phonePadVisible()&&virtualPad.handleTouch(event,viewport,virtualSink))return true;
-        switch(event.getActionMasked()){
+        int action=event.getActionMasked();
+        switch(action){
             case MotionEvent.ACTION_DOWN:
                 if(mouse&&!event.isButtonPressed(MotionEvent.BUTTON_PRIMARY))return false;
                 requestFocus();pointerDown=true;pointerDownScreen=screen;
                 pointerDownTab=(screen==MENU&&!intro.visible())?hallTabAt(x,y):-1;
-                pointerDownCard=pointerDownTab>=0?-3:(intro.visible()?-2:cardAtHall(x,y));
+                pointerDownCard=pointerDownTab>=0?-3:(intro.visible()?-2:
+                        (screen==MENU&&hall.tab()==HallModel.TAB_SETTINGS?-1:cardAtHall(x,y)));
                 menuDownY=menuLastY=y;menuDragging=false;
                 /* v0.2.5.4: 手指按在游戏卡片上就进入长按监视，500ms 后弹详情（hookKeyHold）。 */
                 if(screen==MENU&&pointerDownCard>=0)armCardHold(true);else clearCardHold();
+                if(screen==MENU){
+                    /* 步骤 2/3：大厅与设置页触摸按下同样交给 FocusModel → InputRouter。 */
+                    gestureModel=menuPointerModel(x,y);
+                    routePointer(event,gestureModel,x,y);
+                    return true;
+                }
                 pointerMove(event);return true;
             case MotionEvent.ACTION_MOVE:
                 if(screen==MENU){
                     if(Math.abs(y-menuDownY)>MENU_DRAG_SLOP)menuDragging=true;
-                    if(menuDragging){clearCardHold();scrollMenu(menuLastY-y);menuLastY=y;return true;}
+                    if(menuDragging){
+                        clearCardHold();
+                        inputRouter.reset();
+                        FocusModel model=activeFocusModel();
+                        if(model!=null)inputRouter.route(
+                                InputEvent.scroll(menuLastY-y,DeviceProfile.TOUCH,SystemClock.uptimeMillis()),model);
+                        menuLastY=y;
+                        return true;
+                    }
+                    if(pointerDown){
+                        FocusModel model=gestureModel!=null?gestureModel:menuPointerModel(x,y);
+                        routePointer(event,model,x,y);
+                        return true;
+                    }
+                    pointerMove(event);return true;
                 }
                 return pointerMove(event) || pointerDown;
             case MotionEvent.ACTION_UP:
                 if(!pointerDown)return false;
                 pointerDown=false;
-                if(menuDragging){menuDragging=false;return true;}
-                if(screen!=pointerDownScreen)return true;
+                if(menuDragging){
+                    menuDragging=false;inputRouter.reset();gestureModel=null;
+                    return true;
+                }
+                if(screen!=pointerDownScreen){
+                    inputRouter.reset();gestureModel=null;
+                    return true;
+                }
                 if(screen==MENU){
                     /* v0.2.5.4: 长按已经弹过卡片详情，抬手就不要再进游戏。 */
                     boolean longFired=cardHoldFired;
                     clearCardHold();
-                    if(longFired)return true;
-                    /* v0.2.5.1: 下载介绍卡是覆盖层，先让它吃触摸；卡不在时才把触摸交给 Tab。 */
-                    if(intro.visible()){
-                        int slot=intro.buttonAt(x,y);
-                        if(slot>=0){performClick();intro.focus(slot);startSelected();}
-                        return true;
-                    }
-                    int tapTab=hallTabAt(x,y);
-                    if(tapTab>=0){
-                        if(tapTab==pointerDownTab){performClick();selectHallTab(tapTab);}
-                        return true;
-                    }
-                    /* v0.2.6.4: 分类 chips 已取消，点击直接落到卡片或空白。 */
-                    int card=cardAtHall(x,y);
-                    if(card>=0&&card==pointerDownCard){performClick();hall.setTabFocused(false);hall.setCardIndex(card);selected=card;startSelected();}
+                    FocusModel model=gestureModel!=null?gestureModel:menuPointerModel(x,y);
+                    gestureModel=null;
+                    if(longFired){inputRouter.reset();return true;}
+                    routePointer(event,model,x,y);
                     return true;
                 }
                 if(GameCatalog.mouse(screen)){
@@ -1880,18 +2110,20 @@ public final class ArcadeView extends View {
                     return remoteGames.onPointerClick(screen,x,y,SystemClock.uptimeMillis());
                 }
                 return false;
-            case MotionEvent.ACTION_CANCEL: pointerDown=false;clearCardHold();return true;
+            case MotionEvent.ACTION_CANCEL:
+                pointerDown=false;clearCardHold();
+                if(screen==MENU){
+                    FocusModel model=gestureModel!=null?gestureModel:activeFocusModel();
+                    routePointer(event,model,x,y);
+                }else inputRouter.reset();
+                gestureModel=null;
+                return true;
             default:return super.onTouchEvent(event);
         }
     }
     @Override public boolean performClick(){super.performClick();return true;}
     private void handlePauseTouch(MotionEvent event,float x,float y) {
-        if(event.getActionMasked()!=MotionEvent.ACTION_UP)return;
-        int item=pauseDialog.itemAt(x,y);
-        if(item<0)return;
-        performClick();
-        pauseDialog.select(item);
-        activatePauseItem(SystemClock.uptimeMillis());
+        routePointer(event,pauseFocus,x,y);
     }
     private void drawMouseButtons(Canvas c) {
         card(c,1112,662,128,40,false);
@@ -1972,30 +2204,31 @@ public final class ArcadeView extends View {
         invalidate();
     }
 
-    private void handleCardMenuKey(int keyCode) {
-        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE
-                || KeyDiagnostics.isMenuAlias(keyCode)) {
-            cardMenu.close(); invalidate(); return;
-        }
-        /* v0.2.5.9: 上下左右都能切按钮，只有上下键的遥控器也能操作弹窗。 */
-        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            cardMenu.move(-1); invalidate(); return;
-        }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            cardMenu.move(1); invalidate(); return;
-        }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
-                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
-            activateCardMenuItem();
-        }
+    /** 卡片详情弹窗按键路径：归一成语义动作后交给 InputRouter → FocusModel。 */
+    private void handleCardMenuKey(int keyCode, KeyEvent event) {
+        if (!cardMenu.visible()) return;
+        /* 菜单别名键在详情弹窗里仍按既有约定直接关闭。 */
+        if (KeyDiagnostics.isMenuAlias(keyCode)) { cardMenuFocus.back(); return; }
+        boolean controller = event != null && GamepadInput.isControllerKeyEvent(event);
+        String token = Keymap.tokenFor(InputSpec.of(0), keyCode, controller);
+        if (token == null) return;
+        if (event.getRepeatCount() > 0 && !InputActions.isMove(token)) return;
+        InputEvent semantic = InputEvent.key(token, InputEvent.DOWN,
+                controller ? DeviceProfile.GAMEPAD : DeviceProfile.REMOTE, SystemClock.uptimeMillis());
+        inputRouter.route(semantic, cardMenuFocus);
     }
 
+    /** 卡片详情弹窗触摸/鼠标路径：同样走 InputRouter 的 POINTER 动词。 */
     private void handleCardMenuTouch(MotionEvent event, float x, float y) {
         int action = event.getActionMasked();
+        long now = SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_CANCEL) { inputRouter.reset(); return; }
         if (action == MotionEvent.ACTION_DOWN) {
-            int item = cardMenu.tapAt(x, y);
-            if (item >= 0) invalidate();
-            else if (cardMenu.outside(x, y)) { cardMenu.close(); invalidate(); }
+            InputEvent down = InputEvent.pointer(InputActions.POINTER_DOWN, InputEvent.DOWN,
+                    DeviceProfile.MOUSE, x, y, now);
+            if (!inputRouter.route(down, cardMenuFocus) && cardMenu.outside(x, y)) {
+                cardMenuFocus.back();
+            }
             return;
         }
         if (action != MotionEvent.ACTION_UP) return;
@@ -2003,19 +2236,18 @@ public final class ArcadeView extends View {
          * v0.2.5.5: 呼出弹窗的那一根手指抬手，不能被当成"点了空白处"。
          * 以前长按 500ms 弹出详情、手指一松弹窗立刻关掉，用户根本来不及点。
          */
-        if (SystemClock.uptimeMillis() - cardMenuOpenedAt < CARD_MENU_GRACE_MS) return;
-        int item = cardMenu.itemAt(x, y);
-        if (item < 0) {
-            if (cardMenu.outside(x, y)) { cardMenu.close(); invalidate(); }
-            return;
+        if (now - cardMenuOpenedAt < CARD_MENU_GRACE_MS) { inputRouter.reset(); return; }
+        int hit = cardMenuFocus.hit(x, y);
+        if (hit >= 0) performClick();
+        InputEvent up = InputEvent.pointer(InputActions.POINTER_UP, InputEvent.UP,
+                DeviceProfile.MOUSE, x, y, now);
+        if (!inputRouter.route(up, cardMenuFocus) && hit < 0 && cardMenu.outside(x, y)) {
+            cardMenuFocus.back();
         }
-        performClick();
-        activateCardMenuItem();
     }
 
-    private void activateCardMenuItem() {
-        int id = cardMenu.gameId();
-        int result = cardMenu.activate();
+    /** 卡片详情弹窗激活结果：收藏切换 / 进入游戏 / 移除（二次确认后）与关闭。 */
+    private void applyCardMenuResult(int result, int id) {
         if (result == GameCardMenu.RESULT_TOGGLE_FAVORITE) {
             hallToggleFavorite(id);
             cardMenu.close();
@@ -2093,12 +2325,9 @@ public final class ArcadeView extends View {
 
     private boolean handlePauseAction(int action,long now) {
         if(action==KeyEvent.KEYCODE_MENU)return true;
-        if(isDirection(action)){
-            int dx=action==KeyEvent.KEYCODE_DPAD_LEFT?-1:(action==KeyEvent.KEYCODE_DPAD_RIGHT?1:0);
-            int dy=action==KeyEvent.KEYCODE_DPAD_UP?-1:(action==KeyEvent.KEYCODE_DPAD_DOWN?1:0);
-            pauseDialog.move(dx,dy);invalidate();return true;
-        }
-        if(action==KeyEvent.KEYCODE_DPAD_CENTER){activatePauseItem(now);return true;}
+        String token=Keymap.legacyToken(action);
+        if(token==null)return true;
+        inputRouter.route(InputEvent.key(token,InputEvent.DOWN,DeviceProfile.REMOTE,now),pauseFocus);
         return true;
     }
 
@@ -2389,9 +2618,12 @@ public final class ArcadeView extends View {
      */
     private boolean handlePhonePadOverlayKey(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-            /* v0.3.0.3：按下就关，不等抬手，避免长按 / 丢 up 造成"返回键失效"。 */
+            /* v0.3.0.3：按下就关，不等抬手，避免长按 / 丢 up 造成"返回键失效"。
+               步骤 2：收起动作交给 PhonePadDialogFocus.back（InputRouter 的 BACK 动词）。 */
             int action = event == null ? KeyEvent.ACTION_DOWN : event.getAction();
-            if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) hidePhonePad();
+            if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
+                if (!routeKeyToken(keyCode, event, phonePadFocus)) hidePhonePad();
+            }
             return true;
         }
         return true;
@@ -2399,6 +2631,7 @@ public final class ArcadeView extends View {
 
     /** 浮层吃掉的触摸：单纯拦一层，不提供任何操作入口（断开只能走设置页开关）。 */
     private boolean handlePhonePadTouch(MotionEvent event) {
+        if (event != null && event.getActionMasked() == MotionEvent.ACTION_CANCEL) inputRouter.reset();
         return true;
     }
 

@@ -293,10 +293,10 @@ public final class UiTokens {
     public static final int SPEC_TEXT_MUTED = 0xFF5F6A7D;
     /* 规范 §四：焦点描边 4px，Outside，brand/primary。 */
     public static final float SPEC_FOCUS_STROKE = 4f * BOARD_TO_DESIGN;
-    /* 规范 §三：圆角收敛到五档（10 / 14 / 18 / 999）。 */
+    /* 规范 §三：圆角五档收敛到 0 / 10 / 18 / 24 / 999（直角=0 直接传 0）。 */
     public static final float SPEC_RADIUS_SM = 10f * BOARD_TO_DESIGN;
-    public static final float SPEC_RADIUS_MD = 14f * BOARD_TO_DESIGN;
     public static final float SPEC_RADIUS_LG = 18f * BOARD_TO_DESIGN;
+    public static final float SPEC_RADIUS_XL = 24f * BOARD_TO_DESIGN;
     public static final float SPEC_RADIUS_PILL = 999f;
     /* 规范 §2.1：TV 字号阶梯 H1=48 / H2=32 / Body=24 / Caption=20（设计 px）。 */
     public static final float SPEC_TYPE_H1 = 48f * BOARD_TO_DESIGN;

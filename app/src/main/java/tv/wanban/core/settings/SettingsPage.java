@@ -137,7 +137,7 @@ public final class SettingsPage {
     }
 
     /** 首页聚焦项是否落在左导航上。 */
-    static boolean isCategoryFocus(int focus) {
+    public static boolean isCategoryFocus(int focus) {
         return focus >= 0 && focus < CATEGORY_COUNT;
     }
 
@@ -148,6 +148,34 @@ public final class SettingsPage {
 
     public static int focusOfRow(int row) {
         return row + CATEGORY_COUNT;
+    }
+
+    /** 左栏上下切换的哨兵值：已在最上再按上，焦点交回顶部 tab。 */
+    public static final int FOCUS_TOP_TAB = -1;
+
+    /**
+     * 首页左栏上下切分类：返回新分类号；已在最上继续按上返回 {@link #FOCUS_TOP_TAB}，
+     * 已在最下继续按下停在原分类（不循环）。纯逻辑，便于单测。
+     */
+    public static int movedCategory(int category, int step) {
+        int next = category + step;
+        if (next < 0) return FOCUS_TOP_TAB;
+        if (next >= CATEGORY_COUNT) return category;
+        return next;
+    }
+
+    /**
+     * 首页右栏上下切行：到达顶部/底部边界停在原地，不回跳左栏（回左栏只走左方向键）。
+     */
+    public static int movedRow(int row, int step, int rowCount) {
+        int next = row + step;
+        if (next < 0 || next >= rowCount) return row;
+        return next;
+    }
+
+    /** 某分类下右栏的行数：通用四行，版本与更新只有一个子页入口。 */
+    public static int homeRowCount(int category) {
+        return category == CATEGORY_UPDATE ? 1 : HOME_ROW_COUNT;
     }
 
     /* ---------------- 更新页状态文案 ---------------- */

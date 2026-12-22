@@ -53,6 +53,12 @@ public final class GameCardMenu {
 
     public int index() { return index; }
 
+    /** 直接设置焦点（FocusModel.focus / 悬停用）；越界忽略。 */
+    public void select(int next) {
+        if (!visible) return;
+        if (next >= 0 && next < count()) index = next;
+    }
+
     public void open(int id) {
         visible = true;
         confirming = false;

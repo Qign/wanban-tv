@@ -25,37 +25,46 @@ import tv.wanban.service.update.UpdateState;
  * 正好是 2/3，所以这里所有尺寸都按「设计 px」写常量、画之前乘一次系数，跟设计稿逐图层
  * 对得上（sp = dp = 设计px ÷ 2）。
  *
+ * <p>v0.4.0.4 排版口径对齐《玩伴TV UI 设计规范 v1.0》：
+ * <ul>
+ *   <li>字号只取四档基线：H1 48 / H2 32 / 正文 24–28 / 辅助 22（20–24 区间）；20px 是绝对下限。</li>
+ *   <li>所有文字在各自的盒子内按字体度量垂直居中，不再用「顶边减 ascent」的基线写法，
+ *       避免加粗 / 普通切换或行高变化时文字上下跳位；文案不越出卡片边框。</li>
+ *   <li>焦点描边 4px 按 Outside 外扩绘制；普通描边向内收，边框不再占用内容区。</li>
+ *   <li>圆角只用五档：0 / 10 / 18 / 24 / 999。</li>
+ * </ul>
+ *
  * <p>版本与更新的四个状态（已是最新 / 发现新版本 / 下载中 / 待安装）是同一页的变体，
  * 全程不弹窗：状态只改卡片内容和按钮文案，焦点位置不动。
  */
 public final class SettingsScreen implements UpdateCenter.Listener {
+    /* ---------------- 字号阶梯（设计 px；规范 §2.1 / §2.2） ---------------- */
+    private static final float TEXT_H1 = 48f;       // 页面大标题
+    private static final float TEXT_H2 = 32f;       // 分区 / 卡片标题
+    private static final float TEXT_ITEM = 28f;     // 列表项标题 / 按钮（正文上限 28）
+    private static final float TEXT_BODY = 24f;     // 正文 / 列表说明（正文基线 24）
+    private static final float TEXT_CAPTION = 22f;  // 辅助说明 / 状态提示（20–24 区间）
+
     /* ---------------- 首页（设计 px） ---------------- */
     private static final float HOME_X = 128f;
-    private static final float HOME_TITLE_Y = 136f;
-    private static final float HOME_SUB_Y = 208f;
+    private static final float HOME_TITLE_TOP = 128f;
+    private static final float HOME_TITLE_H = 64f;
+    private static final float HOME_SUB_TOP = 200f;
+    private static final float HOME_SUB_H = 32f;
     private static final float HOME_LINE_Y = 256f;
     private static final float HOME_LINE_W = 1664f;
-
-    /* v0.4.0.3: TV 3m viewing distance, type scale enlarged (design px, min 20). */
-    private static final float TEXT_TITLE = 56f;
-    private static final float TEXT_H2 = 40f;
-    private static final float TEXT_ROW = 32f;
-    private static final float TEXT_DESC = 24f;
-    private static final float TEXT_VALUE = 26f;
-    private static final float TEXT_BTN = 28f;
-    private static final float TEXT_SMALL = 22f;
 
     /* Left column: category nav card. */
     private static final float NAV_X = 128f;
     private static final float NAV_Y = 300f;
     private static final float NAV_W = 420f;
-    private static final float NAV_ITEM_H = 96f;
+    private static final float NAV_ITEM_H = 112f;
     private static final float NAV_ITEM_GAP = 16f;
-    private static final float NAV_PAD_X = 16f;
-    private static final float NAV_PAD_Y = 16f;
-    private static final float NAV_TITLE_DX = 30f;
-    private static final float NAV_TITLE_DY = 28f;
-    private static final float NAV_DESC_DY = 66f;
+    private static final float NAV_PAD_X = 32f;
+    private static final float NAV_TITLE_TOP = 20f;
+    private static final float NAV_TITLE_H = 40f;
+    private static final float NAV_DESC_TOP = 64f;
+    private static final float NAV_DESC_H = 32f;
 
     /* Right column: category header + rows. */
     private static final float ROW_X = 596f;
@@ -63,86 +72,112 @@ public final class SettingsScreen implements UpdateCenter.Listener {
     private static final float ROW_W = 1196f;
     private static final float ROW_H = 112f;
     private static final float ROW_GAP = 16f;
-    private static final float ROW_HEAD_TITLE_Y = 318f;
-    private static final float ROW_HEAD_DESC_Y = 360f;
-    private static final float ROW_TITLE_DX = 38f;
-    private static final float ROW_TITLE_DY = 50f;
-    private static final float ROW_DESC_DY = 92f;
-    private static final float ROW_VALUE_RIGHT = 1744f;
-    private static final float ROW_CHEVRON_X = 1766f;
+    private static final float ROW_HEAD_TITLE_TOP = 300f;
+    private static final float ROW_HEAD_TITLE_H = 40f;
+    private static final float ROW_HEAD_DESC_TOP = 344f;
+    private static final float ROW_HEAD_DESC_H = 32f;
+    private static final float ROW_PAD_X = 40f;
+    private static final float ROW_TITLE_TOP = 20f;
+    private static final float ROW_TITLE_H = 36f;
+    private static final float ROW_DESC_TOP = 60f;
+    private static final float ROW_DESC_H = 32f;
+    private static final float ROW_VALUE_RIGHT = 1748f;
+    private static final float ROW_CHEVRON_CENTER_X = 1772f;
 
     private static final float FOOT_X = 596f;
-    private static final float FOOT_Y = 1012f;
+    private static final float FOOT_TOP = 944f;
+    private static final float FOOT_H = 32f;
 
-    /* Update page header. */
+    private static final float HINT_X = 320f;
+    private static final float HINT_TOP = 1010f;
+    private static final float HINT_H = 30f;
+
+    /* Update page header + left sidebar. */
     private static final float UPD_LEFT = 128f;
-    private static final float UPD_BACK_LABEL_Y = 214f;
-    private static final float UPD_PILL_X = 116f;
-    private static final float UPD_PILL_Y = 274f;
-    private static final float UPD_PILL_W = 200f;
-    private static final float UPD_PILL_H = 64f;
-    private static final float UPD_ACTIVE_TEXT_Y = 292f;
+    private static final float UPD_SIDE_W = 192f;
+    private static final float UPD_SIDE_BACK_Y = 320f;
+    private static final float UPD_SIDE_ACTIVE_Y = 388f;
+    private static final float UPD_SIDE_ITEM_H = 56f;
     private static final float UPD_X = 320f;
-    private static final float UPD_BREAD_Y = 136f;
-    private static final float UPD_TITLE_Y = 190f;
-    private static final float UPD_SUB_Y = 254f;
+    private static final float UPD_BREAD_TOP = 132f;
+    private static final float UPD_BREAD_H = 28f;
+    private static final float UPD_TITLE_TOP = 164f;
+    private static final float UPD_TITLE_H = 64f;
+    private static final float UPD_SUB_TOP = 232f;
+    private static final float UPD_SUB_H = 32f;
     private static final float UPD_LINE_Y = 296f;
     private static final float UPD_LINE_W = 1472f;
+    private static final float CARD_RIGHT = 1792f;
 
     /* Current version card. */
     private static final float CARD1_Y = 320f;
     private static final float CARD1_H = 152f;
     private static final float ICON_X = 360f;
-    private static final float ICON_Y = 340f;
     private static final float ICON_SIZE = 84f;
+    private static final float ICON_Y = CARD1_Y + (CARD1_H - ICON_SIZE) / 2f;
     private static final float VER_TEXT_X = 476f;
-    private static final float VER_TITLE_Y = 348f;
-    private static final float VER_VALUE_Y = 388f;
-    private static final float VER_STATUS_Y = 430f;
+    private static final float VER_LABEL_TOP = 340f;
+    private static final float VER_LABEL_H = 28f;
+    private static final float VER_VALUE_TOP = 368f;
+    private static final float VER_VALUE_H = 40f;
+    private static final float VER_STATUS_TOP = 414f;
+    private static final float VER_STATUS_H = 30f;
     private static final float CHECK_X = 1428f;
-    private static final float CHECK_Y = 356f;
     private static final float CHECK_W = 344f;
     private static final float CHECK_H = 88f;
+    private static final float CHECK_Y = CARD1_Y + (CARD1_H - CHECK_H) / 2f;
 
     /* New version card: height shrinks with notes, no blank block when empty. */
     private static final float CARD2_GAP = 20f;
     private static final float CARD2_TEXT_X = 360f;
-    private static final float REL_LABEL_DY = 36f;
-    private static final float REL_TITLE_DY = 74f;
-    private static final float REL_META_DY = 114f;
-    private static final float REL_NOTE_DY = 158f;
-    private static final float REL_NOTE_STEP = 38f;
+    private static final float REL_LABEL_TOP = 24f;
+    private static final float REL_LABEL_H = 28f;
+    private static final float REL_TITLE_TOP = 54f;
+    private static final float REL_TITLE_H = 40f;
+    private static final float REL_META_TOP = 96f;
+    private static final float REL_META_H = 28f;
+    private static final float REL_NOTE_TOP = 132f;
+    private static final float REL_NOTE_H = 30f;
+    private static final float REL_NOTE_STEP = 32f;
     private static final float REL_H_COMPACT = 196f;
+    private static final float REL_INFO_H = 28f;
+    private static final float REL_BOTTOM_PAD = 18f;
     private static final float ACTION_DIV_X = 1384f;
     private static final float ACTION_X = 1424f;
-    private static final float ACTION_DY = 30f;
     private static final float ACTION_W = 336f;
     private static final float ACTION_H = 96f;
+    private static final float PROGRESS_W = 984f;
+    private static final float PROGRESS_H = 16f;
 
     /* Update settings card: channel / auto check / accelerator. */
     private static final float CARD3_GAP = 20f;
     private static final float CARD3_H = 200f;
-    private static final float CH_TITLE_DY = 36f;
+    private static final float CH_TITLE_TOP = 24f;
+    private static final float CH_TITLE_H = 40f;
     private static final float SEG_X = 360f;
-    private static final float SEG_DY = 76f;
+    private static final float SEG_TOP = 74f;
     private static final float SEG_W = 520f;
     private static final float SEG_H = 56f;
-    private static final float SEG_ACTIVE_W = 256f;
-    private static final float CH_HINT_DY = 140f;
+    private static final float SEG_PAD = 4f;
+    private static final float SEG_ACTIVE_W = (SEG_W - SEG_PAD * 2f) / 2f;
+    private static final float CH_HINT_TOP = 138f;
+    private static final float CH_HINT_H = 30f;
     private static final float AUTO_X = 1072f;
-    private static final float AUTO_TITLE_DY = 44f;
-    private static final float AUTO_HINT_DY = 88f;
-    private static final float AUTO_DIV_DY = 136f;
+    private static final float AUTO_TITLE_TOP = 24f;
+    private static final float AUTO_TITLE_H = 40f;
+    private static final float AUTO_HINT_TOP = 66f;
+    private static final float AUTO_HINT_H = 30f;
+    private static final float AUTO_DIV_Y = 132f;
     private static final float TOGGLE_X = 1696f;
-    private static final float TOGGLE_DY = 62f;
+    private static final float TOGGLE_TOP = 38f;
     private static final float TOGGLE_W = 104f;
     private static final float TOGGLE_H = 46f;
-    private static final float PROXY_TITLE_DY = 160f;
-    private static final float PROXY_VALUE_RIGHT = 1700f;
-    private static final float PROXY_CHEVRON_X = 1762f;
-    private static final float CARD_RIGHT = 1792f;
-
-    private static final float HINT_Y = 1056f;
+    private static final float PROXY_ROW_X = 1072f;
+    private static final float PROXY_ROW_TOP = 136f;
+    private static final float PROXY_ROW_H = 56f;
+    private static final float PROXY_ROW_RIGHT = 1752f;
+    private static final float PROXY_VALUE_RIGHT = 1712f;
+    private static final float PROXY_CHEVRON_CENTER_X = 1736f;
 
     private final ArcadeView view;
     private final Context context;
@@ -182,7 +217,7 @@ public final class SettingsScreen implements UpdateCenter.Listener {
     public void enterHome() {
         screen = SettingsPage.SCREEN_HOME;
         category = SettingsPage.CATEGORY_GENERAL;
-        /* 与其它菜单一致：进入设置先落在左栏分类上，OK 才进右侧内容。 */
+        /* 与其它菜单一致：进入设置先落在左栏分类上，右或 OK 才进右侧内容。 */
         focus = SettingsPage.CATEGORY_GENERAL;
         view.invalidate();
     }
@@ -204,6 +239,90 @@ public final class SettingsScreen implements UpdateCenter.Listener {
             return true;
         }
         return false;
+    }
+
+    /* ---------------- 交互协议步骤 2：FocusModel 桥接 ---------------- */
+
+    /** 当前页可聚焦项数量（首页与更新页都是 6 个：左栏分类/返回 + 右侧内容）。 */
+    public int itemCount() { return SettingsPage.HOME_FOCUS_COUNT; }
+
+    /** 当前焦点项编号（首页与更新页各自的聚焦编号空间与 SettingsPage 常量一致）。 */
+    public int itemFocus() { return screen == SettingsPage.SCREEN_HOME ? focus : updateFocus; }
+
+    /** 设置焦点（悬停 / 方向移动都走这里）；越界或当前页不可聚焦时忽略。 */
+    public boolean focusItem(int index) {
+        if (index < 0 || index >= itemCount()) return false;
+        if (screen == SettingsPage.SCREEN_HOME) {
+            if (!SettingsPage.isCategoryFocus(index) && SettingsPage.rowOfFocus(index) >= rowCount()) return false;
+            if (focus == index) return false;
+            focus = index;
+            view.invalidate();
+            return true;
+        }
+        if (!SettingsPage.focusable(index, center.state())) return false;
+        if (updateFocus == index) return false;
+        updateFocus = index;
+        view.invalidate();
+        return true;
+    }
+
+    /** 方向导航（FocusModel.move）：dx/dy 换算成既有双栏/子页导航。 */
+    public boolean moveItem(int dx, int dy) {
+        int beforeFocus = itemFocus();
+        int beforeCategory = category;
+        int beforeScreen = screen;
+        move(dy, dx);
+        return beforeFocus != itemFocus() || beforeCategory != category || beforeScreen != screen;
+    }
+
+    /** 激活指定项（FocusModel.activate）：先落焦点再执行既有确认逻辑。 */
+    public boolean activateItem(int index) {
+        if (index < 0 || index >= itemCount()) return false;
+        if (itemFocus() != index) focusItem(index);
+        if (itemFocus() != index) return false;
+        activate();
+        view.invalidate();
+        return true;
+    }
+
+    /** 指针/触摸命中当前页的可聚焦项（坐标与画布同为 1280×720 设计坐标）。 */
+    public int hitItem(float x, float y) {
+        if (screen == SettingsPage.SCREEN_HOME) {
+            for (int i = 0; i < SettingsPage.CATEGORY_COUNT; i++) {
+                float left = px(NAV_X), top = px(navItemTop(i));
+                if (x >= left && x <= left + px(NAV_W)
+                        && y >= top && y <= top + px(NAV_ITEM_H)) return i;
+            }
+            for (int row = 0; row < rowCount(); row++) {
+                float left = px(ROW_X), top = px(rowTop(row));
+                if (x >= left && x <= left + px(ROW_W)
+                        && y >= top && y <= top + px(ROW_H)) return SettingsPage.focusOfRow(row);
+            }
+            return -1;
+        }
+        UpdateState state = center.state();
+        float backLeft = px(UPD_LEFT), backTop = px(UPD_SIDE_BACK_Y);
+        if (x >= backLeft && x <= backLeft + px(UPD_SIDE_W)
+                && y >= backTop && y <= backTop + px(UPD_SIDE_ITEM_H)) return SettingsPage.FOCUS_BACK;
+        float checkLeft = px(CHECK_X), checkTop = px(CHECK_Y);
+        if (x >= checkLeft && x <= checkLeft + px(CHECK_W)
+                && y >= checkTop && y <= checkTop + px(CHECK_H)) return SettingsPage.FOCUS_CHECK;
+        if (SettingsPage.showsRelease(state)) {
+            float actionTop = card2Top() + (card2Height(state) - ACTION_H) / 2f;
+            float left = px(ACTION_X), top = px(actionTop);
+            if (x >= left && x <= left + px(ACTION_W)
+                    && y >= top && y <= top + px(ACTION_H)) return SettingsPage.FOCUS_ACTION;
+        }
+        float cardTop = card3Top(state);
+        float segLeft = px(SEG_X), segTop = px(cardTop + SEG_TOP);
+        if (x >= segLeft && x <= segLeft + px(SEG_W)
+                && y >= segTop && y <= segTop + px(SEG_H)) return SettingsPage.FOCUS_CHANNEL;
+        if (x >= px(1040f) && x <= px(PROXY_ROW_RIGHT)
+                && y >= px(cardTop + 16f) && y <= px(cardTop + AUTO_DIV_Y)) return SettingsPage.FOCUS_AUTO;
+        float proxyLeft = px(PROXY_ROW_X), proxyTop = px(cardTop + PROXY_ROW_TOP);
+        if (x >= proxyLeft && x <= px(PROXY_ROW_RIGHT)
+                && y >= proxyTop && y <= proxyTop + px(PROXY_ROW_H)) return SettingsPage.FOCUS_PROXY;
+        return -1;
     }
 
     @Override public void onUpdateState(UpdateState state) {
@@ -239,64 +358,64 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         return moveUpdate(dy, dx);
     }
 
+    /**
+     * 首页双栏焦点：
+     * <ul>
+     *   <li>左栏：上下切分类，最上再按上交给顶部 tab；右 / OK 进右栏第一行。</li>
+     *   <li>右栏：上下切行（到顶/到底停住，不回跳）；按左回到左栏当前分类。</li>
+     * </ul>
+     */
     private boolean moveHome(int dy, int dx) {
         if (SettingsPage.isCategoryFocus(focus)) {
-            /* 左栏：上下切换分类；在分类最上方再按上键，焦点交回顶部 tab 行。 */
             if (dx < 0) return true;
             if (dx > 0) {
+                category = focus;
                 focus = SettingsPage.focusOfRow(0);
                 view.invalidate();
                 return true;
             }
-            if (dy < 0 && category == 0) {
+            if (dy == 0) return true;
+            int next = SettingsPage.movedCategory(category, dy);
+            if (next == SettingsPage.FOCUS_TOP_TAB) {
                 view.settingsFocusTopTab();
                 return true;
             }
-            int next = category + dy;
-            if (next < 0 || next >= SettingsPage.CATEGORY_COUNT) return true;
-            category = next;
-            focus = next;
-            view.invalidate();
+            if (next != category) {
+                category = next;
+                focus = next;
+                view.invalidate();
+            }
             return true;
         }
         /* 右栏：当前分类下的条目。 */
         if (dx < 0) {
-            focus = category();
+            focus = category;
             view.invalidate();
             return true;
         }
-        if (dx > 0) return true;
-        if (dy != 0) {
-            int row = SettingsPage.rowOfFocus(focus) + dy;
-            if (row < 0) {
-                /* 右栏最上方再按上：先回左栏当前分类，再按上才回顶部 tab。 */
-                focus = category();
-                view.invalidate();
-                return true;
-            }
-            if (row >= rowCount()) return true;
-            focus = SettingsPage.focusOfRow(row);
+        if (dx > 0 || dy == 0) return true;
+        int row = SettingsPage.rowOfFocus(focus);
+        int next = SettingsPage.movedRow(row, dy, rowCount());
+        if (next != row) {
+            focus = SettingsPage.focusOfRow(next);
+            view.invalidate();
         }
-        view.invalidate();
         return true;
     }
 
-    /** 右栏条目数：通用分类四行，版本与更新分类只有「版本与更新」入口。 */
     private int rowCount() {
-        return category() == SettingsPage.CATEGORY_UPDATE ? 1 : SettingsPage.HOME_ROW_COUNT;
+        return SettingsPage.homeRowCount(category);
     }
 
     private boolean moveUpdate(int dy, int dx) {
         UpdateState updateState = center.state();
-        UpdatePhase phase = updateState.phase;
         if (dx < 0) {
             updateFocus = SettingsPage.FOCUS_BACK;
             view.invalidate();
             return true;
         }
         if (dx > 0 && updateFocus == SettingsPage.FOCUS_BACK) {
-            updateFocus = SettingsPage.nextFocus(SettingsPage.FOCUS_CHECK, 1, updateState);
-            if (!SettingsPage.focusable(updateFocus, updateState)) updateFocus = SettingsPage.FOCUS_CHECK;
+            updateFocus = SettingsPage.FOCUS_CHECK;
             view.invalidate();
             return true;
         }
@@ -320,13 +439,8 @@ public final class SettingsScreen implements UpdateCenter.Listener {
 
     private void activateHome() {
         if (SettingsPage.isCategoryFocus(focus)) {
+            /* 左栏 OK 与右键一致：先选中右侧第一行，再由右栏 OK 进入（版本与更新子页同理）。 */
             category = focus;
-            if (category == SettingsPage.CATEGORY_UPDATE) {
-                /* 版本与更新分类的右侧内容就是更新子页，直接落到第一个可操作项「检查更新」。 */
-                enterUpdate();
-                return;
-            }
-            /* 通用与操作：OK 后右侧直接选中第一个可交互项。 */
             focus = SettingsPage.focusOfRow(0);
             view.invalidate();
             return;
@@ -439,29 +553,33 @@ public final class SettingsScreen implements UpdateCenter.Listener {
             hint = "";
             return;
         }
-        text(c, hint, px(320f), px(HINT_Y), px(TEXT_SMALL), UiTokens.ACCENT, false);
+        textInBox(c, hint, px(HINT_X), px(HINT_TOP), px(HINT_H), px(TEXT_CAPTION),
+                UiTokens.ACCENT, false);
     }
 
     private void drawHome(Canvas c) {
-        text(c, SettingsPage.PAGE_HOME_TITLE, px(HOME_X), px(HOME_TITLE_Y), px(TEXT_TITLE),
-                UiTokens.SPEC_TEXT_PRIMARY, true);
-        text(c, SettingsPage.PAGE_HOME_SUB, px(HOME_X), px(HOME_SUB_Y),
-                px(TEXT_SMALL), UiTokens.SPEC_TEXT_TERTIARY, false);
-        line(c, px(HOME_X), px(HOME_LINE_Y), px(HOME_X + HOME_LINE_W), UiTokens.SPEC_BORDER_SUBTLE, px(2f));
+        textInBox(c, SettingsPage.PAGE_HOME_TITLE, px(HOME_X), px(HOME_TITLE_TOP),
+                px(HOME_TITLE_H), px(TEXT_H1), UiTokens.SPEC_TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.PAGE_HOME_SUB, px(HOME_X), px(HOME_SUB_TOP),
+                px(HOME_SUB_H), px(TEXT_CAPTION), UiTokens.SPEC_TEXT_TERTIARY, false);
+        line(c, px(HOME_X), px(HOME_LINE_Y), px(HOME_X + HOME_LINE_W),
+                UiTokens.SPEC_BORDER_SUBTLE, px(2f));
 
         for (int i = 0; i < SettingsPage.CATEGORY_COUNT; i++) {
             drawNavItem(c, i);
         }
         /* 右栏列头：标明当前分类，双栏结构更明确。 */
-        text(c, SettingsPage.categoryTitle(category()), px(ROW_X), px(ROW_HEAD_TITLE_Y), px(28f),
+        textInBox(c, SettingsPage.categoryTitle(category), px(ROW_X),
+                px(ROW_HEAD_TITLE_TOP), px(ROW_HEAD_TITLE_H), px(TEXT_H2),
                 UiTokens.PRIMARY, true);
-        text(c, SettingsPage.categoryDesc(category()), px(ROW_X), px(ROW_HEAD_DESC_Y),
-                px(TEXT_SMALL), UiTokens.SPEC_TEXT_TERTIARY, false);
+        textInBox(c, SettingsPage.categoryDesc(category), px(ROW_X),
+                px(ROW_HEAD_DESC_TOP), px(ROW_HEAD_DESC_H), px(TEXT_BODY),
+                UiTokens.SPEC_TEXT_TERTIARY, false);
         for (int row = 0; row < rowCount(); row++) {
             drawSettingRow(c, row);
         }
-        text(c, SettingsPage.HOME_FOOT, px(FOOT_X), px(FOOT_Y), px(TEXT_SMALL),
-                UiTokens.SPEC_TEXT_MUTED, false);
+        textInBox(c, SettingsPage.HOME_FOOT, px(FOOT_X), px(FOOT_TOP), px(FOOT_H),
+                px(TEXT_CAPTION), UiTokens.SPEC_TEXT_MUTED, false);
     }
 
     private float navItemTop(int index) {
@@ -470,21 +588,25 @@ public final class SettingsScreen implements UpdateCenter.Listener {
 
     private void drawNavItem(Canvas c, int index) {
         boolean focused = focus == index;
-        boolean current = category() == index;
+        boolean current = category == index;
         float top = navItemTop(index);
         rect(c, px(NAV_X), px(top), px(NAV_X + NAV_W), px(top + NAV_ITEM_H),
                 focused ? UiTokens.SPEC_NAV_ACTIVE_FILL
                         : (current ? UiTokens.SURFACE : UiTokens.SPEC_SURFACE_ALT),
                 UiTokens.SPEC_RADIUS_LG);
-        if (focused) ring(c, px(NAV_X), px(top), px(NAV_X + NAV_W), px(top + NAV_ITEM_H),
-                UiTokens.SPEC_RADIUS_LG);
-        else strokeRect(c, px(NAV_X), px(top), px(NAV_X + NAV_W), px(top + NAV_ITEM_H),
-                UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_LG);
+        if (focused) {
+            ring(c, px(NAV_X), px(top), px(NAV_X + NAV_W), px(top + NAV_ITEM_H),
+                    UiTokens.SPEC_RADIUS_LG);
+        } else {
+            strokeRect(c, px(NAV_X), px(top), px(NAV_X + NAV_W), px(top + NAV_ITEM_H),
+                    UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_LG);
+        }
         int titleColor = current || focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_PRIMARY;
-        text(c, SettingsPage.categoryTitle(index), px(NAV_X + NAV_TITLE_DX), px(top + NAV_TITLE_DY),
-                px(30f), titleColor, true);
-        text(c, SettingsPage.categoryDesc(index), px(NAV_X + NAV_TITLE_DX), px(top + NAV_DESC_DY),
-                px(TEXT_DESC), UiTokens.SPEC_TEXT_SECONDARY, false);
+        textInBox(c, SettingsPage.categoryTitle(index), px(NAV_X + NAV_PAD_X),
+                px(top + NAV_TITLE_TOP), px(NAV_TITLE_H), px(TEXT_H2), titleColor, true);
+        textInBox(c, SettingsPage.categoryDesc(index), px(NAV_X + NAV_PAD_X),
+                px(top + NAV_DESC_TOP), px(NAV_DESC_H), px(TEXT_BODY),
+                UiTokens.SPEC_TEXT_SECONDARY, false);
     }
 
     private float rowTop(int row) {
@@ -497,44 +619,48 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         rect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + ROW_H),
                 focused ? UiTokens.SPEC_ELEVATED : UiTokens.SURFACE, UiTokens.SPEC_RADIUS_LG);
         if (focused) {
-            ring(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + ROW_H), UiTokens.SPEC_RADIUS_LG);
+            ring(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + ROW_H),
+                    UiTokens.SPEC_RADIUS_LG);
         } else {
             strokeRect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + ROW_H),
                     UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_LG);
         }
-        if (category() == SettingsPage.CATEGORY_UPDATE) {
+        float textX = px(ROW_X + ROW_PAD_X);
+        if (category == SettingsPage.CATEGORY_UPDATE) {
             /* 版本与更新分类下右栏唯一入口，OK 进入更新子页。 */
-            text(c, SettingsPage.CATEGORY_UPDATE_TITLE, px(ROW_X + ROW_TITLE_DX), px(top + ROW_TITLE_DY),
-                    px(TEXT_ROW), UiTokens.SPEC_TEXT_PRIMARY, true);
-            text(c, SettingsPage.CATEGORY_UPDATE_DESC, px(ROW_X + ROW_TITLE_DX), px(top + ROW_DESC_DY),
-                    px(TEXT_DESC), UiTokens.SPEC_TEXT_SECONDARY, false);
-            textRight(c, "v" + BuildConfig.VERSION_NAME, px(ROW_VALUE_RIGHT), px(top + ROW_DESC_DY),
-                    px(TEXT_VALUE), focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
-            text(c, "›", px(ROW_CHEVRON_X), px(top + ROW_DESC_DY), px(28f),
-                    UiTokens.SPEC_TEXT_MUTED, false);
+            textInBox(c, SettingsPage.CATEGORY_UPDATE_TITLE, textX, px(top + ROW_TITLE_TOP),
+                    px(ROW_TITLE_H), px(TEXT_ITEM), UiTokens.SPEC_TEXT_PRIMARY, true);
+            textInBox(c, SettingsPage.CATEGORY_UPDATE_DESC, textX, px(top + ROW_DESC_TOP),
+                    px(ROW_DESC_H), px(TEXT_BODY), UiTokens.SPEC_TEXT_SECONDARY, false);
+            textRightInBox(c, "v" + BuildConfig.VERSION_NAME, px(ROW_VALUE_RIGHT),
+                    px(top), px(ROW_H), px(TEXT_BODY),
+                    focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
+            textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+                    px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
             return;
         }
-        text(c, SettingsPage.title(row), px(ROW_X + ROW_TITLE_DX), px(top + ROW_TITLE_DY),
-                px(TEXT_ROW), UiTokens.SPEC_TEXT_PRIMARY, true);
-        text(c, SettingsPage.desc(row), px(ROW_X + ROW_TITLE_DX), px(top + ROW_DESC_DY),
-                px(TEXT_DESC), UiTokens.SPEC_TEXT_SECONDARY, false);
+        textInBox(c, SettingsPage.title(row), textX, px(top + ROW_TITLE_TOP),
+                px(ROW_TITLE_H), px(TEXT_ITEM), UiTokens.SPEC_TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.desc(row), textX, px(top + ROW_DESC_TOP),
+                px(ROW_DESC_H), px(TEXT_BODY), UiTokens.SPEC_TEXT_SECONDARY, false);
 
         String value = SettingsPage.homeValue(row, view.settingsSoundOn(), view.settingsKeyDebugOn(),
                 view.settingsPadStick(), view.settingsPhonePadOn(), view.settingsPhonePadStatus());
-        textRight(c, value, px(ROW_VALUE_RIGHT), px(top + ROW_DESC_DY), px(TEXT_VALUE),
+        textRightInBox(c, value, px(ROW_VALUE_RIGHT), px(top), px(ROW_H), px(TEXT_BODY),
                 focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
-        text(c, "›", px(ROW_CHEVRON_X), px(top + ROW_DESC_DY), px(28f),
-                UiTokens.SPEC_TEXT_MUTED, false);
+        textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+                px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
     }
 
     private void drawUpdate(Canvas c) {
-        text(c, SettingsPage.BREADCRUMB, px(UPD_X), px(UPD_BREAD_Y), px(TEXT_SMALL),
-                UiTokens.SPEC_TEXT_TERTIARY, false);
-        text(c, SettingsPage.PAGE_UPDATE_TITLE, px(UPD_X), px(UPD_TITLE_Y), px(TEXT_TITLE),
-                UiTokens.SPEC_TEXT_PRIMARY, true);
-        text(c, SettingsPage.PAGE_UPDATE_SUB, px(UPD_X), px(UPD_SUB_Y),
-                px(TEXT_SMALL), UiTokens.SPEC_TEXT_TERTIARY, false);
-        line(c, px(UPD_X), px(UPD_LINE_Y), px(UPD_X + UPD_LINE_W), UiTokens.SPEC_BORDER_SUBTLE, px(2f));
+        textInBox(c, SettingsPage.BREADCRUMB, px(UPD_X), px(UPD_BREAD_TOP), px(UPD_BREAD_H),
+                px(TEXT_CAPTION), UiTokens.SPEC_TEXT_TERTIARY, false);
+        textInBox(c, SettingsPage.PAGE_UPDATE_TITLE, px(UPD_X), px(UPD_TITLE_TOP),
+                px(UPD_TITLE_H), px(TEXT_H1), UiTokens.SPEC_TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.PAGE_UPDATE_SUB, px(UPD_X), px(UPD_SUB_TOP),
+                px(UPD_SUB_H), px(TEXT_CAPTION), UiTokens.SPEC_TEXT_TERTIARY, false);
+        line(c, px(UPD_X), px(UPD_LINE_Y), px(UPD_X + UPD_LINE_W),
+                UiTokens.SPEC_BORDER_SUBTLE, px(2f));
 
         drawUpdateLeftNav(c);
         drawCurrentVersionCard(c);
@@ -557,7 +683,7 @@ public final class SettingsScreen implements UpdateCenter.Listener {
     private float card2Height(UpdateState state) {
         if (!card2HasNotes(state)) return REL_H_COMPACT;
         int count = Math.min(state.release.notes.size(), ReleaseInfo.MAX_NOTES);
-        return REL_NOTE_DY + count * REL_NOTE_STEP + 40f;
+        return REL_NOTE_TOP + count * REL_NOTE_STEP + 56f;
     }
 
     /* 更新设置卡片紧贴上一张卡片，卡片被隐藏时不留空档。 */
@@ -566,17 +692,34 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         return card2Top() + card2Height(state) + CARD3_GAP;
     }
 
+    /**
+     * 更新子页左栏：父级「通用与操作」是返回入口（按左聚焦、OK / 返回回首页），
+     * 当前页「版本与更新」用主色实心项标明所在位置；焦点框只画在返回入口上。
+     */
     private void drawUpdateLeftNav(Canvas c) {
-        text(c, SettingsPage.CATEGORY_GENERAL_TITLE, px(UPD_LEFT), px(UPD_BACK_LABEL_Y), px(28f),
-                UiTokens.SPEC_TEXT_TERTIARY, false);
-        rect(c, px(UPD_PILL_X), px(UPD_PILL_Y), px(UPD_PILL_X + UPD_PILL_W),
-                px(UPD_PILL_Y + UPD_PILL_H), UiTokens.PRIMARY, UiTokens.SPEC_RADIUS_SM);
-        if (updateFocus == SettingsPage.FOCUS_BACK) {
-            ring(c, px(UPD_PILL_X), px(UPD_PILL_Y), px(UPD_PILL_X + UPD_PILL_W),
-                    px(UPD_PILL_Y + UPD_PILL_H), UiTokens.SPEC_RADIUS_SM);
+        boolean backFocused = updateFocus == SettingsPage.FOCUS_BACK;
+        rect(c, px(UPD_LEFT), px(UPD_SIDE_BACK_Y), px(UPD_LEFT + UPD_SIDE_W),
+                px(UPD_SIDE_BACK_Y + UPD_SIDE_ITEM_H),
+                backFocused ? UiTokens.SPEC_ELEVATED : UiTokens.SPEC_SURFACE_ALT,
+                UiTokens.SPEC_RADIUS_LG);
+        if (backFocused) {
+            ring(c, px(UPD_LEFT), px(UPD_SIDE_BACK_Y), px(UPD_LEFT + UPD_SIDE_W),
+                    px(UPD_SIDE_BACK_Y + UPD_SIDE_ITEM_H), UiTokens.SPEC_RADIUS_LG);
+        } else {
+            strokeRect(c, px(UPD_LEFT), px(UPD_SIDE_BACK_Y), px(UPD_LEFT + UPD_SIDE_W),
+                    px(UPD_SIDE_BACK_Y + UPD_SIDE_ITEM_H), UiTokens.OUTLINE,
+                    UiTokens.SPEC_RADIUS_LG);
         }
-        text(c, SettingsPage.CATEGORY_UPDATE_TITLE, px(UPD_LEFT), px(UPD_ACTIVE_TEXT_Y), px(28f),
-                UiTokens.SPEC_TEXT_PRIMARY, true);
+        textCenterInBox(c, SettingsPage.CATEGORY_GENERAL_TITLE,
+                px(UPD_LEFT + UPD_SIDE_W / 2f), px(UPD_SIDE_BACK_Y), px(UPD_SIDE_ITEM_H),
+                px(TEXT_BODY), backFocused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
+
+        rect(c, px(UPD_LEFT), px(UPD_SIDE_ACTIVE_Y), px(UPD_LEFT + UPD_SIDE_W),
+                px(UPD_SIDE_ACTIVE_Y + UPD_SIDE_ITEM_H), UiTokens.PRIMARY,
+                UiTokens.SPEC_RADIUS_LG);
+        textCenterInBox(c, SettingsPage.CATEGORY_UPDATE_TITLE,
+                px(UPD_LEFT + UPD_SIDE_W / 2f), px(UPD_SIDE_ACTIVE_Y), px(UPD_SIDE_ITEM_H),
+                px(TEXT_ITEM), UiTokens.SPEC_TEXT_PRIMARY, true);
     }
 
     private void card(Canvas c, float top, float height) {
@@ -590,23 +733,28 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         card(c, CARD1_Y, CARD1_H);
         rect(c, px(ICON_X), px(ICON_Y), px(ICON_X + ICON_SIZE), px(ICON_Y + ICON_SIZE),
                 UiTokens.PRIMARY, UiTokens.SPEC_RADIUS_LG);
-        textCenter(c, "v", px(ICON_X + ICON_SIZE / 2f), px(ICON_Y + 24f),
-                px(28f), UiTokens.SPEC_TEXT_PRIMARY, true);
-        text(c, "当前版本", px(VER_TEXT_X), px(VER_TITLE_Y), px(TEXT_DESC),
-                UiTokens.SPEC_TEXT_TERTIARY, false);
-        text(c, localVersionText(), px(VER_TEXT_X), px(VER_VALUE_Y), px(TEXT_ROW),
-                UiTokens.SPEC_TEXT_PRIMARY, true);
+        textCenterInBox(c, "v", px(ICON_X + ICON_SIZE / 2f), px(ICON_Y), px(ICON_SIZE),
+                px(TEXT_H2), UiTokens.SPEC_TEXT_PRIMARY, true);
+        textInBox(c, "当前版本", px(VER_TEXT_X), px(VER_LABEL_TOP), px(VER_LABEL_H),
+                px(TEXT_CAPTION), UiTokens.SPEC_TEXT_TERTIARY, false);
+        textInBox(c, localVersionText(), px(VER_TEXT_X), px(VER_VALUE_TOP), px(VER_VALUE_H),
+                px(TEXT_H2), UiTokens.SPEC_TEXT_PRIMARY, true);
         UpdateState state = center.state();
-        text(c, SettingsPage.statusLine(state, center.lastCheckText()), px(VER_TEXT_X),
-                px(VER_STATUS_Y), px(TEXT_SMALL), statusColor(state), false);
+        textInBox(c, SettingsPage.statusLine(state, center.lastCheckText()), px(VER_TEXT_X),
+                px(VER_STATUS_TOP), px(VER_STATUS_H), px(TEXT_CAPTION), statusColor(state), false);
 
         boolean focused = updateFocus == SettingsPage.FOCUS_CHECK;
         rect(c, px(CHECK_X), px(CHECK_Y), px(CHECK_X + CHECK_W), px(CHECK_Y + CHECK_H),
                 focused ? UiTokens.SPEC_ELEVATED : UiTokens.SURFACE, UiTokens.SPEC_RADIUS_LG);
-        strokeRect(c, px(CHECK_X), px(CHECK_Y), px(CHECK_X + CHECK_W), px(CHECK_Y + CHECK_H),
-                focused ? UiTokens.PRIMARY : UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_LG);
-        textCenter(c, SettingsPage.checkButtonText(state), px(CHECK_X + CHECK_W / 2f),
-                px(CHECK_Y + 32f), px(TEXT_BTN),
+        if (focused) {
+            ring(c, px(CHECK_X), px(CHECK_Y), px(CHECK_X + CHECK_W), px(CHECK_Y + CHECK_H),
+                    UiTokens.SPEC_RADIUS_LG);
+        } else {
+            strokeRect(c, px(CHECK_X), px(CHECK_Y), px(CHECK_X + CHECK_W),
+                    px(CHECK_Y + CHECK_H), UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_LG);
+        }
+        textCenterInBox(c, SettingsPage.checkButtonText(state), px(CHECK_X + CHECK_W / 2f),
+                px(CHECK_Y), px(CHECK_H), px(TEXT_ITEM),
                 focused ? UiTokens.SPEC_TEXT_PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
     }
 
@@ -635,15 +783,15 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         float cardTop = card2Top();
         boolean hasNotes = card2HasNotes(state);
         float cardHeight = card2Height(state);
-        /* 说明为空时卡片高度直接收缩，说明区隐藏，infoY 贴着卡片底部，不留空白。 */
-        float infoY = cardTop + cardHeight - 46f;
+        float infoY = cardTop + cardHeight - REL_BOTTOM_PAD - REL_INFO_H;
         card(c, cardTop, cardHeight);
         int labelColor = state.phase == UpdatePhase.FAILED ? UiTokens.ERROR
                 : (state.phase == UpdatePhase.READY ? UiTokens.SUCCESS : UiTokens.PRIMARY);
-        text(c, SettingsPage.releaseLabel(state), px(CARD2_TEXT_X), px((cardTop + REL_LABEL_DY)),
-                px(TEXT_DESC), labelColor, true);
-        text(c, state.versionLabel(), px(CARD2_TEXT_X), px(cardTop + REL_TITLE_DY), px(TEXT_ROW),
-                UiTokens.SPEC_TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.releaseLabel(state), px(CARD2_TEXT_X),
+                px(cardTop + REL_LABEL_TOP), px(REL_LABEL_H), px(TEXT_CAPTION),
+                labelColor, true);
+        textInBox(c, state.versionLabel(), px(CARD2_TEXT_X), px(cardTop + REL_TITLE_TOP),
+                px(REL_TITLE_H), px(TEXT_H2), UiTokens.SPEC_TEXT_PRIMARY, true);
 
         String meta;
         if (state.phase == UpdatePhase.DOWNLOADING) {
@@ -652,48 +800,50 @@ public final class SettingsScreen implements UpdateCenter.Listener {
             meta = state.sizeText() + "  ·  " + state.publishedText() + "  ·  "
                     + state.diffText(BuildConfig.VERSION_NAME);
         }
-        text(c, meta, px(CARD2_TEXT_X), px(cardTop + REL_META_DY), px(TEXT_SMALL),
-                UiTokens.SPEC_TEXT_TERTIARY, false);
+        textInBox(c, meta, px(CARD2_TEXT_X), px(cardTop + REL_META_TOP),
+                px(REL_META_H), px(TEXT_CAPTION), UiTokens.SPEC_TEXT_TERTIARY, false);
 
         if (hasNotes) {
             int line = 0;
             for (String note : state.release.notes) {
-                text(c, "·  " + note, px(CARD2_TEXT_X), px(cardTop + REL_NOTE_DY + line * REL_NOTE_STEP),
-                        px(TEXT_DESC), UiTokens.SPEC_TEXT_SECONDARY, false);
+                textInBox(c, "·  " + note, px(CARD2_TEXT_X),
+                        px(cardTop + REL_NOTE_TOP + line * REL_NOTE_STEP),
+                        px(REL_NOTE_H), px(TEXT_BODY), UiTokens.SPEC_TEXT_SECONDARY, false);
                 line++;
                 if (line >= ReleaseInfo.MAX_NOTES) break;
             }
         }
 
         if (state.phase == UpdatePhase.DOWNLOADING) {
-            float barW = 1120f;
-            rect(c, px(CARD2_TEXT_X), px(infoY), px(CARD2_TEXT_X + barW),
-                    px(infoY + 16f), UiTokens.SPEC_ELEVATED, 8f);
+            float barTop = infoY + (REL_INFO_H - PROGRESS_H) / 2f;
+            rect(c, px(CARD2_TEXT_X), px(barTop), px(CARD2_TEXT_X + PROGRESS_W),
+                    px(barTop + PROGRESS_H), UiTokens.SPEC_ELEVATED, 8f);
             float fill = Math.max(0f, Math.min(1f, state.percent() / 100f));
             if (fill > 0f) {
-                rect(c, px(CARD2_TEXT_X), px(infoY),
-                        px(CARD2_TEXT_X + barW * fill), px(infoY + 16f),
+                rect(c, px(CARD2_TEXT_X), px(barTop),
+                        px(CARD2_TEXT_X + PROGRESS_W * fill), px(barTop + PROGRESS_H),
                         UiTokens.PRIMARY, 8f);
             }
         } else {
-            text(c, "安装包大小 " + UpdateState.formatBytes(releaseSize(state))
-                    + "  ·  签名校验 通过", px(CARD2_TEXT_X), px(infoY),
-                    px(TEXT_SMALL), UiTokens.SPEC_TEXT_MUTED, false);
+            textInBox(c, "安装包大小 " + UpdateState.formatBytes(releaseSize(state))
+                    + "  ·  签名校验 通过", px(CARD2_TEXT_X), px(infoY), px(REL_INFO_H),
+                    px(TEXT_CAPTION), UiTokens.SPEC_TEXT_MUTED, false);
         }
 
-        line(c, px(ACTION_DIV_X), px(cardTop + 24f), px(ACTION_DIV_X),
-                UiTokens.OUTLINE, px(2f), px(cardTop + cardHeight - 24f));
+        line(c, px(ACTION_DIV_X), px(cardTop + 24f), px(ACTION_DIV_X), UiTokens.OUTLINE,
+                px(2f), px(cardTop + cardHeight - 24f));
 
         boolean focused = updateFocus == SettingsPage.FOCUS_ACTION;
         boolean enabled = SettingsPage.actionEnabled(state);
-        rect(c, px(ACTION_X), px((cardTop + ACTION_DY)), px(ACTION_X + ACTION_W), px((cardTop + ACTION_DY) + ACTION_H),
+        float actionTop = cardTop + (cardHeight - ACTION_H) / 2f;
+        rect(c, px(ACTION_X), px(actionTop), px(ACTION_X + ACTION_W), px(actionTop + ACTION_H),
                 enabled ? UiTokens.PRIMARY : UiTokens.SPEC_ELEVATED, UiTokens.SPEC_RADIUS_LG);
         if (focused) {
-            ring(c, px(ACTION_X), px((cardTop + ACTION_DY)), px(ACTION_X + ACTION_W),
-                    px((cardTop + ACTION_DY) + ACTION_H), UiTokens.SPEC_RADIUS_LG);
+            ring(c, px(ACTION_X), px(actionTop), px(ACTION_X + ACTION_W),
+                    px(actionTop + ACTION_H), UiTokens.SPEC_RADIUS_LG);
         }
-        textCenter(c, SettingsPage.actionText(state), px(ACTION_X + ACTION_W / 2f),
-                px(cardTop + ACTION_DY + 34f), px(TEXT_BTN),
+        textCenterInBox(c, SettingsPage.actionText(state), px(ACTION_X + ACTION_W / 2f),
+                px(actionTop), px(ACTION_H), px(TEXT_ITEM),
                 enabled ? UiTokens.SPEC_TEXT_PRIMARY : UiTokens.SPEC_TEXT_TERTIARY, true);
     }
 
@@ -705,68 +855,79 @@ public final class SettingsScreen implements UpdateCenter.Listener {
     private void drawUpdateSettingsCard(Canvas c) {
         float cardTop = card3Top(center.state());
         card(c, cardTop, CARD3_H);
-        text(c, SettingsPage.TEXT_CHANNEL_TITLE, px(CARD2_TEXT_X), px(cardTop + CH_TITLE_DY),
-                px(28f), UiTokens.SPEC_TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.TEXT_CHANNEL_TITLE, px(CARD2_TEXT_X),
+                px(cardTop + CH_TITLE_TOP), px(CH_TITLE_H), px(TEXT_H2),
+                UiTokens.SPEC_TEXT_PRIMARY, true);
 
         boolean channelFocused = updateFocus == SettingsPage.FOCUS_CHANNEL;
-        rect(c, px(SEG_X), px(cardTop + SEG_DY), px(SEG_X + SEG_W), px(cardTop + SEG_DY + SEG_H), UiTokens.BACKGROUND,
-                UiTokens.SPEC_RADIUS_PILL);
-        strokeRect(c, px(SEG_X), px(cardTop + SEG_DY), px(SEG_X + SEG_W), px(cardTop + SEG_DY + SEG_H),
-                channelFocused ? UiTokens.PRIMARY : UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_PILL);
+        rect(c, px(SEG_X), px(cardTop + SEG_TOP), px(SEG_X + SEG_W), px(cardTop + SEG_TOP + SEG_H),
+                UiTokens.BACKGROUND, UiTokens.SPEC_RADIUS_PILL);
+        if (channelFocused) {
+            ring(c, px(SEG_X), px(cardTop + SEG_TOP), px(SEG_X + SEG_W),
+                    px(cardTop + SEG_TOP + SEG_H), UiTokens.SPEC_RADIUS_PILL);
+        } else {
+            strokeRect(c, px(SEG_X), px(cardTop + SEG_TOP), px(SEG_X + SEG_W),
+                    px(cardTop + SEG_TOP + SEG_H), UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_PILL);
+        }
 
         UpdateChannel channel = center.channel();
         boolean stable = channel == UpdateChannel.STABLE;
-        float activeX = stable ? SEG_X + 5f : SEG_X + 5f + SEG_ACTIVE_W;
-        rect(c, px(activeX), px(cardTop + SEG_DY + 5f), px(activeX + SEG_ACTIVE_W), px(cardTop + SEG_DY + SEG_H - 5f),
+        float activeX = stable ? SEG_X + SEG_PAD : SEG_X + SEG_PAD + SEG_ACTIVE_W;
+        rect(c, px(activeX), px(cardTop + SEG_TOP + SEG_PAD),
+                px(activeX + SEG_ACTIVE_W), px(cardTop + SEG_TOP + SEG_H - SEG_PAD),
                 UiTokens.PRIMARY, UiTokens.SPEC_RADIUS_PILL);
         /* Beta 阶段不可选：文字压暗并给「暂未开放」，不隐藏（设计稿两个选项都画了）。 */
-        text(c, UpdateChannel.OPTION_STABLE, px(SEG_X + 22f), px(cardTop + SEG_DY + 37f),
-                px(TEXT_DESC), stable ? UiTokens.SPEC_TEXT_PRIMARY
-                        : UiTokens.SPEC_TEXT_MUTED, stable);
-        text(c, UpdateChannel.OPTION_BETA, px(SEG_X + SEG_ACTIVE_W + 22f), px(cardTop + SEG_DY + 37f),
-                px(TEXT_DESC), !stable ? UiTokens.SPEC_TEXT_PRIMARY
-                        : UiTokens.SPEC_TEXT_MUTED, !stable);
+        float segTextTop = cardTop + SEG_TOP + SEG_PAD;
+        float segTextH = SEG_H - SEG_PAD * 2f;
+        textCenterInBox(c, UpdateChannel.OPTION_STABLE,
+                px(SEG_X + SEG_PAD + SEG_ACTIVE_W / 2f), px(segTextTop), px(segTextH),
+                px(TEXT_BODY), stable ? UiTokens.SPEC_TEXT_PRIMARY : UiTokens.SPEC_TEXT_MUTED, true);
+        textCenterInBox(c, UpdateChannel.OPTION_BETA,
+                px(SEG_X + SEG_PAD + SEG_ACTIVE_W * 1.5f), px(segTextTop), px(segTextH),
+                px(TEXT_BODY), !stable ? UiTokens.SPEC_TEXT_PRIMARY : UiTokens.SPEC_TEXT_MUTED, true);
         String note = SettingsPage.channelNote(UpdateChannel.BETA);
-        text(c, SettingsPage.TEXT_CHANNEL_HINT + (note.isEmpty() ? "" : "  ·  Beta " + note),
-                px(SEG_X), px(cardTop + CH_HINT_DY), px(TEXT_SMALL), UiTokens.SPEC_TEXT_MUTED, false);
+        textInBox(c, SettingsPage.TEXT_CHANNEL_HINT + (note.isEmpty() ? "" : "  ·  Beta " + note),
+                px(SEG_X), px(cardTop + CH_HINT_TOP), px(CH_HINT_H), px(TEXT_CAPTION),
+                UiTokens.SPEC_TEXT_MUTED, false);
 
-        line(c, px(1032f), px(cardTop + 28f), px(1032f), UiTokens.OUTLINE, px(2f),
-                px(cardTop + CARD3_H - 28f));
+        line(c, px(1032f), px(cardTop + 24f), px(1032f), UiTokens.OUTLINE, px(2f),
+                px(cardTop + CARD3_H - 24f));
 
-        text(c, SettingsPage.TEXT_AUTO_TITLE, px(AUTO_X), px(cardTop + AUTO_TITLE_DY), px(28f),
-                UiTokens.SPEC_TEXT_PRIMARY, true);
-        text(c, SettingsPage.TEXT_AUTO_HINT, px(AUTO_X), px(cardTop + AUTO_HINT_DY),
-                px(TEXT_SMALL), UiTokens.SPEC_TEXT_MUTED, false);
+        textInBox(c, SettingsPage.TEXT_AUTO_TITLE, px(AUTO_X), px(cardTop + AUTO_TITLE_TOP),
+                px(AUTO_TITLE_H), px(TEXT_H2), UiTokens.SPEC_TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.TEXT_AUTO_HINT, px(AUTO_X), px(cardTop + AUTO_HINT_TOP),
+                px(AUTO_HINT_H), px(TEXT_CAPTION), UiTokens.SPEC_TEXT_MUTED, false);
 
         boolean auto = center.autoCheck();
-        rect(c, px(TOGGLE_X), px(cardTop + TOGGLE_DY), px(TOGGLE_X + TOGGLE_W), px(cardTop + TOGGLE_DY + TOGGLE_H),
+        rect(c, px(TOGGLE_X), px(cardTop + TOGGLE_TOP),
+                px(TOGGLE_X + TOGGLE_W), px(cardTop + TOGGLE_TOP + TOGGLE_H),
                 auto ? UiTokens.PRIMARY : UiTokens.SPEC_ELEVATED, UiTokens.SPEC_RADIUS_PILL);
         float knobX = auto ? TOGGLE_X + TOGGLE_W - 5f - 36f : TOGGLE_X + 5f;
-        rect(c, px(knobX), px(cardTop + TOGGLE_DY + 5f), px(knobX + 36f), px(cardTop + TOGGLE_DY + TOGGLE_H - 5f),
+        rect(c, px(knobX), px(cardTop + TOGGLE_TOP + 5f),
+                px(knobX + 36f), px(cardTop + TOGGLE_TOP + TOGGLE_H - 5f),
                 auto ? UiTokens.SPEC_TEXT_PRIMARY : UiTokens.SPEC_TEXT_TERTIARY,
                 UiTokens.SPEC_RADIUS_PILL);
         if (updateFocus == SettingsPage.FOCUS_AUTO) {
-            ring(c, px(TOGGLE_X - 8f), px(cardTop + TOGGLE_DY - 8f), px(TOGGLE_X + TOGGLE_W + 8f),
-                    px(cardTop + TOGGLE_DY + TOGGLE_H + 8f), UiTokens.SPEC_RADIUS_PILL);
+            ring(c, px(TOGGLE_X - 8f), px(cardTop + TOGGLE_TOP - 8f),
+                    px(TOGGLE_X + TOGGLE_W + 8f), px(cardTop + TOGGLE_TOP + TOGGLE_H + 8f),
+                    UiTokens.SPEC_RADIUS_PILL);
         }
 
-        line(c, px(AUTO_X), px(cardTop + AUTO_DIV_DY), px(CARD_RIGHT - 40f), UiTokens.OUTLINE, px(2f),
-                px(cardTop + AUTO_DIV_DY));
-        text(c, SettingsPage.TEXT_PROXY_TITLE, px(AUTO_X), px(cardTop + PROXY_TITLE_DY),
-                px(28f), UiTokens.SPEC_TEXT_PRIMARY, true);
-        textRight(c, view.settingsAcceleratorText(), px(PROXY_VALUE_RIGHT), px(cardTop + PROXY_TITLE_DY),
-                px(TEXT_VALUE), UiTokens.SPEC_TEXT_SECONDARY, false);
-        text(c, "›", px(PROXY_CHEVRON_X), px(cardTop + PROXY_TITLE_DY), px(28f),
-                UiTokens.SPEC_TEXT_MUTED, false);
-        if (updateFocus == SettingsPage.FOCUS_PROXY) {
-            ring(c, px(AUTO_X - 16f), px(cardTop + AUTO_DIV_DY + 4f), px(CARD_RIGHT - 20f), px(cardTop + CARD3_H - 8f),
-                    UiTokens.SPEC_RADIUS_MD);
+        line(c, px(AUTO_X), px(cardTop + AUTO_DIV_Y), px(PROXY_ROW_RIGHT),
+                UiTokens.OUTLINE, px(2f), px(cardTop + AUTO_DIV_Y));
+        boolean proxyFocused = updateFocus == SettingsPage.FOCUS_PROXY;
+        float proxyTop = cardTop + PROXY_ROW_TOP;
+        if (proxyFocused) {
+            ring(c, px(PROXY_ROW_X), px(proxyTop), px(PROXY_ROW_RIGHT),
+                    px(proxyTop + PROXY_ROW_H), UiTokens.SPEC_RADIUS_SM);
         }
-    }
-
-    /** 首页右侧行所属分类：设计稿只有「通用与操作」带可操作的行，固定为 0。 */
-    private int category() {
-        return category;
+        textInBox(c, SettingsPage.TEXT_PROXY_TITLE, px(AUTO_X), px(proxyTop), px(PROXY_ROW_H),
+                px(TEXT_H2), UiTokens.SPEC_TEXT_PRIMARY, true);
+        textRightInBox(c, view.settingsAcceleratorText(), px(PROXY_VALUE_RIGHT), px(proxyTop),
+                px(PROXY_ROW_H), px(TEXT_BODY),
+                proxyFocused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
+        textCenterInBox(c, "›", px(PROXY_CHEVRON_CENTER_X), px(proxyTop), px(PROXY_ROW_H),
+                px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
     }
 
     /* ---------------- 基础绘制 ---------------- */
@@ -787,19 +948,26 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         c.drawRoundRect(l, t, r, b, radius, radius, paint);
     }
 
+    /** 普通描边按 Inside 向内收，不占用内容区（规范 §3.3 的对齐口径）。 */
     private void strokeRect(Canvas c, float l, float t, float r, float b, int color, float radius) {
+        float sw = Math.max(1f, px(2f));
+        float half = sw / 2f;
         paint.setStyle(Paint.Style.STROKE);
-        
-        paint.setStrokeWidth(Math.max(1f, px(2f)));
+        paint.setStrokeWidth(sw);
         paint.setColor(color);
-        c.drawRoundRect(l, t, r, b, radius, radius, paint);
+        float rad = Math.max(0f, radius - half);
+        c.drawRoundRect(l + half, t + half, r - half, b - half, rad, rad, paint);
     }
 
+    /** 焦点描边 4px 按 Outside 外扩绘制（规范 §3.3）。 */
     private void ring(Canvas c, float l, float t, float r, float b, float radius) {
+        float sw = UiTokens.SPEC_FOCUS_STROKE;
+        float half = sw / 2f;
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(UiTokens.SPEC_FOCUS_STROKE);
+        paint.setStrokeWidth(sw);
         paint.setColor(UiTokens.PRIMARY);
-        c.drawRoundRect(l, t, r, b, radius, radius, paint);
+        float rad = radius + half;
+        c.drawRoundRect(l - half, t - half, r + half, b + half, rad, rad, paint);
     }
 
     private void line(Canvas c, float x1, float y1, float x2, int color, float width) {
@@ -813,39 +981,38 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         c.drawLine(x1, y1, x2, y2, paint);
     }
 
-    private void text(Canvas c, String value, float left, float top, float size, int color,
-            boolean bold) {
-        if (value == null || value.isEmpty()) return;
+    private void styleText(float size, int color, Paint.Align align, boolean bold) {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
         paint.setTextSize(size);
-        paint.setTextAlign(Paint.Align.LEFT);
+        paint.setTextAlign(align);
         paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        Paint.FontMetrics fm = paint.getFontMetrics();
-        c.drawText(value, left, top - fm.ascent, paint);
     }
 
-    private void textRight(Canvas c, String value, float right, float top, float size, int color,
-            boolean bold) {
-        if (value == null || value.isEmpty()) return;
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(color);
-        paint.setTextSize(size);
-        paint.setTextAlign(Paint.Align.RIGHT);
-        paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+    /** 以字体度量把文字垂直居中到 [top, top + height] 的盒子里，避免不同字重/字号基线跳位。 */
+    private float baselineInBox(float top, float height) {
         Paint.FontMetrics fm = paint.getFontMetrics();
-        c.drawText(value, right, top - fm.ascent, paint);
+        return top + height / 2f - (fm.ascent + fm.descent) / 2f;
     }
 
-    private void textCenter(Canvas c, String value, float centerX, float top, float size, int color,
-            boolean bold) {
+    private void textInBox(Canvas c, String value, float left, float top, float height,
+            float size, int color, boolean bold) {
         if (value == null || value.isEmpty()) return;
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(color);
-        paint.setTextSize(size);
-        paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        Paint.FontMetrics fm = paint.getFontMetrics();
-        c.drawText(value, centerX, top - fm.ascent, paint);
+        styleText(size, color, Paint.Align.LEFT, bold);
+        c.drawText(value, left, baselineInBox(top, height), paint);
+    }
+
+    private void textRightInBox(Canvas c, String value, float right, float top, float height,
+            float size, int color, boolean bold) {
+        if (value == null || value.isEmpty()) return;
+        styleText(size, color, Paint.Align.RIGHT, bold);
+        c.drawText(value, right, baselineInBox(top, height), paint);
+    }
+
+    private void textCenterInBox(Canvas c, String value, float centerX, float top, float height,
+            float size, int color, boolean bold) {
+        if (value == null || value.isEmpty()) return;
+        styleText(size, color, Paint.Align.CENTER, bold);
+        c.drawText(value, centerX, baselineInBox(top, height), paint);
     }
 }

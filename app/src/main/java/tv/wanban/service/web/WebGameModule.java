@@ -150,18 +150,20 @@ public final class WebGameModule {
     /**
      * 确认键按下时要注入的键序。每款网页游戏的操作方式不同，不能共用一套：
      * GamesOnTV 是方向键导航 + Enter 确认；Surf 与 小恐龙 用 Space，小恐龙的行为保持不变。
+     *
+     * <p>交互协议步骤 3：确认键序改由内容声明 {@code input.web.confirmKeys} 派生，
+     * 本方法只做旧签名兼容转发，不再按 gameId 写 switch；新增网页应用只改注册处声明。
      */
     public static String[] confirmKeys(int gameId) {
-        switch (gameId) {
-            case GAMES_ON_TV_ID: return new String[]{KEY_ENTER};
-            /* v0.4.0.1: 快手 PC 版是滚动信息流，确认键当"下一条"用（PC 上 ArrowDown 就是往下翻）。 */
-            case KUAISHOU_ID: return new String[]{KEY_DOWN};
-            /* v0.4.0.3: 离线页三种键（Enter / Space / 23）都认，注入 Enter 与页面自身键一致。 */
-            case RHYTHM_TV_ID: return new String[]{KEY_ENTER};
-            case SURF_ID: return new String[]{KEY_SPACE};
-            case DINO_ID:
-            default: return new String[]{KEY_SPACE};
-        }
+        tv.wanban.sdk.InputSpec.Web web = tv.wanban.sdk.InputSpec.of(gameId).web();
+        if (web == null || web.confirmKeys.isEmpty()) return new String[]{KEY_SPACE};
+        return web.confirmKeys.toArray(new String[0]);
+    }
+
+    /** 网页应用输入档位（{@code dpad} / {@code pointer}），同样来自 {@code input.web.profile} 声明。 */
+    public static String webProfile(int gameId) {
+        tv.wanban.sdk.InputSpec.Web web = tv.wanban.sdk.InputSpec.of(gameId).web();
+        return web == null ? "" : web.profile;
     }
 
     /** KeyboardEvent 里用的数值键码，必须和键名成对，否则页面听不到。 */
