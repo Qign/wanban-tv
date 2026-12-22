@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.hall.GameCatalog;
 import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.nes.NesRom;
@@ -12,9 +11,13 @@ import tv.wanban.service.web.WebGameModule;
 import tv.wanban.apps.builtin.RemoteGameModule;
 
 /**
- * Single source of truth for the 13 built-in games plus the registration port
+ * Single source of truth for the built-in games plus the registration port
  * the L2 engine will use. {@link GameCatalog} is kept as a thin facade so the
  * existing call sites stay untouched.
+ *
+ * <p>v0.4.2: 内置 Java 小游戏（id 1-8、11-13）整体移出主包，归档到《待分发》目录，
+ * 原 id 永久作废不再复用；注册表只剩内嵌网页应用（9 / 16 / 18 / 21 / 22）与
+ * 运行时按需加入的在线 FC 图书馆条目。
  *
  * <p>B2: every game also declares the virtual-pad keys it really reads, so the
  * phone pad is driven by the declaration and never by a per-game id switch.
@@ -80,64 +83,27 @@ public final class GameRegistry {
     private void registerBuiltIns() {
         final int RM = GameMetadata.DEV_REMOTE, KB = GameMetadata.DEV_KEYBOARD;
         final int GP = GameMetadata.DEV_GAMEPAD, MS = GameMetadata.DEV_MOUSE;
-        final int CENTERED = GameMetadata.LAYOUT_CENTERED, IMMERSIVE = GameMetadata.LAYOUT_IMMERSIVE;
+        final int IMMERSIVE = GameMetadata.LAYOUT_IMMERSIVE;
         final int DPAD = GameMetadata.NEED_DPAD, OK = GameMetadata.NEED_CONFIRM;
-        final int HOLD = GameMetadata.NEED_SIMULTANEOUS, EXTRA = GameMetadata.NEED_EXTRA_ACTION;
-        final int SECOND = GameMetadata.NEED_SECOND_ACTION;
-        // B2 pad declarations: only the keys each game actually consumes.
+        final int HOLD = GameMetadata.NEED_SIMULTANEOUS, SECOND = GameMetadata.NEED_SECOND_ACTION;
         final int P_DPAD = GameMetadata.PAD_DPAD, P_OK = GameMetadata.PAD_CONFIRM;
         final int P_SECOND = GameMetadata.PAD_SECOND, P_START = GameMetadata.PAD_START;
         final int P_SELECT = GameMetadata.PAD_SELECT;
 
-        // 1 贪吃蛇：局内状态仍在 ArcadeView，模块位留待 A3 抽取
-        register(new GameMetadata(1, "贪吃蛇", "S", RM | KB | GP, CENTERED, DPAD | OK, null,
-                GameMetadata.pad(P_DPAD | P_OK, "暂停")));
-        // 2 坦克大战：遥控器不是基线设备（只认手柄/键盘来源）；键盘 J 是既有开火快捷键
-        GameMetadata tanks = new GameMetadata(2, "坦克大战", "T", KB | GP, IMMERSIVE, DPAD | OK | HOLD, null,
-                GameMetadata.pad(P_DPAD | P_OK | P_START, "开火", "暂停"));
-        register(tanks, InputSpec.fromMetadata(tanks).toBuilder()
-                .keymap(InputActions.CONFIRM, "keyboard:j").build());
-        // 3 俄罗斯方块：多一个「直落」，声明为第二个动作键；方向键沿用既有连发
-        GameMetadata tetris = new GameMetadata(3, "俄罗斯方块", "方", RM | KB | GP, CENTERED, DPAD | OK | EXTRA,
-                RemoteGameModule.class,
-                GameMetadata.pad(P_DPAD | P_OK | P_SECOND | P_START, "旋转", "直落",
-                        GameMetadata.SECOND_KEY_SPACE, "暂停"));
-        register(tetris, InputSpec.fromMetadata(tetris).toBuilder()
-                .repeat(InputActions.MOVES).build());
-        register(new GameMetadata(4, "2048", "2048", RM | KB | GP, CENTERED, DPAD | OK,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK, "重开")));
-        register(new GameMetadata(5, "打砖块", "球", RM | KB | GP | MS, IMMERSIVE, DPAD | OK | HOLD,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK | P_START, "发球", "暂停")));
-        // 6 五子棋：方向键沿用既有连发
-        GameMetadata gomoku = new GameMetadata(6, "五子棋", "五", RM | KB | GP | MS, CENTERED, DPAD | OK,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK, "落子"));
-        register(gomoku, InputSpec.fromMetadata(gomoku).toBuilder()
-                .repeat(InputActions.MOVES).build());
-        register(new GameMetadata(7, "推箱子", "箱", RM | KB | GP, CENTERED, DPAD | OK,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK, "撤回")));
-        // 8 斗地主 · 练习：B 是「过牌」第二动作（不是取消）；方向键沿用既有连发
-        GameMetadata landlord = new GameMetadata(8, "斗地主 · 练习", "牌", RM | KB | GP | MS, CENTERED, DPAD | OK,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK, "出牌"));
-        register(landlord, InputSpec.fromMetadata(landlord).toBuilder()
-                .repeat(InputActions.MOVES)
-                .keymap(InputActions.SECONDARY, "keyboard:b", "remote:button_b", "gamepad:button_b")
-                .build());
-        // 9 小恐龙：遥控器上方向键与键盘 W 都是「跳跃（确认）」
-        GameMetadata dino = new GameMetadata(9, "小恐龙", "恐", RM | KB | GP | MS, IMMERSIVE, DPAD | OK | HOLD,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK | P_START, "跳跃", "暂停"));
+        /* 1-8、11-13：内置 Java 小游戏（贪吃蛇、坦克大战、俄罗斯方块、2048、打砖块、五子棋、
+           推箱子、斗地主·练习、天天过马路、飞机大战、黄金矿工）已于 v0.4.2 移出主包，
+           源码归档在 D:\AI\待分发。这些 id 永久作废，不再注册，也不复用给新内容。
+           10 迷宫追逐自 v0.4.0.5 起改为 wanban-apps 渠道 DEX 小应用，同样永久作废。 */
+
+        // 9 小恐龙：网页封装（WebGameModule），遥控器上方向键与键盘 W 都是「跳跃（确认）」
+        GameMetadata dino = new GameMetadata(WebGameModule.DINO_ID, "小恐龙", "恐", RM | KB | GP | MS, IMMERSIVE,
+                DPAD | OK | HOLD, RemoteGameModule.class,
+                GameMetadata.pad(P_DPAD | P_OK | P_START, "跳跃", "暂停"));
         register(dino, InputSpec.fromMetadata(dino).toBuilder()
                 .keymap(InputActions.CONFIRM, "keyboard:w", "remote:dpad_up", "gamepad:dpad_up")
-                .build());
-        /* 10 迷宫追逐已移出宿主（v0.4.0.5）：改由 wanban-apps 渠道分发 DEX 小应用 tv.wanban.maze，
-           10 号按「下架不复用」原则永久作废，不再注册。 */
-        register(new GameMetadata(11, "天天过马路", "路", RM | KB | GP, IMMERSIVE, DPAD | OK,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK, "确认")));
-        register(new GameMetadata(12, "飞机大战", "机", RM | KB | GP, IMMERSIVE, DPAD | OK | HOLD,
-                RemoteGameModule.class, GameMetadata.pad(P_DPAD | P_OK | P_START, "炸弹", "暂停")));
-        // 13 黄金矿工：一只「放钩」就够，不要十字键
-        register(new GameMetadata(13, "黄金矿工", "金", RM | KB | GP, CENTERED, OK,
-                RemoteGameModule.class, GameMetadata.pad(P_OK, "放钩")));
-        // 14-15 NES（FCEUmm 核心）：十字键 + A + B + SELECT + START，没有 X/Y，也不做连发
+                .web("dpad", WebGameModule.KEY_SPACE).build());
+
+        // 14-15 NES（FCEUmm 核心）：内置 FC 已下线，NesRom.ALL 为空；保留循环供后续在线 ROM 注册
         for (NesRom rom : NesRom.ALL) {
             register(new GameMetadata(rom.id, rom.name, rom.icon, RM | KB | GP, IMMERSIVE,
                     DPAD | OK | SECOND, NesGameModule.class,
@@ -168,12 +134,6 @@ public final class GameRegistry {
                 "节", RM | KB | GP, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
                 GameMetadata.pad(P_DPAD | P_OK, "确认"));
         registerWeb(rhythmTv, "dpad", WebGameModule.KEY_ENTER);
-        /* 9 小恐龙（网页恐龙）的 web 声明与其余网页应用共用同一条派生路径。 */
-        GameMetadata dinoMeta = find(9);
-        if (dinoMeta != null) {
-            specs.put(dinoMeta.id, specs.get(dinoMeta.id).toBuilder()
-                    .web("dpad", WebGameModule.KEY_SPACE).build());
-        }
     }
 
     /** 网页应用注册：旧字段照常派生，再补上 {@code input.web} 声明（profile + confirmKeys）。 */

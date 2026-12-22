@@ -26,12 +26,14 @@ public final class ReleaseInfo {
     public final long apkSize;
     /** 这条 release 属于哪条通道，只用于卡片上的通道标签。 */
     final UpdateChannel channel;
+    /** 是否是 GitHub 上勾了 Pre-release 的测试包。 */
+    public final boolean prerelease;
 
     /** 更新说明最多展示三条，多的截掉，避免卡片被文案撑爆。 */
     public static final int MAX_NOTES = 3;
 
     private ReleaseInfo(String tag, String version, String publishedDate, List<String> notes,
-            String apkUrl, long apkSize, UpdateChannel channel) {
+            String apkUrl, long apkSize, UpdateChannel channel, boolean prerelease) {
         this.tag = tag;
         this.version = version;
         this.publishedDate = publishedDate;
@@ -39,6 +41,7 @@ public final class ReleaseInfo {
         this.apkUrl = apkUrl;
         this.apkSize = apkSize;
         this.channel = channel == null ? UpdateChannel.STABLE : channel;
+        this.prerelease = prerelease;
     }
 
     /** 给单测/预览用的构造入口。 */
@@ -46,11 +49,11 @@ public final class ReleaseInfo {
             String apkUrl, long apkSize, UpdateChannel channel) {
         List<String> safe = notes == null ? new ArrayList<String>() : new ArrayList<String>(notes);
         return new ReleaseInfo("v" + version, version, publishedDate == null ? "" : publishedDate,
-                trimNotes(safe), apkUrl == null ? "" : apkUrl, Math.max(0L, apkSize), channel);
+                trimNotes(safe), apkUrl == null ? "" : apkUrl, Math.max(0L, apkSize), channel, false);
     }
 
     /**
-     * 解析 release JSON；只要缺少版本号或 APK 资源就返回 null（调用方按「解析失败」处理，
+     * 解析单个 release JSON；只要缺少版本号或 APK 资源就返回 null（调用方按「解析失败」处理，
      * 绝不静默退回「已是最新」——那是 0.2.6 之前的老毛病）。
      */
     public static ReleaseInfo parse(String json, UpdateChannel channel) {
@@ -58,12 +61,50 @@ public final class ReleaseInfo {
         String tag = GitHubUpdater.tagNameOf(json);
         String version = GitHubUpdater.display(tag);
         if (version == null) return null;
+        boolean pre = boolValue(json, "prerelease");
         String published = stringValue(json, "published_at");
         String date = published != null && published.length() >= 10 ? published.substring(0, 10) : "";
         Asset asset = apkAsset(json);
         if (asset == null) return null;
         return new ReleaseInfo(tag, version, date, trimNotes(notes(stringValue(json, "body"))),
-                asset.url, asset.size, channel);
+                asset.url, asset.size, pre ? UpdateChannel.BETA : UpdateChannel.STABLE, pre);
+    }
+
+    /**
+     * 解析 GitHub releases 列表（{@code /releases} 返回的 JSON 数组）。
+     *
+     * <p>列表里会同时有正式版、Pre-release 和草稿，挑选口径：
+     * <ul>
+     *   <li>草稿（{@code draft:true}）任何通道都不要；</li>
+     *   <li>正式版通道跳过 {@code prerelease:true}；Beta 通道两者都参与；</li>
+     *   <li>按版本号取最大的那条；同号时优先正式版，没有可用的返回 null。</li>
+     * </ul>
+     * 解析不出数组（例如接口返回了错误对象）也返回 null，由调用方按失败处理。
+     */
+    public static ReleaseInfo parseList(String json, UpdateChannel channel) {
+        if (json == null) return null;
+        int open = json.indexOf('[');
+        if (open < 0) return null;
+        String block = arrayBlock(json, open);
+        if (block == null) return null;
+        boolean allowPrerelease = channel == UpdateChannel.BETA;
+        ReleaseInfo best = null;
+        for (String object : objects(block)) {
+            if (boolValue(object, "draft")) continue;
+            if (!allowPrerelease && boolValue(object, "prerelease")) continue;
+            ReleaseInfo info = parse(object, channel);
+            if (info == null) continue;
+            if (best == null) {
+                best = info;
+                continue;
+            }
+            int compare = GitHubUpdater.compareDigits(GitHubUpdater.parse(info.version),
+                    GitHubUpdater.parse(best.version));
+            if (compare > 0 || (compare == 0 && best.prerelease && !info.prerelease)) {
+                best = info;
+            }
+        }
+        return best;
     }
 
     public boolean hasApk() {
@@ -196,6 +237,19 @@ public final class ReleaseInfo {
             out.append(ch);
         }
         return null;
+    }
+
+    /** 抠 {@code "key": true/false}；抠不到返回 false（GitHub 缺省即不是草稿/预发布）。 */
+    static boolean boolValue(String json, String key) {
+        if (json == null || key == null) return false;
+        String needle = "\"" + key + "\"";
+        int keyAt = json.indexOf(needle);
+        if (keyAt < 0) return false;
+        int colon = json.indexOf(':', keyAt + needle.length());
+        if (colon < 0) return false;
+        int i = colon + 1;
+        while (i < json.length() && Character.isWhitespace(json.charAt(i))) i++;
+        return json.startsWith("true", i);
     }
 
     static long longValue(String json, String key) {

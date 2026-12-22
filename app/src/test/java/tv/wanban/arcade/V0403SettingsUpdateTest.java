@@ -30,7 +30,7 @@ import tv.wanban.service.update.UpdateState;
  *
  * <ul>
  *   <li>版本比较：{@link GitHubUpdater#parse} / {@link GitHubUpdater#compareDigits} / {@link GitHubUpdater.Result}。</li>
- *   <li>更新通道：Beta 通道可见但置灰不可选（下载链接暂无，留通道占位）。</li>
+ *   <li>更新通道：正式版只看 latest，Beta 查 releases 列表并包含 Pre-release。</li>
  *   <li>下载状态机：{@link UpdateState} 的阶段迁移与页面文案（不弹窗，全部落在页内）。</li>
  * </ul>
  */
@@ -111,39 +111,37 @@ public class V0403SettingsUpdateTest {
                 GitHubUpdater.statusText("0.4.0", GitHubUpdater.Result.failed()));
     }
 
-    /* ================= 二、Beta 通道可见但置灰 ================= */
+    /* ================= 二、Beta 通道已开放 ================= */
 
-    @Test public void betaChannelIsVisibleButLocked() {
+    @Test public void betaChannelIsOpen() {
         assertEquals("正式版", UpdateChannel.STABLE.label());
         assertEquals("Beta", UpdateChannel.BETA.label());
         assertTrue("正式版可选", UpdateChannel.STABLE.selectable());
-        assertFalse("Beta 下载链接暂无，逻辑上不可选", UpdateChannel.BETA.selectable());
-        assertTrue("Beta 仍然可见", UpdateChannel.BETA.available() || !UpdateChannel.BETA.selectable());
-        assertTrue("置灰时要说明原因",
-                UpdateChannel.BETA.unavailableNote().contains("暂未开放"));
+        assertTrue("Beta 已开放，可选", UpdateChannel.BETA.selectable());
+        assertEquals("开放后没有置灰说明", "", UpdateChannel.BETA.unavailableNote());
         assertEquals("正式版没有置灰说明", "", UpdateChannel.STABLE.unavailableNote());
 
         assertEquals("分段控件文案", "仅正式版", UpdateChannel.OPTION_STABLE);
         assertEquals("分段控件文案", "正式版+Beta", UpdateChannel.OPTION_BETA);
 
-        assertEquals("Beta 只能退回正式版",
-                UpdateChannel.STABLE, UpdateChannel.BETA.toggle());
-        assertEquals("Beta 锁着时切不过去，停在正式版",
-                UpdateChannel.STABLE, UpdateChannel.STABLE.toggle());
-        assertEquals("落盘值能反解（哪怕当前不可选）", UpdateChannel.BETA, UpdateChannel.of("beta"));
+        assertEquals("正式版可切到 Beta", UpdateChannel.BETA, UpdateChannel.STABLE.toggle());
+        assertEquals("Beta 可切回正式版", UpdateChannel.STABLE, UpdateChannel.BETA.toggle());
+        assertEquals("落盘值能反解", UpdateChannel.BETA, UpdateChannel.of("beta"));
         assertEquals("脏值兜底正式版", UpdateChannel.STABLE, UpdateChannel.of("whatever"));
         assertEquals("空值兜底正式版", UpdateChannel.STABLE, UpdateChannel.of(null));
         assertEquals("落盘值", "stable", UpdateChannel.STABLE.id());
     }
 
-    @Test public void settingsPageRefusesBetaSelection() {
+    @Test public void updateUrlFollowsChannel() {
+        assertEquals("正式版只看 latest（自动排除 Pre-release）",
+                GitHubUpdater.LATEST_URL, GitHubUpdater.checkUrl(UpdateChannel.STABLE));
+        assertEquals("Beta 查 releases 列表", GitHubUpdater.RELEASES_URL,
+                GitHubUpdater.checkUrl(UpdateChannel.BETA));
+        assertTrue("列表地址真的指向 releases 列表",
+                GitHubUpdater.RELEASES_URL.contains("/repos/Qign/wanban-tv/releases?"));
         String center = read(UPDATE_CENTER);
-        String setChannel = methodBody(center, "boolean setChannel(UpdateChannel channel)");
-        assertTrue("Beta 通道不接受写入", setChannel.contains("selectable()"));
-        assertTrue("通道取值要落盘", setChannel.contains("PREF_CHANNEL"));
-
-        String screen = read(SETTINGS_SCREEN);
-        assertTrue("Beta 被挡住时给一句提示", screen.contains("TEXT_BETA_LOCKED"));
+        assertTrue("检查更新按通道选地址", center.contains("GitHubUpdater.checkUrl(channel)"));
+        assertTrue("Beta 走列表解析", center.contains("ReleaseInfo.parseList(body, channel)"));
     }
 
     /* ================= 三、下载状态机 ================= */
@@ -272,6 +270,59 @@ public class V0403SettingsUpdateTest {
         assertNull("没有 APK 资源就算解析失败", ReleaseInfo.parse(
                 "{\"tag_name\":\"v0.4.1\",\"assets\":[]}", UpdateChannel.STABLE));
         assertNull("没有 tag 也算失败", ReleaseInfo.parse("{\"assets\":[]}", UpdateChannel.STABLE));
+    }
+
+    private static String releaseJson(String tag, boolean prerelease, boolean draft, boolean withApk) {
+        return "{"
+                + "\"tag_name\":\"" + tag + "\","
+                + "\"prerelease\":" + prerelease + ","
+                + "\"draft\":" + draft + ","
+                + "\"published_at\":\"2026-12-21T10:00:00Z\","
+                + "\"body\":\"- 测试包\","
+                + "\"assets\":[" + (withApk
+                ? "{\"name\":\"WanbanTV-arm64-" + tag + "-release.apk\","
+                + "\"browser_download_url\":\"https://example.com/" + tag + ".apk\",\"size\":12345}"
+                : "") + "]}";
+    }
+
+    @Test public void releaseListPicksPreReleaseOnlyForBetaChannel() {
+        String list = "["
+                + releaseJson("v0.4.2", false, true, true) + ","
+                + releaseJson("v0.4.0.6", true, false, true) + ","
+                + releaseJson("v0.4.0.5", false, false, false) + ","
+                + releaseJson("v0.4.0.4", false, false, true)
+                + "]";
+
+        ReleaseInfo beta = ReleaseInfo.parseList(list, UpdateChannel.BETA);
+        assertNotNull("Beta 通道要从列表里挑出 Pre-release", beta);
+        assertEquals("0.4.0.6", beta.version);
+        assertTrue("识得出是 Pre-release", beta.prerelease);
+        assertEquals("Beta 的 Pre-release 卡片标 Beta", "v0.4.0.6  ·  Beta", beta.versionLabel());
+        assertFalse("草稿不参与挑选", beta.version.equals("0.4.2"));
+
+        ReleaseInfo stable = ReleaseInfo.parseList(list, UpdateChannel.STABLE);
+        assertNotNull("正式版通道只挑正式版", stable);
+        assertEquals("0.4.0.4", stable.version);
+        assertFalse("正式版不会拿到 Pre-release", stable.prerelease);
+        assertTrue("卡片标正式版", stable.versionLabel().contains("正式版"));
+
+        assertNull("不是数组（比如接口报错对象）算解析失败",
+                ReleaseInfo.parseList("{\"message\":\"rate limit\"}", UpdateChannel.BETA));
+        assertNull("列表里没有可用包也算失败",
+                ReleaseInfo.parseList("[" + releaseJson("v0.4.0.6", true, false, true) + "]",
+                        UpdateChannel.STABLE));
+    }
+
+    @Test public void betaChannelTakesNewerStableWhenItIsNewer() {
+        String list = "["
+                + releaseJson("v0.4.1", false, false, true) + ","
+                + releaseJson("v0.4.0.6", true, false, true)
+                + "]";
+        ReleaseInfo beta = ReleaseInfo.parseList(list, UpdateChannel.BETA);
+        assertNotNull(beta);
+        assertEquals("同通道里正式版更新就取正式版", "0.4.1", beta.version);
+        assertFalse("正式版不冒充 Beta", beta.prerelease);
+        assertTrue("卡片按实际类型标正式版", beta.versionLabel().contains("正式版"));
     }
 
     /* ================= 五、模块接线（不弹窗、页内完成） ================= */

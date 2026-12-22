@@ -94,40 +94,33 @@ public class InputProtocolTest {
     /* ---------------- 旧 ArcadeInput 行为逐项对照 ---------------- */
 
     @Test public void legacyMapTablePreservesPerGameSpecialCases() {
-        /* 俄罗斯方块：SPACE = 第二动作（直落），不是确认 */
-        assertEquals(KeyEvent.KEYCODE_SPACE, ArcadeInput.map(3, KeyEvent.KEYCODE_SPACE, false));
-        assertEquals(ArcadeInput.NONE, ArcadeInput.map(3, KeyEvent.KEYCODE_SPACE, true));
-        assertEquals(InputActions.SECONDARY, Keymap.tokenFor(InputSpec.of(3), KeyEvent.KEYCODE_SPACE, false));
-        /* 飞机大战：SPACE 仍是确认 */
+        /* v0.4.2：内置 Java 小游戏（3 俄罗斯方块 / 12 飞机大战 / 2 坦克大战 / 8 斗地主等）已移出主包，
+           它们的专属键位覆盖（空格直落、J 开火、B 过牌）一并作废，空位走标准兜底表。 */
+        /* 俄罗斯方块：空位下空格回到默认的「确认」，不再是第二动作 */
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(3, KeyEvent.KEYCODE_SPACE, false));
+        assertEquals(InputActions.CONFIRM, Keymap.tokenFor(InputSpec.of(3), KeyEvent.KEYCODE_SPACE, false));
+        /* 飞机大战：空位下空格同样是默认确认 */
         assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(12, KeyEvent.KEYCODE_SPACE, false));
-        /* 小恐龙：遥控器方向键上 / 键盘 W 都是确认（跳跃），其他方向不变 */
+        /* 坦克大战：空位下 J 不再映射为确认 */
+        assertEquals(ArcadeInput.NONE, ArcadeInput.map(2, KeyEvent.KEYCODE_J, false));
+        /* 小恐龙（9，网页封装，仍在册）：遥控器方向键上 / 键盘 W 都是确认（跳跃），其他方向不变 */
         assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_DPAD_UP, false));
         assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_DPAD_UP, true));
         assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_W, false));
         assertEquals(KeyEvent.KEYCODE_DPAD_DOWN, ArcadeInput.map(9, KeyEvent.KEYCODE_DPAD_DOWN, false));
         assertEquals(InputActions.CONFIRM, Keymap.tokenFor(InputSpec.of(9), KeyEvent.KEYCODE_W, false));
-        /* 坦克大战：键盘 J 是开火 / 确认；其他游戏 J 不产生动作 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(2, KeyEvent.KEYCODE_J, false));
-        assertEquals(ArcadeInput.NONE, ArcadeInput.map(1, KeyEvent.KEYCODE_J, false));
-        assertEquals(InputActions.CONFIRM, Keymap.tokenFor(InputSpec.of(2), KeyEvent.KEYCODE_J, false));
-        /* 斗地主：B 是过牌第二动作（不是取消），手柄 B 同样不过早退回 */
-        assertEquals(KeyEvent.KEYCODE_BUTTON_B, ArcadeInput.map(8, KeyEvent.KEYCODE_B, false));
-        assertEquals(KeyEvent.KEYCODE_BUTTON_B, ArcadeInput.map(8, KeyEvent.KEYCODE_BUTTON_B, true));
-        assertEquals(KeyEvent.KEYCODE_BUTTON_B, ArcadeInput.map(8, KeyEvent.KEYCODE_BUTTON_B, false));
-        assertEquals(InputActions.SECONDARY, Keymap.tokenFor(InputSpec.of(8), KeyEvent.KEYCODE_B, false));
-        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(1, KeyEvent.KEYCODE_BUTTON_B, true));
         /* 通用键位不变 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ArcadeInput.map(1, KeyEvent.KEYCODE_A, false));
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(1, KeyEvent.KEYCODE_BUTTON_A, true));
-        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(8, KeyEvent.KEYCODE_ESCAPE, false));
-        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(1, KeyEvent.KEYCODE_P, false));
-        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(1, KeyEvent.KEYCODE_BUTTON_START, true));
-        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(1, KeyEvent.KEYCODE_BUTTON_SELECT, false));
-        assertEquals(ArcadeInput.NONE, ArcadeInput.map(2, KeyEvent.KEYCODE_BUTTON_L1, true));
+        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ArcadeInput.map(9, KeyEvent.KEYCODE_A, false));
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_A, true));
+        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(9, KeyEvent.KEYCODE_ESCAPE, false));
+        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(9, KeyEvent.KEYCODE_P, false));
+        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_START, true));
+        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_SELECT, false));
+        assertEquals(ArcadeInput.NONE, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_L1, true));
         /* 交互协议步骤 3：键盘 M 默认映射为 menu（旧兼容壳翻回 KEYCODE_MENU） */
-        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(1), KeyEvent.KEYCODE_M, false));
-        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(1, KeyEvent.KEYCODE_M, false));
-        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(1), KeyEvent.KEYCODE_BUTTON_X, true));
+        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(9), KeyEvent.KEYCODE_M, false));
+        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(9, KeyEvent.KEYCODE_M, false));
+        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(9), KeyEvent.KEYCODE_BUTTON_X, true));
     }
 
     @Test public void nesIdRangeKeepsStandardDpadMapping() {
@@ -142,7 +135,8 @@ public class InputProtocolTest {
     /* ---------------- 4.3 repeat 只对声明动作生效 ---------------- */
 
     @Test public void repeatOnlyAppliesToDeclaredMoves() {
-        for (int game : new int[]{0, 3, 6, 8}) {
+        /* v0.4.2：只有大厅（0）声明方向连发；内置 Java 小游戏移出后，它们的连发声明不再存在。 */
+        for (int game : new int[]{0}) {
             for (int key : new int[]{KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT}) {
                 assertTrue("game " + game + " should repeat direction " + key,
@@ -151,12 +145,12 @@ public class InputProtocolTest {
             assertFalse("game " + game + " confirm never repeats",
                     ArcadeInput.repeats(game, KeyEvent.KEYCODE_DPAD_CENTER));
         }
-        for (int game : new int[]{1, 2, 4, 5, 7, 9, 10, 11, 12, 13, 16, 18, 21, 22}) {
+        for (int game : new int[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 21, 22}) {
             assertFalse("game " + game + " does not declare repeat",
                     ArcadeInput.repeats(game, KeyEvent.KEYCODE_DPAD_UP));
         }
         assertFalse(ArcadeInput.repeats(11, KeyEvent.KEYCODE_DPAD_UP));
-        assertTrue(ArcadeInput.repeats(6, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertFalse(ArcadeInput.repeats(6, KeyEvent.KEYCODE_DPAD_RIGHT));
 
         InputSpec filtered = InputSpec.builder(99)
                 .actions(InputActions.CONFIRM, InputActions.SECONDARY, InputActions.MOVE_LEFT)
@@ -259,12 +253,12 @@ public class InputProtocolTest {
             assertEquals(meta.id, spec.gameId());
             assertFalse("empty actions for " + meta.name, spec.actions().isEmpty());
         }
-        assertEquals("直落", InputSpec.of(3).label(InputActions.SECONDARY, ""));
-        assertTrue(InputSpec.of(3).repeats(InputActions.MOVE_LEFT));
-        assertFalse(InputSpec.of(3).repeats(InputActions.CONFIRM));
-        assertEquals("开火", InputSpec.of(2).label(InputActions.CONFIRM, ""));
-        assertTrue(InputSpec.of(8).repeats(InputActions.MOVE_DOWN));
         assertEquals("确认", InputSpec.of(16).label(InputActions.CONFIRM, ""));
+        /* v0.4.2：移出主包的 Java 小游戏不再注册，id 永久作废 */
+        for (int retired : new int[]{1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13}) {
+            assertNull("已移出的 id " + retired + " 不应再注册", GameRegistry.get().find(retired));
+            assertNull("已移出的 id " + retired + " 不应再有输入声明", GameRegistry.get().spec(retired));
+        }
     }
 
     /* ---------------- 5.1 / 5.2 InputRouter + FocusModel ---------------- */

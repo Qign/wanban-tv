@@ -23,7 +23,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </ul>
  */
 public final class GitHubUpdater {
-    static final String LATEST_URL = "https://api.github.com/repos/Qign/wanban-tv/releases/latest";
+    public static final String LATEST_URL = "https://api.github.com/repos/Qign/wanban-tv/releases/latest";
+    /** Beta 通道查 releases 列表：GitHub 的 latest 接口会排除 Pre-release，列表接口不会。 */
+    public static final String RELEASES_URL = "https://api.github.com/repos/Qign/wanban-tv/releases?per_page=30";
     static final String TEXT_CHECKING = "正在检查更新…";
     public static final String TEXT_FAILED = "网络异常，请稍后重试";
 
@@ -92,6 +94,11 @@ public final class GitHubUpdater {
             }
         });
         return true;
+    }
+
+    /** 按通道挑检查地址：正式版只看 latest，Beta 看列表（含 Pre-release）。 */
+    public static String checkUrl(UpdateChannel channel) {
+        return channel == UpdateChannel.BETA ? RELEASES_URL : LATEST_URL;
     }
 
     /** 是否还有一次检查在途。 */

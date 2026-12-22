@@ -75,7 +75,7 @@ public final class SettingsPage {
     static final String TEXT_AUTO_HINT = "每日首次启动时检查，不打扰观看";
     static final String TEXT_PROXY_TITLE = "下载代理加速";
     static final String TEXT_NOT_CHECKED = "尚未检查更新";
-    static final String TEXT_BETA_LOCKED = "Beta 通道暂未开放";
+    static final String TEXT_BETA_LOCKED = "Beta 通道暂不可用";
     static final String TEXT_DOWNLOADING_HINT = "下载中，可在下方卡片查看进度";
     static final String TEXT_INSTALL_NEED_PERMISSION = "请先允许安装未知应用";
 

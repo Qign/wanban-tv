@@ -3,17 +3,16 @@ package tv.wanban.service.update;
 /**
  * v0.4.1：更新通道。
  *
- * <p>设计稿口径是「更新通道（仅正式版）/（正式版+Beta）」两段。本期 Beta 包还没有
- * 落地下载链接，所以 Beta 段在界面上可见但置灰、写「暂未开放」，逻辑上不可选
- * （{@link #available()} 为 false，{@link #selectable()} 也跟着为 false）。
- * 后续补 Beta 链接时，只要把 {@link #BETA} 的 available 打开，并把检查地址换成
- * releases 列表（含 prerelease）即可，其余代码不用动。
+ * <p>设计稿口径是「更新通道（仅正式版）/（正式版+Beta）」两段。Beta 通道已开放：
+ * 正式版只查 GitHub latest release（自动排除 prerelease）；Beta 查 releases 列表，
+ * 连 Pre-release 一起参与挑选（见 {@link GitHubUpdater#checkUrl(UpdateChannel)} 与
+ * {@link ReleaseInfo#parseList(String, UpdateChannel)}）。
  */
 public enum UpdateChannel {
     /** 正式版：走现有 GitHub latest release。 */
     STABLE("stable", "正式版", true),
-    /** Beta 版：入口先留通道占位，链接待补。 */
-    BETA("beta", "Beta", false);
+    /** Beta 版：查 releases 列表，包含 Pre-release。 */
+    BETA("beta", "Beta", true);
 
     /** 分段控件上的两段文字（设计稿原文）。 */
     public static final String OPTION_STABLE = "仅正式版";

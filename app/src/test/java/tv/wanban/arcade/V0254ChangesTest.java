@@ -37,10 +37,11 @@ public class V0254ChangesTest {
 
     @Test public void hallLostExactlyOneSlot() {
         /* v0.4.0.3：上界到 22（节奏接物），作废 17 / 19 / 20，加上下线的内置 FC 14 / 15，实际 17 行。
-           v0.4.0.5：10 迷宫追逐移出宿主（改为 wanban-apps 渠道 DEX 小应用），实际 16 行。 */
+           v0.4.0.5：10 迷宫追逐移出宿主（改为 wanban-apps 渠道 DEX 小应用），实际 16 行。
+           v0.4.2：内置 Java 小游戏 1-8 / 11-13 整体移出主包，只剩 5 款网页应用（9 / 16 / 18 / 21 / 22）。 */
         assertEquals(22, HallConsistencyCheck.EXPECTED_COUNT);
-        assertEquals(16, GameCatalog.slots());
-        assertEquals(16, GameRegistry.get().all().size());
+        assertEquals(5, GameCatalog.slots());
+        assertEquals(5, GameRegistry.get().all().size());
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
     }
 
@@ -53,7 +54,7 @@ public class V0254ChangesTest {
             assertTrue("收藏里缺少 " + id, hall.isFavorite(id));
         }
         assertFalse(hall.isFavorite(17));
-        assertFalse("五子棋仍然不是默认收藏", hall.isFavorite(6));
+        assertFalse("已移出的五子棋当然不是默认收藏", hall.isFavorite(6));
         assertEquals("9,16,18,22", hall.persist());
     }
 

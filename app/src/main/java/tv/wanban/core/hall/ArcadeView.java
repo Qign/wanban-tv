@@ -17,11 +17,8 @@ import android.view.PointerIcon;
 import android.view.View;
 
 import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.Random;
 import tv.wanban.arcade.MainActivity;
 import tv.wanban.sdk.GameMetadata;
-import tv.wanban.sdk.GamePalette;
 import tv.wanban.sdk.InputActions;
 import tv.wanban.sdk.InputEvent;
 import tv.wanban.sdk.InputSpec;
@@ -50,15 +47,14 @@ import tv.wanban.service.pad.PhonePadDialog;
 import tv.wanban.service.pad.QrCode;
 import tv.wanban.service.update.GitHubUpdater;
 import tv.wanban.service.update.UpdateCenter;
-import tv.wanban.apps.builtin.RemoteMiniGames;
-import tv.wanban.apps.builtin.SnakeTurnBuffer;
 
 /** A compact, dependency-free TV arcade screen and first two games. */
 public final class ArcadeView extends View {
     private final java.text.SimpleDateFormat clockFormat=new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault());
     private String clockText="";
     private long clockMinute=-1;
-    private static final int MENU = 0, SNAKE = 1, TANKS = 2;
+    /* v0.4.2：内置 Java 小游戏连同 SNAKE / TANKS 两个游戏屏一并移出主包，本类只剩大厅（0）。 */
+    private static final int MENU = 0;
     private static final float W = 1280, H = 720;
     /* v0.3.0：本类不再就地定义颜色，全部取自 {@link UiTokens}（唯一 token 源）。 */
     private final Paint p = new Paint(3);
@@ -70,10 +66,8 @@ public final class ArcadeView extends View {
     /** 封面右上角小图标的边长（设计像素）。 */
     private static final float CARD_ICON_SIZE = 44f;
     private final SharedPreferences prefs;
-    private final Random random = new Random();
     private final GamepadInput gamepadInput = new GamepadInput();
-    private final RemoteMiniGames remoteGames = new RemoteMiniGames();
-    private int screen = MENU, selected = 0, highScore;
+    private int screen = MENU, selected = 0;
 
     // Startup self-check banner: empty when every card matches the game it launches.
     private String hallWarning = "";
@@ -120,9 +114,7 @@ public final class ArcadeView extends View {
     /* v0.2.5.1: 按下时命中的 Tab 序号，抬起时要求同一个 Tab 才算一次点击。 */
     private int pointerDownTab = -1;
     private boolean pointerDown;
-    private long lastMove;
-    private boolean paused, over, tankWon;
-    private int tankLevel=1;
+    private boolean paused;
 
     // A2: one pause panel shared by every game. B1-B4: phone-only virtual buttons.
     private final PauseDialog pauseDialog = new PauseDialog();
@@ -311,24 +303,13 @@ public final class ArcadeView extends View {
     private long startDownAt;
     private boolean startPauseFired;
 
-    // Snake state
-    private final ArrayList<Integer> snake = new ArrayList<>();
-    private final SnakeTurnBuffer snakeTurns = new SnakeTurnBuffer();
-    private int direction = 1, food, snakeScore;
+    /* v0.4.2：贪吃蛇 / 坦克大战状态随内置 Java 小游戏移出主包一并删除。 */
     private int navigationDirection = -1;
-
-    // Tank state; all coordinates use the 1280x720 design space.
-    private float playerX = 250, playerY = 360, playerAngle;
-    private long lastTankStep;
-    private final ArrayList<Bullet> bullets = new ArrayList<>();
-    private final ArrayList<Enemy> enemies = new ArrayList<>();
 
     public ArcadeView(Context context) {
         super(context);
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         prefs = context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
-        highScore = prefs.getInt("snake_best", 0);
-        remoteGames.setPreferences(prefs);
         nes = new NesGameModule(context);
         library = RomLibrary.load(context);
         library.setTarget(this);
@@ -420,10 +401,7 @@ public final class ArcadeView extends View {
         raw.scale(viewport.scale, viewport.scale);
         raw.drawColor(BACKGROUND);
         long now = SystemClock.uptimeMillis();
-        remoteGames.setMovement(stronger(input.x(), gamepadInput.movementX()), stronger(input.y(), gamepadInput.movementY()));
-        if (screen == SNAKE) drawSnake(raw, now);
-        else if (screen == TANKS) drawTanks(raw, now);
-        else if (NesGameModule.isNes(screen)) {
+        if (NesGameModule.isNes(screen)) {
             /* v0.2.5.7（修法B）：手柄摇杆每帧采样一次电平，推住就一直是这个方向。 */
             nes.setAxes(NesGameModule.axesBits(gamepadInput.movementX(),gamepadInput.movementY()));
             tickStartHold(now);
@@ -437,7 +415,6 @@ public final class ArcadeView extends View {
             }
         }
         else if (dexRuntime.isApp(screen)) dexRuntime.draw(raw, screen, now);
-        else if (screen >= RemoteMiniGames.TETRIS) remoteGames.draw(raw, screen, now);
         else {
             drawMenu(raw);
             if (intro.visible()) drawIntroCard(raw);
@@ -1040,160 +1017,6 @@ public final class ArcadeView extends View {
         p.setStyle(Paint.Style.FILL);
     }
 
-    private void startSnake() {
-        screen = SNAKE; paused = false; over = false; snakeScore = 0;
-        snake.clear(); snake.add(cell(6, 7)); snake.add(cell(5, 7)); snake.add(cell(4, 7));
-        direction = 1; snakeTurns.reset(); placeFood(); lastMove = SystemClock.uptimeMillis();
-        invalidate();
-    }
-
-    private int cell(int x, int y) { return y * 24 + x; }
-    private void placeFood() {
-        if (snake.size() == 24 * 14) { food = -1; over = true; return; }
-        do { food = random.nextInt(24 * 14); } while (snake.contains(food));
-    }
-
-    private void drawSnake(Canvas c, long now) {
-        if (!paused && !over && now - lastMove >= 215) { stepSnake(); lastMove = now; }
-        panel(c, 70, 48, 1210, 684);
-        text(c, "贪吃蛇", 130, 102, 32, GamePalette.PRIMARY, true);
-        text(c, "分数  " + snakeScore + "     最高分  " + highScore, 640, 100, 20, GamePalette.TEXT_PRIMARY, false);
-        drawClock(c, 1110, 100);
-        float left = 184, top = 132, cw = 38, ch = 36;
-        p.setColor(GamePalette.BACKGROUND); c.drawRoundRect(left - 8, top - 8, left + 24*cw + 8, top + 14*ch + 8, 18, 18, p);
-        for (int i = 0; i < 24 * 14; i++) {
-            float x = left + (i % 24) * cw, y = top + (i / 24) * ch;
-            p.setColor(i == food ? GamePalette.ACCENT : (snake.contains(i) ? GamePalette.PRIMARY : GamePalette.SURFACE_ELEVATED));
-            float inset = i == food || snake.contains(i) ? 3 : 13;
-            c.drawRoundRect(x + inset, y + inset, x + cw - inset, y + ch - inset, 7, 7, p);
-        }
-        if (keyDebugOn())
-            text(c, "方向键 / WASD 移动    OK / Enter 暂停    Esc / 返回回大厅", 300, 650, 19, GamePalette.TEXT_MUTED, false);
-        if ((paused && !pauseDialog.visible()) || over) {
-            overlay(c, paused ? "已暂停" : "游戏结束", over ? "OK 再来一局     返回 回大厅" : "OK 继续     返回 回大厅");
-        }
-    }
-
-    private void stepSnake() {
-        direction = snakeTurns.advance();
-        int head = snake.get(0), x = head % 24, y = head / 24;
-        if (direction == 0) y--; else if (direction == 1) x++; else if (direction == 2) y++; else x--;
-        if (x < 0 || x >= 24 || y < 0 || y >= 14) { endSnake(); return; }
-        int next = cell(x, y);
-        boolean eating = next == food;
-        if (snake.contains(next) && !(next == snake.get(snake.size() - 1) && !eating)) { endSnake(); return; }
-        snake.add(0, next);
-        if (eating) { snakeScore += 10; if (snakeScore > highScore) { highScore = snakeScore; prefs.edit().putInt("snake_best", highScore).apply(); } placeFood(); }
-        else snake.remove(snake.size() - 1);
-    }
-
-    private void endSnake() { over = true; }
-
-    private void startTanks() {
-        screen = TANKS; paused = false; tankLevel = 1; gamepadInput.reset(); startTankLevel();
-    }
-    private void startTankLevel() {
-        over=false;tankWon=false;playerX=250;playerY=360;playerAngle=0;bullets.clear();enemies.clear();
-        int count=Math.min(6,1+tankLevel);
-        float[][] spots={{940,250},{1010,490},{820,150},{1120,360},{760,560},{1080,590}};
-        for(int i=0;i<count;i++)enemies.add(new Enemy(spots[i][0],spots[i][1]));
-        lastTankStep=SystemClock.uptimeMillis();invalidate();
-    }
-
-    private void drawTanks(Canvas c, long now) {
-        p.setColor(GamePalette.BACKGROUND); c.drawRect(0, 0, W, H, p);
-        p.setColor(GamePalette.OUTLINE); p.setStrokeWidth(1);
-        for (int x=40;x<1240;x+=48) c.drawLine(x,90,x,650,p);
-        for (int y=100;y<650;y+=48) c.drawLine(40,y,1240,y,p);
-        text(c,"坦克大战",40,58,28,GamePalette.ACCENT,true);
-        if(keyDebugOn())
-            text(c,"第 "+tankLevel+" / 6 关 · 四方向移动 · J / 空格开火 · P / START 暂停",270,56,18,GamePalette.TEXT_PRIMARY,false);
-        block(c,540,275); block(c,588,275); block(c,540,323); block(c,780,420);
-        if(!paused&&!over) updateTanks(now); else lastTankStep=now;
-        tank(c,playerX,playerY,playerAngle,GamePalette.PRIMARY,true);
-        for(Enemy enemy:enemies) tank(c,enemy.x,enemy.y,enemy.angle,GamePalette.ACCENT,false);
-        for(Bullet bullet:bullets){p.setColor(GamePalette.ACCENT);c.drawCircle(bullet.x,bullet.y,7,p);}
-        if(keyDebugOn())
-            text(c,"目标剩余 "+enemies.size()+" · Esc / 返回回大厅",40,685,18,GamePalette.TEXT_MUTED,false);
-        if(enemies.isEmpty()){over=true;tankWon=true;}
-        if((paused && !pauseDialog.visible()) || over) overlay(c,over?(tankWon?(tankLevel<6?"本关完成！":"全部通关！"):"被击中了"):"已暂停",over&&tankWon&&tankLevel<6?"OK / A / Enter 下一关":"OK / A / Enter 继续或重玩 · 返回回大厅");
-    }
-
-    private void updateTanks(long now) {
-        float step=Math.min(3f, Math.max(0,(now-lastTankStep)/32f));
-        lastTankStep=now;
-        float moveX=stronger(input.x(),gamepadInput.movementX());
-        float moveY=stronger(input.y(),gamepadInput.movementY());
-        // Quantize movement to one axis. Diagonal tank motion is difficult to
-        // control with a remote and makes wall collisions unpredictable.
-        if(Math.abs(moveX)>=Math.abs(moveY)) moveY=0; else moveX=0;
-        float aimX = gamepadInput.rightX();
-        float aimY = gamepadInput.rightY();
-        if (Math.abs(aimX) > .05f || Math.abs(aimY) > .05f) {
-            if(Math.abs(aimX)>=Math.abs(aimY))playerAngle=aimX>=0?0:(float)Math.PI;else playerAngle=aimY>=0?(float)Math.PI/2f:(float)-Math.PI/2f;
-        } else if (Math.abs(moveX) > .05f || Math.abs(moveY) > .05f) {
-            if(Math.abs(moveX)>=Math.abs(moveY))playerAngle=moveX>=0?0:(float)Math.PI;else playerAngle=moveY>=0?(float)Math.PI/2f:(float)-Math.PI/2f;
-        }
-        if (Math.abs(moveX) > .05f || Math.abs(moveY) > .05f) movePlayer(moveX * 6.7f * step, moveY * 6.7f * step);
-        moveBullets(step);
-        for (Enemy e : enemies) {
-            float a = (float)Math.atan2(playerY - e.y, playerX - e.x);
-            e.angle = a;
-            float ex = e.x + (float)Math.cos(a) * .74f * step;
-            float ey = e.y + (float)Math.sin(a) * .74f * step;
-            if (!nearBlock(ex, ey) && dist(ex, ey, playerX, playerY) > 82) { e.x = ex; e.y = ey; }
-            e.cooldown -= step;
-            if (e.cooldown <= 0) {
-                bullets.add(new Bullet(e.x + (float)Math.cos(a)*26, e.y + (float)Math.sin(a)*26, a, false));
-                e.cooldown = 84 + random.nextInt(75);
-            }
-        }
-    }
-
-    private void movePlayer(float dx, float dy) {
-        float nx = clamp(playerX + dx, 65, 1215), ny = clamp(playerY + dy, 110, 625);
-        if (!nearBlock(nx, ny)) { playerX = nx; playerY = ny; }
-    }
-    private boolean nearBlock(float x, float y) {
-        return (x > 515 && x < 650 && y > 250 && y < 370) || (x > 755 && x < 840 && y > 390 && y < 475);
-    }
-    private void fire() {
-        if (screen != TANKS || paused || over) return;
-        bullets.add(new Bullet(playerX + (float)Math.cos(playerAngle)*32, playerY + (float)Math.sin(playerAngle)*32, playerAngle, true));
-    }
-    private void moveBullets(float step) {
-        Iterator<Bullet> it = bullets.iterator();
-        while (it.hasNext()) {
-            Bullet b = it.next(); b.x += Math.cos(b.angle) * 13 * step; b.y += Math.sin(b.angle) * 13 * step;
-            if (b.x < 40 || b.x > 1240 || b.y < 90 || b.y > 650 || nearBlock(b.x,b.y)) { it.remove(); continue; }
-            if (b.fromPlayer) {
-                boolean hit = false;
-                Iterator<Enemy> ei = enemies.iterator();
-                while (ei.hasNext()) { Enemy e = ei.next(); if (dist(b.x,b.y,e.x,e.y) < 31) { ei.remove(); hit = true; break; } }
-                if (hit) it.remove();
-            } else if (dist(b.x,b.y,playerX,playerY) < 27) { over = true; it.remove(); }
-        }
-    }
-
-    private void block(Canvas c, float x, float y) {
-        p.setColor(GamePalette.OUTLINE); c.drawRoundRect(x, y, x+42, y+42, 6, 6, p);
-        p.setColor(GamePalette.SURFACE_ELEVATED); c.drawRect(x+4,y+4,x+38,y+9,p);
-    }
-    private void tank(Canvas c, float x, float y, float a, int color, boolean player) {
-        c.save(); c.rotate((float)Math.toDegrees(a), x, y);
-        p.setColor(color); c.drawRoundRect(x-22,y-19,x+22,y+19,8,8,p);
-        p.setColor(GamePalette.BACKGROUND); c.drawRoundRect(x-25,y-22,x-14,y+22,4,4,p); c.drawRoundRect(x+14,y-22,x+25,y+22,4,4,p);
-        p.setColor(player ? GamePalette.TEXT_PRIMARY : GamePalette.ACCENT); c.drawCircle(x,y,10,p);
-        p.setColor(GamePalette.ACCENT); c.drawRoundRect(x+3,y-4,x+37,y+4,3,3,p);
-        c.restore();
-    }
-
-    private void panel(Canvas c, float l, float t, float r, float b) { p.setColor(GamePalette.SURFACE); c.drawRoundRect(l,t,r,b,24,24,p); }
-    private void overlay(Canvas c, String title, String hint) {
-        p.setColor(GamePalette.SCRIM); c.drawRoundRect(390, 260, 890, 460, 22, 22, p);
-        textCenter(c, title, W / 2f, 335, 34, GamePalette.TEXT_PRIMARY, true);
-        textCenter(c, hint, W / 2f, 395, 18, GamePalette.PRIMARY, false);
-    }
     private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
         p.setColor(color); p.setTextSize(size); p.setTypeface(bold ? Typeface.create("sans-serif",Typeface.BOLD) : Typeface.create("sans-serif",Typeface.NORMAL));
         c.drawText(s,x,y,p);
@@ -1218,8 +1041,6 @@ public final class ArcadeView extends View {
         p.setColor(TEXT_MUTED);
         c.drawText(clockText,right-p.measureText(clockText),baseline,p);
     }
-    private float clamp(float v,float lo,float hi) { return Math.max(lo,Math.min(hi,v)); }
-    private float dist(float x1,float y1,float x2,float y2) { return (float)Math.hypot(x1-x2,y1-y2); }
 
     /** v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，手机虚拟键的显隐只看 phone_pad_on，跨游戏记住。 */
     private boolean phonePadVisible() {
@@ -1543,10 +1364,9 @@ public final class ArcadeView extends View {
         input.press(event.getDeviceId(),keyCode,action);
         repeatAt=now;repeatAction=action;
         // ⑤: 大厅的返回键不再直接交给系统退出，统一由 handleBack() 先弹确认框。
-        boolean remote=screen>=RemoteMiniGames.TETRIS && !NesGameModule.isNes(screen) && !dexRuntime.isApp(screen);
-        boolean wasPaused=remote?remoteGames.isPaused():paused;
+        boolean wasPaused=paused;
         boolean handled=dispatchAction(action,now);
-        if(wasPaused || (remote?remoteGames.isPaused():paused))resetController();
+        if(wasPaused || paused)resetController();
         return handled || controllerHandled || super.onKeyDown(keyCode,event);
     }
 
@@ -1643,26 +1463,13 @@ public final class ArcadeView extends View {
             /* v0.2.5.7（修法B）：方向只走标准键事件与摇杆电平采样，这里不再代发方向。 */
             return true;
         }
-        if(screen==TANKS || screen==SNAKE){
-            if(action==KeyEvent.KEYCODE_DPAD_CENTER){
-                if(over){if(screen==TANKS){if(tankWon&&tankLevel<6){tankLevel++;startTankLevel();}else startTanks();}else startSnake();}
-                else if(paused){closePause();}
-                else if(screen==TANKS)fire();else openPause();
-                return true;
-            }
-            if(isDirection(action)){
-                if(screen==SNAKE&&!paused&&!over)snakeTurns.offer(directionIndex(action));
-                return true;
-            }
-            return false;
-        }
         if(dexRuntime.isApp(screen)){
             String token=Keymap.legacyToken(action);
             boolean handled=token!=null&&dexRuntime.onKeyDown(screen,token,now);
             if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
             return handled;
         }
-        return remoteGames.onKeyDown(screen,action,now);
+        return false;
     }
 
     /* ---------------- 交互协议步骤 2/3：FocusModel 路由与指针辅助 ---------------- */
@@ -1866,8 +1673,7 @@ public final class ArcadeView extends View {
 
     private void startGame(int id) {
         resetController();screen=id;
-        if(screen==SNAKE)startSnake();else if(screen==TANKS)startTanks();
-        else if(!WebGameModule.isWeb(screen)&&NesGameModule.isNes(screen)){
+        if(!WebGameModule.isWeb(screen)&&NesGameModule.isNes(screen)){
             /* A5.2: 只有文件落盘且体积与索引一致才启动；否则先下载，卡片自己显示进度。 */
             if(RomLibrary.isOnlineId(screen)&&!library.prepare(screen)){invalidate();return;}
             nes.setRom(screen);nes.start(SystemClock.uptimeMillis());
@@ -1897,7 +1703,6 @@ public final class ArcadeView extends View {
                 screen=MENU;menuScroll=0f;hall.setTabFocused(false);
             }
         }
-        else remoteGames.start(screen,SystemClock.uptimeMillis());
         invalidate();
     }
 
@@ -2031,13 +1836,8 @@ public final class ArcadeView extends View {
             return handled || token!=null || super.onKeyUp(key,event);
         }
         int action=ArcadeInput.map(screen,key,controller);
-        if(screen>=RemoteMiniGames.TETRIS && !NesGameModule.isNes(screen) && action!=ArcadeInput.NONE)
-            handled=remoteGames.onKeyUp(screen,action,SystemClock.uptimeMillis()) || handled;
         return handled || action!=ArcadeInput.NONE || super.onKeyUp(key,event);
     }
-    private boolean isDirection(int key){return key>=KeyEvent.KEYCODE_DPAD_UP&&key<=KeyEvent.KEYCODE_DPAD_RIGHT;}
-    private int directionIndex(int key){return key==KeyEvent.KEYCODE_DPAD_UP?0:key==KeyEvent.KEYCODE_DPAD_RIGHT?1:key==KeyEvent.KEYCODE_DPAD_DOWN?2:3;}
-    private float stronger(float a,float b){return Math.abs(a)>Math.abs(b)?a:b;}
 
     @Override public boolean onGenericMotionEvent(MotionEvent event) {
         if(event.isFromSource(InputDevice.SOURCE_MOUSE)){
@@ -2076,9 +1876,9 @@ public final class ArcadeView extends View {
                 invalidate();
                 return true;
             }
-            /* v0.2.5.8（修法A）：暂停面板可见时方向优先归面板，任何游戏屏都必须走到这里，
-               否则 TANKS / PLANE_WARS / BRICK_BREAKER 面板里摇杆同样失灵。 */
-            if(pauseDialog.visible()||(screen!=TANKS && screen!=RemoteMiniGames.PLANE_WARS && screen!=RemoteMiniGames.BRICK_BREAKER)){
+            /* v0.4.2：内置 Java 小游戏移出后，方向跳格只剩大厅 / 设置页 / 小应用；
+               暂停面板可见时方向优先归面板（由 dispatchAction 路由）。 */
+            {
                 float x=gamepadInput.movementX(),y=gamepadInput.movementY();
                 int next=Math.max(Math.abs(x),Math.abs(y))<.45f?-1:Math.abs(x)>=Math.abs(y)?
                     (x>0?KeyEvent.KEYCODE_DPAD_RIGHT:KeyEvent.KEYCODE_DPAD_LEFT):
@@ -2141,7 +1941,7 @@ public final class ArcadeView extends View {
         }
         updatePointerIcon(false);
         if(NesGameModule.isNes(screen))return true;
-        return remoteGames.onPointerMove(screen,x,y);
+        return false;
     }
     @Override public boolean onTouchEvent(MotionEvent event) {
         boolean mouse=event.isFromSource(InputDevice.SOURCE_MOUSE);
@@ -2220,7 +2020,6 @@ public final class ArcadeView extends View {
                 }
                 if(GameCatalog.mouse(screen)){
                     if(GameCatalog.inside(x,y,1112,662,128,40)){performClick();openPause();return true;}
-                    return remoteGames.onPointerClick(screen,x,y,SystemClock.uptimeMillis());
                 }
                 return false;
             case MotionEvent.ACTION_CANCEL:
@@ -2286,7 +2085,6 @@ public final class ArcadeView extends View {
     public void pauseForBackground() {
         long now=SystemClock.uptimeMillis();
         if(screen!=MENU){paused=true;pauseDialog.open();}
-        remoteGames.pause(now);
         if(NesGameModule.isNes(screen))nes.pause(now);
         if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);
         resetController();invalidate();
@@ -2295,7 +2093,6 @@ public final class ArcadeView extends View {
         gamepadInput.reset();input.clear();navigationDirection=-1;pointerDown=false;
         virtualPad.releaseAll(virtualSink);
         menuTapAt=0;
-        remoteGames.releaseInputs();
         nes.releaseInputs();
         if(dexRuntime.isApp(screen))dexRuntime.releaseInputs(screen);
         repeatToken=null;
@@ -2412,8 +2209,7 @@ public final class ArcadeView extends View {
         syncPadState();
         pauseDialog.setSound(soundOn);
         pauseDialog.open();
-        paused=true;lastTankStep=lastMove=now;
-        remoteGames.pause(now);
+        paused=true;
         if(NesGameModule.isNes(screen))nes.pause(now);
         if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);
         resetController();
@@ -2424,23 +2220,19 @@ public final class ArcadeView extends View {
     private void closePause() {
         long now=SystemClock.uptimeMillis();
         pauseDialog.close();
-        paused=false;lastTankStep=lastMove=now;
+        paused=false;
         if(NesGameModule.isNes(screen))nes.resume(now);
         else if(dexRuntime.isApp(screen))dexRuntime.resume(screen,now);
-        else if(screen>=RemoteMiniGames.TETRIS)remoteGames.resume(now);
         resetController();
         invalidate();
     }
 
     private void restartGame(long now) {
         pauseDialog.close();
-        paused=false;over=false;tankWon=false;
+        paused=false;
         resetController();
-        if(screen==SNAKE)startSnake();
-        else if(screen==TANKS){tankLevel=1;startTanks();}
-        else if(NesGameModule.isNes(screen)){nes.setRom(screen);nes.restart(now);invalidate();}
+        if(NesGameModule.isNes(screen)){nes.setRom(screen);nes.restart(now);invalidate();}
         else if(dexRuntime.isApp(screen)){dexRuntime.stop(screen);dexRuntime.start(screen,now);invalidate();}
-        else{remoteGames.start(screen,now);invalidate();}
     }
 
     private void exitToHall() {
@@ -2448,7 +2240,7 @@ public final class ArcadeView extends View {
         if(NesGameModule.isNes(screen))nes.stop();
         else if(dexRuntime.isApp(screen))dexRuntime.stop(screen);
         resetController();
-        screen=MENU;paused=over=false;
+        screen=MENU;paused=false;
         scrollToSelected();
         invalidate();
     }
@@ -2505,7 +2297,6 @@ public final class ArcadeView extends View {
         if(action==ArcadeInput.NONE)return;
         if(!down){
             input.release(VirtualPadInput.VIRTUAL_DEVICE,keyCode);
-            if(screen>=RemoteMiniGames.TETRIS)remoteGames.onKeyUp(screen,action,SystemClock.uptimeMillis());
             return;
         }
         long now=SystemClock.uptimeMillis();
@@ -2602,10 +2393,7 @@ public final class ArcadeView extends View {
         phonePadAxisX = x;
         phonePadAxisY = y;
         gamepadInput.setLeftAxis(x, y);
-        boolean discrete = !NesGameModule.isNes(screen)
-                && screen != TANKS
-                && screen != RemoteMiniGames.PLANE_WARS
-                && screen != RemoteMiniGames.BRICK_BREAKER;
+        boolean discrete = !NesGameModule.isNes(screen);
         if (discrete) {
             int next = axisDirection(x, y);
             if (next != -1 && next != navigationDirection) {
@@ -2790,13 +2578,4 @@ public final class ArcadeView extends View {
     public void settingsTogglePhonePad() { setPhonePadService(!phonePadServiceOn); }
     public void settingsToggleAccelerator() { library.toggleAccelerator(); invalidate(); }
     public void drawSettingsTopBar(Canvas c) { drawTopBar(c); }
-
-    private static final class Bullet {
-        float x,y,angle; boolean fromPlayer;
-        Bullet(float x,float y,float angle,boolean fromPlayer) { this.x=x;this.y=y;this.angle=angle;this.fromPlayer=fromPlayer; }
-    }
-    private static final class Enemy {
-        float x,y,angle; float cooldown;
-        Enemy(float x,float y) { this.x=x;this.y=y;this.cooldown=20; }
-    }
 }

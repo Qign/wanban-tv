@@ -876,7 +876,7 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         rect(c, px(activeX), px(cardTop + SEG_TOP + SEG_PAD),
                 px(activeX + SEG_ACTIVE_W), px(cardTop + SEG_TOP + SEG_H - SEG_PAD),
                 UiTokens.PRIMARY, UiTokens.SPEC_RADIUS_PILL);
-        /* Beta 阶段不可选：文字压暗并给「暂未开放」，不隐藏（设计稿两个选项都画了）。 */
+        /* 两段都可选；若将来某条通道置灰，文案由 SettingsPage.channelNote 给出。 */
         float segTextTop = cardTop + SEG_TOP + SEG_PAD;
         float segTextH = SEG_H - SEG_PAD * 2f;
         textCenterInBox(c, UpdateChannel.OPTION_STABLE,

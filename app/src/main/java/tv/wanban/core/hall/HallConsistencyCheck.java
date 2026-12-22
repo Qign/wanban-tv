@@ -38,37 +38,40 @@ public final class HallConsistencyCheck {
    v0.4.0.1: 新增 21 快手（PC 网页版，桌面 UA），网页应用 4 条，注册表总数 18。
    v0.4.0.3: 新增 22 节奏接物 · TV（离线内置 H5），网页应用 5 条；内置 FC 14 / 15 下线，注册表总数 17；作废仍是 17 / 19 / 20。
    v0.4.0.5: 10 迷宫追逐移出宿主（改为 wanban-apps 渠道 DEX 小应用），10 号永久作废，注册表总数 16。
+   v0.4.2: 内置 Java 小游戏 1-8 / 11-13 整体移出主包（归档到 D:\AI\待分发），id 永久作废；
+   注册表只剩 5 款内嵌网页应用（9 小恐龙 / 16 GamesOnTV / 18 Surf / 21 快手 / 22 节奏接物）。
    EXPECTED_COUNT 是「id 上界」基准，EXPECTED_ROWS 是「行数下限」基准：
-   上界 = 22（末位网页应用 节奏接物），行数下限钉 16（14 / 15 内置 FC 下线，10 / 17 / 19 / 20 永久作废）——
+   上界 = 22（末位网页应用 节奏接物），行数下限钉 5（14 / 15 内置 FC 下线，1-10 / 11 / 12 / 13 / 17 / 19 / 20 永久作废）——
    下限只用来发现"行数塌了"，多出一行不是问题，所以新增游戏不必抬高它。 */
     public static final int EXPECTED_COUNT = 22;
 
-    /** 注册表应有的内置行数下限：id 1..22 减掉永久作废的 10 / 17 / 19 / 20 与下线的 14 / 15 实为 16 行。 */
-    public static final int EXPECTED_ROWS = 16;
+    /** 注册表应有的内置行数下限：id 1..22 减掉永久作废的 1-8 / 10-13 / 17 / 19 / 20 与下线的 14 / 15 实为 5 行。 */
+    public static final int EXPECTED_ROWS = 5;
 
-    /** 已下架且永不复用的内置 id（10 迷宫追逐移出宿主，改由渠道小应用分发）。 */
-    static final int[] RETIRED_IDS = {10};
+    /** 已下架 / 已移出且永不复用的内置 id。 */
+    static final int[] RETIRED_IDS = {1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13};
 
     public static boolean isRetiredId(int id) {
         for (int retired : RETIRED_IDS) if (id == retired) return true;
         return false;
     }
 
+    /* v0.4.2：id 1-8 / 11-13 已移出主包（RETIRED_IDS），对应槽位只留空占位；
+       唯一还在册的 1-13 号内容是 9 小恐龙（网页封装）。 */
     public static final String[] EXPECTED_NAMES = {
-            "贪吃蛇", "坦克大战", "俄罗斯方块", "2048", "打砖块", "五子棋", "推箱子",
-            "斗地主 · 练习", "小恐龙", "", "天天过马路", "飞机大战", "黄金矿工",
+            "", "", "", "", "", "", "",
+            "", "小恐龙", "", "", "", "",
     };
 
     public static final String[] EXPECTED_ICONS = {
-            "S", "T", "方", "2048", "球", "五", "箱", "牌", "恐", "", "路", "机", "金",
+            "", "", "", "", "", "", "",
+            "", "恐", "", "", "", "",
     };
 
-    /** id → module owner: null means the code still lives in ArcadeView, WebGameModule = embedded WebView. */
+    /** id → module owner: null means retired / no engine module; RemoteGameModule = embedded WebView marker. */
     public static final Class<?>[] EXPECTED_MODULES = {
-            null, null, RemoteGameModule.class, RemoteGameModule.class, RemoteGameModule.class,
-            RemoteGameModule.class, RemoteGameModule.class, RemoteGameModule.class,
-            RemoteGameModule.class, null, RemoteGameModule.class,
-            RemoteGameModule.class, RemoteGameModule.class,
+            null, null, null, null, null, null, null,
+            null, RemoteGameModule.class, null, null, null, null,
     };
 
     /** v0.2.5.3: the embedded web games that follow the FC rows, checked as one record. */

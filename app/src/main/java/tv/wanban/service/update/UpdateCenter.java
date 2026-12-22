@@ -171,7 +171,7 @@ public final class UpdateCenter {
         return UpdateChannel.of(prefs.getString(PREF_CHANNEL, UpdateChannel.STABLE.id()));
     }
 
-    /** 只有可用通道才能被选中；Beta 阶段返回 false，界面把提示交给调用方。 */
+    /** 只有可用通道才能被选中；Beta 已开放，当前两条通道都可选。 */
     public boolean setChannel(UpdateChannel channel) {
         if (channel == null || !channel.selectable()) return false;
         prefs.edit().putString(PREF_CHANNEL, channel.id()).apply();
@@ -229,12 +229,15 @@ public final class UpdateCenter {
             @Override public void run() {
                 UpdateState next;
                 try {
-                    String body = fetch(GitHubUpdater.LATEST_URL);
+                    UpdateChannel channel = channel();
+                    String body = fetch(GitHubUpdater.checkUrl(channel));
                     long now = System.currentTimeMillis();
                     if (body == null) {
                         next = state.toFailed(GitHubUpdater.TEXT_FAILED, now);
                     } else {
-                        ReleaseInfo info = ReleaseInfo.parse(body, channel());
+                        ReleaseInfo info = channel == UpdateChannel.BETA
+                                ? ReleaseInfo.parseList(body, channel)
+                                : ReleaseInfo.parse(body, channel);
                         if (info == null) {
                             next = state.toFailed("更新信息解析失败，请稍后重试", now);
                         } else {
