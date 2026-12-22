@@ -40,9 +40,14 @@ final class HallModel {
     /** 计数标签基线比标题低 4px。 */
     static final float SECTION_COUNT_DY = 4f * UiTokens.BOARD_TO_DESIGN;
 
-    /** 首次进大厅的默认收藏：v0.4.0 起是 3 条（小恐龙 + GamesOnTV + Surf，短视频网页应用已下线）。 */
+    /**
+     * 首次进大厅的默认收藏：v0.4.0.3 起是 4 条（小恐龙 + GamesOnTV + Surf + 内置离线的节奏接物 · TV）。
+     * 老设备存下来的 0.4.0.2 及更早默认收藏（9/16/18 三款）由 {@link #isLegacyDefault(String)}
+     * 认作"没动过"，升级后自动补上 22。
+     */
     static final int[] DEFAULT_FAVORITES = {
             WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID, WebGameModule.SURF_ID,
+            WebGameModule.RHYTHM_TV_ID,
     };
 
     /** v0.2.5.3 的默认收藏（带已下线的 17），升级时按"没动过"处理，换成新默认。 */
@@ -287,7 +292,8 @@ final class HallModel {
     }
 
     int cardCount() {
-        if (tab == TAB_SETTINGS) return SettingsPage.ROW_COUNT;
+        /* v0.4.2：设置页改由 SettingsScreen 自管焦点，大厅这里只保留一个占位项。 */
+        if (tab == TAB_SETTINGS) return 1;
         return ids().length;
     }
 
@@ -319,11 +325,27 @@ final class HallModel {
         if (ids.size() == 2
                 && ids.contains(Integer.valueOf(LEGACY_FAVORITE_A))
                 && ids.contains(Integer.valueOf(LEGACY_FAVORITE_B))) return true;
-        /* 0.2.5.4 的默认收藏就是 9/16/18 三款：用户没动过，升级后直接对齐当前默认（v0.4.0 起还是这三款）。 */
+        /* 0.2.5.4 的默认收藏就是 9/16/18 三款：用户没动过，升级后直接对齐当前默认
+           （v0.4.0.3 起默认是 9/16/18/22 四款，这里判 true 就是为了补上 22）。 */
         if (ids.size() == LEGACY_WEB_COUNT_3
                 && ids.contains(Integer.valueOf(WebGameModule.DINO_ID))
                 && ids.contains(Integer.valueOf(WebGameModule.GAMES_ON_TV_ID))
                 && ids.contains(Integer.valueOf(WebGameModule.SURF_ID))) return true;
+        /* v0.4.0.3: 0.4.0 / 0.4.0.1 的老默认收藏是 9/16/18 再带一条已下线的 19 或 20。
+           它和 9/16/18 一样属于"用户没动过"，升级后要补上内置的 22——所以这里先剔掉作废 id，
+           剔完正好是 9/16/18 三款就按"没动过"处理。只有真剔到东西时才算，
+           免得把用户手动收藏的其它组合误判成默认。 */
+        if (ids.size() > LEGACY_WEB_COUNT_3) {
+            List<Integer> alive = new ArrayList<Integer>();
+            for (Integer id : ids) {
+                if (!WebGameModule.isRetired(id)) alive.add(id);
+            }
+            if (alive.size() == LEGACY_WEB_COUNT_3
+                    && alive.contains(Integer.valueOf(WebGameModule.DINO_ID))
+                    && alive.contains(Integer.valueOf(WebGameModule.GAMES_ON_TV_ID))
+                    && alive.contains(Integer.valueOf(WebGameModule.SURF_ID))
+                    && alive.size() != ids.size()) return true;
+        }
         /* v0.4.0: 19（快手web）/ 20（抖音web）已下线，老设备 9/16/18/19(/20) 的默认收藏会在
            load 阶段被 isKnownGame 过滤成 9/16/18，不必再单独识别"没动过"的老默认。 */
         /* v0.2.5.4: 0.2.5.3 的默认收藏 9/16/17/18 里带着已下线的 17，同样视为"没动过"。 */
@@ -524,7 +546,7 @@ final class HallModel {
     /** 命中测试：返回卡片索引，未命中 -1。 */
     int cardAt(float x, float y, float scroll) {
         int count = cardCount();
-        if (tab == TAB_SETTINGS) return SettingsPage.rowAt(y + scroll);
+        if (tab == TAB_SETTINGS) return 0;
         for (int i = 0; i < count; i++) {
             float left = cardX(i), top = cardY(i) - scroll;
             if (x >= left && x <= left + GameCatalog.CARD_W

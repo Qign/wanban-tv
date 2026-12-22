@@ -14,9 +14,11 @@ import static org.junit.Assert.*;
 public class HallConsistencyTest {
 
     @Test public void everySlotPaintsTheGameItLaunches() {
-        /* v0.4.0：EXPECTED_COUNT 是 id 上界（18 = Surf），实际注册行数用 EXPECTED_ROWS（17，
-           17 作废、19/20 下线），大厅槽位数与注册行数一一对应。 */
-        assertEquals(HallConsistencyCheck.EXPECTED_ROWS, GameCatalog.slots());
+        /* v0.4.0.3：EXPECTED_COUNT 是 id 上界（22 = 节奏接物），EXPECTED_ROWS 是行数下限（17，内置 FC 下线后）。
+           下限不是精确值——新增游戏只抬高上界，所以这里按"不少于下限"断言，
+           精确行数由 V0254ChangesTest#hallLostExactlyOneSlot 钉住。 */
+        assertTrue("注册行数不能少于下限",
+                GameCatalog.slots() >= HallConsistencyCheck.EXPECTED_ROWS);
         java.util.Set<Integer> ids = new java.util.HashSet<>();
         for (int slot = 0; slot < GameCatalog.slots(); slot++) {
             GameMetadata meta = GameCatalog.metaOfSlot(slot);
@@ -56,39 +58,21 @@ public class HallConsistencyTest {
         }
     }
 
-    @Test public void twoEmulatorTitlesMatchTheirIdNameAndRomAsset() {
-        assertEquals(2, NesRom.ALL.length);
-        assertEquals(NesRom.FIRST_ID, NesRom.ALL[0].id);
-        assertEquals(NesRom.FIRST_ID + 1, NesRom.ALL[1].id);
-        assertEquals(14, NesRom.FIRST_ID);
-        assertEquals(15, NesRom.LAST_ID);
-        assertEquals("坦克大战·FC", NesRom.ALL[0].name);
-        assertEquals("炸弹人·FC", NesRom.ALL[1].name);
-        assertEquals("roms/battle_city.nes", NesRom.ALL[0].assetPath());
-        assertEquals("roms/bomberman.nes", NesRom.ALL[1].assetPath());
-        assertNull(NesRom.byId(13));
-
-        for (NesRom rom : NesRom.ALL) {
-            GameMetadata meta = GameCatalog.meta(rom.id);
-            assertNotNull("rom id " + rom.id + " registered", meta);
-            assertEquals("rom " + rom.asset + " name", rom.name, meta.name);
-            assertEquals("rom " + rom.asset + " glyph", rom.icon, meta.icon);
-            assertEquals("rom " + rom.asset + " dispatches to the emulator",
-                    NesGameModule.class, meta.module);
-            int slot = GameCatalog.slotOfGame(rom.id);
-            assertTrue("rom " + rom.asset + " has a card", slot >= 0);
-            assertEquals("rom " + rom.asset + " card title", rom.name, GameCatalog.titleOfSlot(slot));
-            assertEquals("rom " + rom.asset + " card glyph", rom.icon, GameCatalog.iconOfSlot(slot));
-            assertTrue("rom " + rom.asset + " reachable on phone",
-                    (GameCatalog.devicesOfSlot(slot) & GameCatalog.REMOTE) != 0);
+    @Test public void builtInEmulatorTitlesAreRetired() {
+        /* v0.4.0.3: 内置 FC 下线，清单与 id 区间同时为空，市场里也不再预置这两条。 */
+        assertEquals(0, NesRom.ALL.length);
+        assertEquals(13, NesRom.LAST_ID);
+        assertNull(NesRom.byId(14));
+        assertNull(NesRom.byId(15));
+        assertNull(GameCatalog.meta(14));
+        assertNull(GameCatalog.meta(15));
+        assertTrue(GameCatalog.slotOfGame(14) < 0);
+        assertTrue(GameCatalog.slotOfGame(15) < 0);
+        for (GameMetadata meta : GameRegistry.get().all()) {
+            assertNotEquals("no built-in rom may still be registered", 14, meta.id);
+            assertNotEquals("no built-in rom may still be registered", 15, meta.id);
         }
     }
-
-    @Test public void emulatorCardsComeFirstInTheHall() {
-        assertEquals(14, GameCatalog.gameOfSlot(0));
-        assertEquals(15, GameCatalog.gameOfSlot(1));
-    }
-
     @Test public void startupSelfCheckIsClean() {
         List<String> problems = HallConsistencyCheck.problems();
         assertTrue("unexpected hall problems: " + problems, problems.isEmpty());

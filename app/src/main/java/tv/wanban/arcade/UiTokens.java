@@ -273,4 +273,33 @@ final class UiTokens {
     static final float TOPBAR_UNDERLINE_Y = 85f * BOARD_TO_DESIGN;
     /** 时钟右线 x=1822。 */
     static final float TOPBAR_CLOCK_RIGHT = 1822f * BOARD_TO_DESIGN;
+
+    /*
+     * v0.4.1：设置模块按《玩伴TV UI 设计规范 v1.0》补齐的 token。
+     *
+     * 规范 §1.2 的文字色阶（#F4F6FA / #C3CBDB / #8A94A6 / #5F6A7D）、§一 的
+     * surface-alt / elevated / border-subtle、§三 的圆角五档与 §四 的 4px 焦点描边。
+     * 这里统一加 SPEC_ 前缀：旧 token（TEXT_PRIMARY 等）已经喂给大厅/市场/游戏，
+     * 本次只做设置模块，不能顺手改全局配色，所以新增而不覆盖。
+     */
+    static final int SPEC_SURFACE_ALT = 0xFF1A1F29;
+    static final int SPEC_ELEVATED = 0xFF1E2431;
+    static final int SPEC_BORDER_SUBTLE = 0xFF2A3141;
+    static final int SPEC_NAV_ACTIVE_FILL = 0xFF1B2140;
+    static final int SPEC_TEXT_PRIMARY = 0xFFF4F6FA;
+    static final int SPEC_TEXT_SECONDARY = 0xFFC3CBDB;
+    static final int SPEC_TEXT_TERTIARY = 0xFF8A94A6;
+    static final int SPEC_TEXT_MUTED = 0xFF5F6A7D;
+    /* 规范 §四：焦点描边 4px，Outside，brand/primary。 */
+    static final float SPEC_FOCUS_STROKE = 4f * BOARD_TO_DESIGN;
+    /* 规范 §三：圆角收敛到五档（10 / 14 / 18 / 999）。 */
+    static final float SPEC_RADIUS_SM = 10f * BOARD_TO_DESIGN;
+    static final float SPEC_RADIUS_MD = 14f * BOARD_TO_DESIGN;
+    static final float SPEC_RADIUS_LG = 18f * BOARD_TO_DESIGN;
+    static final float SPEC_RADIUS_PILL = 999f;
+    /* 规范 §2.1：TV 字号阶梯 H1=48 / H2=32 / Body=24 / Caption=20（设计 px）。 */
+    static final float SPEC_TYPE_H1 = 48f * BOARD_TO_DESIGN;
+    static final float SPEC_TYPE_H2 = 32f * BOARD_TO_DESIGN;
+    static final float SPEC_TYPE_BODY = 24f * BOARD_TO_DESIGN;
+    static final float SPEC_TYPE_CAPTION = 20f * BOARD_TO_DESIGN;
 }

@@ -111,8 +111,11 @@ public class GoldMinerRulesTest {
     @Test public void catalogShowsGoldMinerOnTheCardThatLaunchesIt(){
         /* one data path: the slot resolves to the game, the game supplies every field */
         int slot=GameCatalog.slotOfGame(13);
-        assertEquals(14,slot);
-        assertEquals(17,GameCatalog.slots());
+        /* v0.4.0.3: 内置 FC 两张卡（14 / 15）下线，黄金矿工随之前移两格，槽位 14 → 12。 */
+        assertEquals(12,slot);
+        /* 槽位总数跟着注册表走：v0.4.0.3 下线内置 FC 并新增 22 节奏接物，注册表 17 行；
+           EXPECTED_ROWS 是下限基准（17），所以按"不少于下限"断言。 */
+        assertTrue(GameCatalog.slots() >= HallConsistencyCheck.EXPECTED_ROWS);
         assertEquals("黄金矿工",GameCatalog.titleOfSlot(slot));
         assertEquals("金",GameCatalog.iconOfSlot(slot));
         assertEquals(13,GameCatalog.gameOfSlot(slot));
@@ -129,24 +132,18 @@ public class GoldMinerRulesTest {
         assertTrue((GameCatalog.devices(13)&GameCatalog.REMOTE)!=0);
         assertFalse(GameCatalog.immersive(13));assertFalse(GameCatalog.mouse(13));
     }
-    @Test public void emulatorCardsLeadTheHallAndBootTheirOwnRom(){
-        /* ordering moved the two FC titles to the first row: the card follows the id, not the index */
-        assertEquals("坦克大战·FC",GameCatalog.titleOfSlot(0));
-        assertEquals("炸弹人·FC",GameCatalog.titleOfSlot(1));
-        assertEquals(14,GameCatalog.gameOfSlot(0));assertEquals(15,GameCatalog.gameOfSlot(1));
-        for(int slot=0;slot<2;slot++){
-            NesRom rom=NesRom.byId(GameCatalog.gameOfSlot(slot));
-            assertNotNull(rom);
-            assertEquals(rom.name,GameCatalog.titleOfSlot(slot));
-            assertEquals(rom.icon,GameCatalog.iconOfSlot(slot));
-            assertEquals(NesGameModule.class,GameCatalog.metaOfSlot(slot).module);
-            assertTrue((GameCatalog.devicesOfSlot(slot)&GameCatalog.REMOTE)!=0);
-            assertTrue((GameCatalog.devicesOfSlot(slot)&GameCatalog.GAMEPAD)!=0);
-            assertTrue(GameCatalog.immersive(rom.id));assertFalse(GameCatalog.mouse(rom.id));
-        }
-        assertEquals(14,NesRom.FIRST_ID);assertEquals(15,NesRom.LAST_ID);
+    @Test public void builtInEmulatorTableIsEmptyAfterRetirement(){
+        /* v0.4.0.3: 内置两作（14 坦克大战·FC / 15 炸弹人·FC）下线，改到市场自行下载。
+           清单、注册与 id 区间必须同时为空，避免大厅再留两张打不开的 FC 卡片。 */
+        assertEquals(0,NesRom.ALL.length);
+        assertEquals(13,NesRom.LAST_ID);
+        assertEquals(NesRom.LAST_ID-NesRom.FIRST_ID+1,NesRom.ALL.length);
+        assertNull(NesRom.byId(14));
+        assertNull(NesRom.byId(15));
+        assertFalse(NesRom.isNesId(14));
+        assertFalse(NesRom.isNesId(15));
         assertEquals("RIGHTS UNVERIFIED",NesRom.RIGHTS_NOTICE);
-        assertEquals(2,NesRom.ALL.length);
-        assertEquals("roms/battle_city.nes",NesRom.ALL[0].assetPath());
+        assertEquals(GameRegistry.get().all().get(0).id,GameCatalog.gameOfSlot(0));
+        assertEquals(GameCatalog.meta(GameCatalog.gameOfSlot(0)).name,GameCatalog.titleOfSlot(0));
     }
 }

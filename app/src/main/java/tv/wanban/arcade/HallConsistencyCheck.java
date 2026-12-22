@@ -28,11 +28,14 @@ final class HallConsistencyCheck {
     /* v0.2.5.4: 17 号 Flappy Bird 下线，槽位从 18 减到 17；
    v0.3.0.10 / v0.3.0.11: 网页应用来回增删（19 快手web、20 抖音web 先上后下）；
    v0.4.0: 19 / 20 两款短视频网页应用整体下线，网页应用回到 3 条，注册表总数 17。
+   v0.4.0.1: 新增 21 快手（PC 网页版，桌面 UA），网页应用 4 条，注册表总数 18。
+   v0.4.0.3: 新增 22 节奏接物 · TV（离线内置 H5），网页应用 5 条；内置 FC 14 / 15 下线，注册表总数 17；作废仍是 17 / 19 / 20。
    EXPECTED_COUNT 是「id 上界」基准，EXPECTED_ROWS 是「行数下限」基准：
-   上界 = 18（末位网页游戏 Surf），行数下限 = 17（17 永久作废，18 个 id 里只有 17 行）。 */
-    static final int EXPECTED_COUNT = 18;
+   上界 = 22（末位网页应用 节奏接物），行数下限钉 17（14 / 15 内置 FC 下线，17 / 19 / 20 永久作废）——
+   下限只用来发现"行数塌了"，多出一行不是问题，所以新增游戏不必抬高它。 */
+    static final int EXPECTED_COUNT = 22;
 
-    /** 注册表应有的内置行数下限：id 1..18 减掉永久作废的 17。 */
+    /** 注册表应有的内置行数下限：id 1..22 减掉永久作废的 17 / 19 / 20 与下线的 14 / 15 实为 17 行。 */
     static final int EXPECTED_ROWS = 17;
 
     static final String[] EXPECTED_NAMES = {
@@ -57,12 +60,14 @@ final class HallConsistencyCheck {
             // id, name, icon（v0.2.5.4 起 17 Flappy Bird 已下线，不在此表）
             {"16", "GamesOnTV", "视"},
             {"18", "Surf", "浪"},
+            // v0.4.0.1: 快手 PC 网页版（21），桌面 UA；19（旧快手web）已作废，别再混进这张表。
+            {"21", "快手", "快"},
+            // v0.4.0.3: 节奏接物 · TV（22），离线内置 H5——页面来自 assets/webgame，断网可玩。
+            {"22", "节奏接物", "节"},
     };
 
     static final String[][] EXPECTED_NES = {
-            // id, name, icon, asset
-            {"14", "坦克大战·FC", "战", "battle_city.nes"},
-            {"15", "炸弹人·FC", "弹", "bomberman.nes"},
+            // v0.4.0.3: 内置 FC（14 坦克大战·FC / 15 炸弹人·FC）已下线，改由市场下载，此处不再钉任何内置行。
     };
 
     private static List<String> cached;
@@ -129,9 +134,10 @@ final class HallConsistencyCheck {
                     out.add("online game " + meta.id + " does not dispatch to NesGameModule");
             }
         }
-        /* v0.2.5.4: 17 (Flappy Bird) 永久作废，连续性检查跳过它，别把下架当成缺表。 */
+        /* v0.2.5.4: 17 (Flappy Bird) 永久作废，连续性检查跳过它，别把下架当成缺表。
+           v0.4.0.3: 14 / 15 内置 FC 下线，同样按作废号位跳过。 */
         for (int id = 1; id <= EXPECTED_COUNT; id++)
-            if (!ids.contains(id) && !WebGameModule.isRetired(id))
+            if (!ids.contains(id) && !WebGameModule.isRetired(id) && !NesRom.isRetired(id))
                 out.add("missing game id " + id);
 
         /* v0.2.5.3: the embedded web games own no engine module, so they are vetted by

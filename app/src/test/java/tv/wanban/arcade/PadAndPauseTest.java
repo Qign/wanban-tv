@@ -20,9 +20,12 @@ public class PadAndPauseTest {
     /* ---------------- ③ capability driven virtual pad ---------------- */
 
     @Test public void nesDeclaresOnlyTheConsoleButtons() {
-        for (int id = NesRom.FIRST_ID; id <= NesRom.LAST_ID; id++) {
-            GameMetadata meta = GameCatalog.meta(id);
-            assertNotNull(meta);
+        /* v0.4.0.3：内置 FC 下线后注册表里不应再有模拟器条目；一旦市场条目改走模拟器，
+           这里仍会逐个校验手柄契约，不会变成空跑。 */
+        int emulatorEntries = 0;
+        for (GameMetadata meta : GameRegistry.get().all()) {
+            if (meta.module != NesGameModule.class) continue;
+            emulatorEntries++;
             int expected = GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM
                     | GameMetadata.PAD_SECOND | GameMetadata.PAD_START | GameMetadata.PAD_SELECT;
             assertEquals("NES pad must be exactly dpad + A + B + START + SELECT",
@@ -33,6 +36,8 @@ public class PadAndPauseTest {
             assertEquals(GameMetadata.SECOND_KEY_B, meta.pad.secondKey);
             assertFalse("NES is never touch-only", meta.touchOnly());
         }
+        assertEquals("内置 FC 下线后不应再有模拟器注册项", 0, emulatorEntries);
+        assertEquals(0, NesRom.ALL.length);
     }
 
     @Test public void noGameDeclaresAnXOrYKey() {

@@ -122,5 +122,14 @@ final class GameRegistry {
                 GameMetadata.pad(P_DPAD | P_OK, "确认")));
         /* v0.4.0: 19 快手web 与 20 抖音web 两款短视频网页应用整体下线——能打开页面但
            满足不了快速刷短视频的体验。两个 id 就此作废，不再复用给任何新应用。 */
+        // v0.4.0.1: 21 快手——这次是快手的 PC 网页版（桌面 UA、横屏全屏），与已作废的 19 无关。
+        register(new GameMetadata(WebGameModule.KUAISHOU_ID, WebGameModule.title(WebGameModule.KUAISHOU_ID),
+                "快", RM | KB | GP | MS, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
+                GameMetadata.pad(P_DPAD | P_OK, "下一条")));
+        /* v0.4.0.3: 22 号「节奏接物 · TV」——离线内置 H5，页面随 APK 装在 assets/webgame 里，
+           由同一个 WebView 容器加载，断网也能玩。操作只用遥控器方向键 + 确认键。 */
+        register(new GameMetadata(WebGameModule.RHYTHM_TV_ID, WebGameModule.title(WebGameModule.RHYTHM_TV_ID),
+                "节", RM | KB | GP, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
+                GameMetadata.pad(P_DPAD | P_OK, "确认")));
     }
 }

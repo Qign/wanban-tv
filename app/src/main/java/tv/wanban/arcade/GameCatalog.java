@@ -90,9 +90,9 @@ final class GameCatalog {
     static final float SECTION_COUNT_SIZE = 26f * UiTokens.BOARD_TO_DESIGN;
 
     /**
-     * Hall display order: the two built-in FC titles lead, the rest keep the registry
-     * order (which now ends with the online whitelist). Rebuilt lazily because the
-     * whitelist registers its cards after the activity is created.
+     * Hall display order: the registry order (which ends with the online whitelist).
+     * Rebuilt lazily because the whitelist registers its cards after the activity is
+     * created. v0.4.0.3 起内置 FC 已下线，不再有"内置优先"的前置段。
      */
     private static int[] order;
     private static int orderSize = -1;
@@ -103,15 +103,6 @@ final class GameCatalog {
         int[] out = new int[n];
         boolean[] used = new boolean[n];
         int cursor = 0;
-        for (int id = NesRom.FIRST_ID; id <= NesRom.LAST_ID && cursor < n; id++) {
-            for (int i = 0; i < n; i++) {
-                if (!used[i] && all.get(i).id == id) {
-                    out[cursor++] = i;
-                    used[i] = true;
-                    break;
-                }
-            }
-        }
         for (int i = 0; i < n && cursor < n; i++) if (!used[i]) out[cursor++] = i;
         return out;
     }

@@ -11,8 +11,6 @@
       "size": 131088,
       "type": "ACT",
       "year": 1988,
-      "icon": "https://i.ibb.co/YTbWJF9f/Frame-1.jpg",
-      "cover": "https://i.ibb.co/YTbWJF9f/Frame-1.jpg",
       "controls": "方向移动 · A 射击 · B 跳跃"
     },
     {
@@ -23,26 +21,6 @@
       "type": "ACT",
       "year": 1988,
       "controls": "方向移动 · A 跳跃 · B 加速/攻击"
-    },
-    {
-      "id": "battle_city",
-      "name": "坦克大战",
-      "file": "坦克大战.nes",
-      "size": 24592,
-      "type": "ACT",
-      "year": 1985,
-      "controls": "方向移动 · A 开火",
-      "remote": true
-    },
-    {
-      "id": "bomberman",
-      "name": "炸弹人",
-      "file": "炸弹人.nes",
-      "size": 24592,
-      "type": "ACT",
-      "year": 1985,
-      "controls": "方向移动 · A 放炸弹",
-      "remote": true
     },
     {
       "id": "goonies",

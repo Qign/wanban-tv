@@ -4,6 +4,9 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v0.4.2：版本与更新页下载完 APK 后拉起系统安装器，需要这条权限；
+         系统会在安装前弹「允许来自此来源的应用」授权，用户拒绝则回到更新页提示。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -37,5 +40,14 @@
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <!-- v0.4.2：下载好的安装包在应用私有目录（files/update/），系统安装器读不到
+             私有路径，这里用只读 provider 把固定那一个 APK 暴露成 content:// URI。
+             不开放任意路径读取，也不导出给其它应用长期访问。 -->
+        <provider
+            android:name=".UpdateApkProvider"
+            android:authorities="tv.wanban.arcade.updates"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

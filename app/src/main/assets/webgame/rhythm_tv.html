@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>节奏接物 · TV版 · 趣味增强</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #05050f; overflow: hidden;
+    /* v0.4.0.3 封装副本：TV 盒子/Android 上没有 PingFang、Segoe UI，
+       把 Android 自带的中文字体（Noto Sans CJK SC / Droid Sans Fallback）前置，避免中文回退成方框。 */
+    font-family: "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+  }
+  #wrap {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #05050f;
+  }
+  canvas {
+    display: block;
+    background: #0a0a1a;
+    outline: none;
+  }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="1920" height="1080"></canvas></div>
+<script>
+(function () {
+  'use strict';
+
+  // ===== 常量 =====
+  var W = 1920, H = 1080;
+  var M_X = 96, M_Y = 54;
+  var SAFE_L = M_X, SAFE_R = W - M_X;
+  var FONT = '"Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif';
+  var GAME_DURATION = 60;
+  var ENERGY_MAX = 100;
+
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d', { alpha: false });
+
+  // ===== 背景缓存 =====
+  var bgCanvas = document.createElement('canvas');
+  bgCanvas.width = W;
+  bgCanvas.height = H;
+  (function buildBg() {
+    var c = bgCanvas.getContext('2d');
+    var g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#070712');
+    g.addColorStop(0.55, '#0c0a1e');
+    g.addColorStop(1, '#150a28');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+
+    c.strokeStyle = 'rgba(90, 80, 180, 0.13)';
+    c.lineWidth = 2;
+    for (var x = 0; x <= W; x += 120) {
+      c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke();
+    }
+    for (var y = 0; y <= H; y += 120) {
+      c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+    }
+
+    var tg = c.createLinearGradient(0, 0, 0, 240);
+    tg.addColorStop(0, 'rgba(56,232,255,0.10)');
+    tg.addColorStop(1, 'rgba(56,232,255,0)');
+    c.fillStyle = tg;
+    c.fillRect(0, 0, W, 240);
+
+    var bg2 = c.createLinearGradient(0, H - 260, 0, H);
+    bg2.addColorStop(0, 'rgba(255,90,180,0)');
+    bg2.addColorStop(1, 'rgba(255,90,180,0.10)');
+    c.fillStyle = bg2;
+    c.fillRect(0, H - 260, W, 260);
+
+    c.strokeStyle = 'rgba(56,232,255,0.07)';
+    c.lineWidth = 3;
+    c.beginPath(); c.moveTo(SAFE_L, 0); c.lineTo(SAFE_L, H); c.stroke();
+    c.beginPath(); c.moveTo(SAFE_R, 0); c.lineTo(SAFE_R, H); c.stroke();
+  })();
+
+  // ===== 状态 =====
+  var STATE = { READY: 0, PLAYING: 1, PAUSED: 2, GAMEOVER: 3 };
+  var state = STATE.READY;
+
+  /* v0.4.0.3 玩伴TV 宿主桥接（仅封装副本有，原始单文件不带）：
+     容器 WebGameActivity 通过 window.__paused 读取页面是否已暂停，据此决定返回键是
+     "暂停游戏"还是"退出回大厅"；需要容器主动暂停时调用 window.__setPaused(true)。
+     页面自己切换暂停态（onBack / 开新局）时用 WanbanHost.onPauseStateChanged 反向通知
+     容器，容器不会把已暂停的页面当成还在玩。普通浏览器里 WanbanHost 不存在，自动静默。 */
+  Object.defineProperty(window, '__paused', {
+    get: function () { return state === STATE.PAUSED; }
+  });
+  /* 宿主还要知道"到底是哪个状态"：READY / GAMEOVER 时按返回键不该先切暂停再退出，
+     直接回大厅更符合直觉。数值与 STATE 常量一一对应。 */
+  Object.defineProperty(window, '__state', {
+    get: function () { return state; }
+  });
+  window.__setPaused = function (paused) {
+    if (paused) {
+      /* 只有真的在一局里才谈得上暂停：READY / GAMEOVER 没有可暂停的进程，
+         容器那边遇到这两种状态会直接回大厅，不会走到这里。 */
+      if (state === STATE.PLAYING) state = STATE.PAUSED;
+    } else if (state === STATE.PAUSED) {
+      state = STATE.PLAYING;
+    }
+    wanbanPushPaused();
+  };
+  function wanbanPushPaused() {
+    try {
+      if (window.WanbanHost && window.WanbanHost.onPauseStateChanged) {
+        window.WanbanHost.onPauseStateChanged(state === STATE.PAUSED);
+      }
+    } catch (err) { /* 非宿主环境：没有 JS 桥，忽略 */ }
+  }
+
+  var player = { x: W / 2, y: 960, w: 260, h: 30, speed: 1000 };
+  var keys = { left: false, right: false };
+  var magnet = { active: false, timeLeft: 0, cooldown: 0 };
+
+  var items = [];
+  var particles = [];
+  var trail = [];
+
+  var score = 0, combo = 0, bestCombo = 0, lives = 3;
+  var gameTime = 0;
+  var spawnTimer = 0;
+  var shake = 0;
+  var flash = 0;
+  var blinkT = 0;
+  var highScore = 0;
+  var lastTime = 0;
+
+  // 新增：能量与特殊状态
+  var energy = 0;
+  var doubleTime = 0;
+  var slowTime = 0;
+  var bombFreeze = 0;
+  var blackholeTime = 0;
+  var rainTimer = 0;
+  var rainCooldown = 0;
+
+  // 里程碑
+  var milestone10 = false, milestone20 = false, milestone30 = false;
+  var edgePulse = 0;
+
+  // 本局统计
+  var bombsHit = 0;
+  var magnetGoldCount = 0;
+  var maxShockBombs = 0;
+  var specialsCollected = {};
+  var endReason = '';
+
+  // 成就
+  var ACHIEVEMENTS = {
+    score100:   { name: '百分达人', icon: '百', desc: '单局得分达到 100' },
+    combo20:    { name: '连击大师', icon: '连', desc: '单局最大连击达到 20' },
+    noBomb:     { name: '完美走位', icon: '盾', desc: '无炸弹完成 60 秒' },
+    magnet5:    { name: '磁力吸金', icon: '磁', desc: '单局磁力吸到 5 个金音符' },
+    shock3:     { name: '冲击波',   icon: '冲', desc: '一次节拍冲击清除 3 个炸弹' },
+    allSpecials:{ name: '收藏家',   icon: '集', desc: '累计收集全部 4 种特殊音符' }
+  };
+
+  var unlocked = {};
+  var collectedSpecialsGlobal = {};
+
+  try {
+    highScore = parseInt(localStorage.getItem('rhythm_tv_highscore') || '0', 10) || 0;
+    unlocked = JSON.parse(localStorage.getItem('rhythm_tv_achievements') || '{}') || {};
+    collectedSpecialsGlobal = JSON.parse(localStorage.getItem('rhythm_tv_specials') || '{}') || {};
+  } catch (e) {
+    highScore = 0; unlocked = {}; collectedSpecialsGlobal = {};
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem('rhythm_tv_highscore', String(highScore));
+      localStorage.setItem('rhythm_tv_achievements', JSON.stringify(unlocked));
+      localStorage.setItem('rhythm_tv_specials', JSON.stringify(collectedSpecialsGlobal));
+    } catch (e) {}
+  }
+
+  // ===== 工具 =====
+  function roundRect(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function darken(hex, f) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = Math.floor(((n >> 16) & 255) * f);
+    var g = Math.floor(((n >> 8) & 255) * f);
+    var b = Math.floor((n & 255) * f);
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+
+  // ===== 音频 =====
+  var audioCtx = null;
+
+  function initAudio() {
+    if (!audioCtx) {
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      } catch (e) { audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(function () {});
+    }
+  }
+
+  function playTone(freq, dur, type, vol, slideTo) {
+    if (!audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      var osc = audioCtx.createOscillator();
+      var g = audioCtx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+      }
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0001, vol || 0.1), t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    } catch (e) {}
+  }
+
+  // ===== 阶段与概率 =====
+  function getBPM(t) {
+    if (t < 20) return 100;
+    if (t < 40) return 120;
+    return 140;
+  }
+
+  function getMult() {
+    return Math.min(5, 1 + Math.floor(combo / 8));
+  }
+
+  function getStage(t) {
+    if (t < 20) return 0;
+    if (t < 40) return 1;
+    return 2;
+  }
+
+  // 返回物品类型
+  function pickType() {
+    var stage = getStage(gameTime);
+    var r = Math.random();
+
+    // 特殊音符 10%
+    if (r < 0.10) {
+      var sr = Math.random();
+      if (sr < 0.25) return 'lightning';
+      if (sr < 0.50) return 'ice';
+      if (sr < 0.75) return 'rainbow';
+      return 'blackhole';
+    }
+
+    // 音符雨期间不出炸弹
+    if (rainTimer > 0) {
+      var rr = Math.random();
+      if (rr < 0.70) return 'normal';
+      if (rr < 0.85) return 'gold';
+      return 'normal';
+    }
+
+    // 归一化到 0-1
+    r = (r - 0.10) / 0.90;
+
+    if (stage === 0) {
+      if (r < 0.78) return 'normal';
+      if (r < 0.90) return 'gold';
+      return 'bomb';
+    } else if (stage === 1) {
+      if (r < 0.58) return 'normal';
+      if (r < 0.85) return 'gold';
+      return 'bomb';
+    } else {
+      if (r < 0.52) return 'normal';
+      if (r < 0.68) return 'gold';
+      return 'bomb';
+    }
+  }
+
+  // ===== 开始 / 结束 =====
+  function startGame() {
+    /* v0.4.0.3：开新局必然脱离暂停态，同步通知宿主，免得容器还停留在"已暂停"。 */
+    state = STATE.PLAYING;
+    wanbanPushPaused();
+    score = 0; combo = 0; bestCombo = 0; lives = 3;
+    gameTime = 0; spawnTimer = 0.6;
+    items.length = 0; particles.length = 0; trail.length = 0;
+    magnet.active = false; magnet.timeLeft = 0; magnet.cooldown = 0;
+    energy = 0;
+    doubleTime = 0; slowTime = 0; bombFreeze = 0; blackholeTime = 0;
+    rainTimer = 0; rainCooldown = 8;
+    milestone10 = false; milestone20 = false; milestone30 = false;
+    edgePulse = 0;
+    bombsHit = 0; magnetGoldCount = 0; maxShockBombs = 0;
+    specialsCollected = {};
+    endReason = '';
+    player.x = W / 2;
+    shake = 0; flash = 0;
+    state = STATE.PLAYING;
+    playTone(523.25, 0.12, 'triangle', 0.11);
+    setTimeout(function () { playTone(783.99, 0.16, 'triangle', 0.11); }, 100);
+  }
+
+  function unlock(id) {
+    if (!unlocked[id]) {
+      unlocked[id] = true;
+      saveProgress();
+      return true;
+    }
+    return false;
+  }
+
+  function endGame(reason) {
+    if (state === STATE.GAMEOVER) return;
+    endReason = reason || 'time';
+    state = STATE.GAMEOVER;
+    magnet.active = false;
+
+    // 成就检查
+    if (score >= 100) unlock('score100');
+    if (bestCombo >= 20) unlock('combo20');
+    if (endReason === 'time' && bombsHit === 0) unlock('noBomb');
+    if (magnetGoldCount >= 5) unlock('magnet5');
+    if (maxShockBombs >= 3) unlock('shock3');
+
+    var allFour = collectedSpecialsGlobal.lightning && collectedSpecialsGlobal.ice &&
+                  collectedSpecialsGlobal.rainbow && collectedSpecialsGlobal.blackhole;
+    if (allFour) unlock('allSpecials');
+
+    if (score > highScore) {
+      highScore = score;
+      saveProgress();
+    }
+
+    playTone(392, 0.22, 'triangle', 0.11);
+    setTimeout(function () { playTone(329.63, 0.22, 'triangle', 0.11); }, 190);
+    setTimeout(function () { playTone(261.63, 0.38, 'triangle', 0.11); }, 380);
+  }
+
+  // ===== 生成物品 =====
+  function spawnItem() {
+    var type = pickType();
+    var radius;
+    if (type === 'bomb') radius = getStage(gameTime) === 2 ? 40 : 34;
+    else if (type === 'gold') radius = 36;
+    else if (type === 'normal') radius = 36;
+    else radius = 38;
+
+    var minX = SAFE_L + radius + 10;
+    var maxX = SAFE_R - radius - 10;
+    var x = minX + Math.random() * (maxX - minX);
+
+    // 炸弹潮阶段炸弹下落更快
+    var vy = 540;
+    if (getStage(gameTime) === 2 && type === 'bomb') vy = 620;
+
+    items.push({
+      x: x, y: -70, vy: vy,
+      type: type, r: radius,
+      resolved: false,
+      spin: Math.random() * Math.PI * 2,
+      frozen: false
+    });
+
+    playTone(196, 0.045, 'sine', 0.028);
+  }
+
+  // ===== 接住处理 =====
+  function addEnergy(v) {
+    energy = Math.min(ENERGY_MAX, energy + v);
+  }
+
+  function handleCatch(it) {
+    if (it.type === 'bomb') {
+      lives--;
+      bombsHit++;
+      combo = 0;
+      shake = 22;
+      flash = 0.45;
+      playTone(140, 0.32, 'sawtooth', 0.17, 45);
+      spawnParticles(it.x, it.y, '#ff3b5c', 16);
+      if (lives <= 0) {
+        lives = 0;
+        endGame('lives');
+      }
+      return;
+    }
+
+    if (it.type === 'gold') {
+      combo++;
+      if (combo > bestCombo) bestCombo = combo;
+      var mult = getMult();
+      var bonus = doubleTime > 0 ? 2 : 1;
+      score += 3 * mult * bonus;
+      addEnergy(10);
+      playTone(659.25, 0.16, 'triangle', 0.13);
+      playTone(987.77, 0.22, 'triangle', 0.09);
+      spawnParticles(it.x, it.y, '#ffd23f', 13);
+      checkMilestone();
+      return;
+    }
+
+    if (it.type === 'normal') {
+      combo++;
+      if (combo > bestCombo) bestCombo = combo;
+      var mult2 = getMult();
+      var bonus2 = doubleTime > 0 ? 2 : 1;
+      score += 1 * mult2 * bonus2;
+      addEnergy(5);
+      var f = 440 * Math.pow(2, (combo % 12) / 12);
+      playTone(f, 0.085, 'triangle', 0.09);
+      spawnParticles(it.x, it.y, '#38e8ff', 8);
+      checkMilestone();
+      return;
+    }
+
+    // 特殊音符
+    combo++;
+    if (combo > bestCombo) bestCombo = combo;
+    var mult3 = getMult();
+    var bonus3 = doubleTime > 0 ? 2 : 1;
+    score += 2 * mult3 * bonus3;
+    addEnergy(6);
+    specialsCollected[it.type] = true;
+    collectedSpecialsGlobal[it.type] = true;
+    saveProgress();
+
+    var color = '#ffffff';
+    if (it.type === 'lightning') {
+      slowTime = Math.max(slowTime, 2.0);
+      color = '#ffe066';
+      playTone(880, 0.10, 'square', 0.10, 1320);
+      playTone(1320, 0.16, 'square', 0.07);
+    } else if (it.type === 'ice') {
+      bombFreeze = Math.max(bombFreeze, 1.5);
+      color = '#9fe8ff';
+      playTone(1200, 0.10, 'sine', 0.10, 600);
+    } else if (it.type === 'rainbow') {
+      doubleTime = Math.max(doubleTime, 10.0);
+      color = '#ff9de2';
+      playTone(523.25, 0.10, 'triangle', 0.10);
+      playTone(659.25, 0.10, 'triangle', 0.10);
+      playTone(783.99, 0.14, 'triangle', 0.10);
+    } else if (it.type === 'blackhole') {
+      blackholeTime = Math.max(blackholeTime, 2.0);
+      color = '#b388ff';
+      playTone(180, 0.30, 'sine', 0.12, 720);
+    }
+
+    spawnParticles(it.x, it.y, color, 14);
+    checkMilestone();
+  }
+
+  function checkMilestone() {
+    if (combo >= 10 && !milestone10) {
+      milestone10 = true;
+      edgePulse = 1.0;
+      playTone(880, 0.18, 'triangle', 0.12);
+      spawnParticles(player.x, player.y - 20, '#7df0ff', 16);
+    }
+    if (combo >= 20 && !milestone20) {
+      milestone20 = true;
+      edgePulse = 1.2;
+      playTone(1046.5, 0.22, 'triangle', 0.13);
+      spawnParticles(player.x, player.y - 20, '#ffd23f', 22);
+    }
+    if (combo >= 30 && !milestone30) {
+      milestone30 = true;
+      edgePulse = 1.5;
+      shake = 14;
+      playTone(1318.5, 0.26, 'triangle', 0.14);
+      spawnParticles(player.x, player.y - 20, '#ff9de2', 28);
+    }
+  }
+
+  // ===== 磁力 & 节拍冲击 =====
+  function activateMagnet() {
+    if (state !== STATE.PLAYING) return;
+    if (magnet.active || magnet.cooldown > 0) return;
+    magnet.active = true;
+    magnet.timeLeft = 2.0;
+    magnet.cooldown = 8.0;
+    playTone(300, 0.28, 'sine', 0.11, 900);
+    spawnParticles(player.x, player.y - 30, '#38e8ff', 12);
+  }
+
+  function releaseShock() {
+    if (energy < ENERGY_MAX) return;
+    energy = 0;
+    doubleTime = Math.max(doubleTime, 10.0);
+    shake = 26;
+    flash = 0.25;
+
+    var cleared = 0;
+    for (var i = items.length - 1; i >= 0; i--) {
+      var it = items[i];
+      if (it.type === 'bomb' && !it.resolved) {
+        cleared++;
+        score += 5;
+        spawnParticles(it.x, it.y, '#ff3b5c', 12);
+        items.splice(i, 1);
+      }
+    }
+    if (cleared > maxShockBombs) maxShockBombs = cleared;
+
+    // 冲击波粒子
+    for (var k = 0; k < 24; k++) {
+      var a = (k / 24) * Math.PI * 2;
+      particles.push({
+        x: player.x, y: player.y - 20,
+        vx: Math.cos(a) * 620,
+        vy: Math.sin(a) * 620,
+        life: 0.55, maxLife: 0.55,
+        color: '#ffd23f',
+        size: 6
+      });
+    }
+
+    playTone(220, 0.35, 'sawtooth', 0.15, 880);
+    playTone(880, 0.30, 'triangle', 0.12);
+  }
+
+  // ===== 粒子 =====
+  function spawnParticles(x, y, color, count) {
+    for (var i = 0; i < count; i++) {
+      if (particles.length >= 160) break;
+      var a = Math.random() * Math.PI * 2;
+      var s = 140 + Math.random() * 320;
+      var life = 0.45 + Math.random() * 0.45;
+      particles.push({
+        x: x, y: y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 90,
+        life: life, maxLife: life,
+        color: color,
+        size: 3 + Math.random() * 6
+      });
+    }
+  }
+
+  // ===== 更新 =====
+  function update(dt) {
+    blinkT += dt;
+
+    if (flash > 0) flash = Math.max(0, flash - dt * 1.6);
+    if (shake > 0) shake = Math.max(0, shake - 90 * dt);
+    if (edgePulse > 0) edgePulse = Math.max(0, edgePulse - dt * 1.2);
+
+    // 粒子
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      p.vy += 520 * dt;
+      p.vx *= (1 - 1.6 * dt);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+
+    if (state !== STATE.PLAYING) return;
+
+    gameTime += dt;
+    if (gameTime >= GAME_DURATION) {
+      gameTime = GAME_DURATION;
+      endGame('time');
+      return;
+    }
+
+    // 玩家移动
+    var dir = 0;
+    if (keys.left) dir -= 1;
+    if (keys.right) dir += 1;
+    if (dir !== 0) player.x += dir * player.speed * dt;
+
+    var half = player.w / 2;
+    if (player.x < SAFE_L + half) player.x = SAFE_L + half;
+    if (player.x > SAFE_R - half) player.x = SAFE_R - half;
+
+    // 拖尾
+    trail.push({ x: player.x, y: player.y, life: 0.28 });
+    if (trail.length > 14) trail.shift();
+    for (var t = trail.length - 1; t >= 0; t--) {
+      trail[t].life -= dt;
+      if (trail[t].life <= 0) trail.splice(t, 1);
+    }
+
+    // 磁力计时
+    if (magnet.cooldown > 0) magnet.cooldown = Math.max(0, magnet.cooldown - dt);
+    if (magnet.active) {
+      magnet.timeLeft -= dt;
+      if (magnet.timeLeft <= 0) {
+        magnet.active = false;
+        magnet.timeLeft = 0;
+      }
+    }
+
+    // 特殊状态计时
+    if (doubleTime > 0) doubleTime = Math.max(0, doubleTime - dt);
+    if (slowTime > 0) slowTime = Math.max(0, slowTime - dt);
+    if (bombFreeze > 0) bombFreeze = Math.max(0, bombFreeze - dt);
+    if (blackholeTime > 0) blackholeTime = Math.max(0, blackholeTime - dt);
+
+    // 音符雨触发
+    if (rainTimer > 0) {
+      rainTimer = Math.max(0, rainTimer - dt);
+    } else {
+      rainCooldown -= dt;
+      if (rainCooldown <= 0 && gameTime > 12 && gameTime < 52) {
+        rainTimer = 3.0;
+        rainCooldown = 14 + Math.random() * 8;
+        playTone(660, 0.2, 'triangle', 0.09);
+      }
+    }
+
+    // 生成
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnItem();
+      var bpm = getBPM(gameTime);
+      var interval = (60 / bpm) * 1.4;
+      if (rainTimer > 0) interval *= 0.42;
+      spawnTimer += interval;
+    }
+
+    // 物品更新与判定
+    var catchTop = player.y - player.h / 2;
+    var catchBottom = player.y + 32;
+    var speedMul = slowTime > 0 ? 0.5 : 1;
+
+    for (var j = items.length - 1; j >= 0; j--) {
+      var it = items[j];
+
+      // 炸弹冻结
+      var isFrozen = (it.type === 'bomb' && bombFreeze > 0);
+      if (!isFrozen) {
+        it.y += it.vy * speedMul * dt;
+      }
+      it.spin += dt * 2.4 * speedMul;
+
+      // 磁力吸金色
+      if (magnet.active && it.type === 'gold' && !it.resolved) {
+        var dx = player.x - it.x;
+        var dist = Math.abs(dx);
+        if (dist > 3) {
+          var pull = 1200 * dt;
+          it.x += (dx > 0 ? 1 : -1) * Math.min(pull, dist);
+        }
+      }
+
+      // 黑洞吸所有非炸弹
+      if (blackholeTime > 0 && it.type !== 'bomb' && !it.resolved) {
+        var dx2 = player.x - it.x;
+        var dist2 = Math.abs(dx2);
+        if (dist2 > 3) {
+          var pull2 = 900 * dt;
+          it.x += (dx2 > 0 ? 1 : -1) * Math.min(pull2, dist2);
+        }
+      }
+
+      // 判定
+      if (!it.resolved && it.y + it.r >= catchTop) {
+        var adx = Math.abs(it.x - player.x);
+        var reach = player.w / 2 + it.r * 0.55;
+        if (adx <= reach) {
+          it.resolved = true;
+          if (it.type === 'gold' && magnet.active) magnetGoldCount++;
+          handleCatch(it);
+          items.splice(j, 1);
+          if (state === STATE.GAMEOVER) return;
+          continue;
+        } else if (it.y >= catchBottom) {
+          it.resolved = true;
+          if (it.type !== 'bomb') combo = 0;
+        }
+      }
+
+      // 出屏
+      if (it.y - it.r > H + 80) {
+        if (!it.resolved && it.type !== 'bomb') combo = 0;
+        items.splice(j, 1);
+      }
+    }
+  }
+
+  // ===== 渲染 =====
+  function drawPlayer() {
+    var px = player.x, py = player.y, pw = player.w, ph = player.h;
+
+    // 拖尾（m20 后）
+    if (milestone20 && trail.length > 1) {
+      for (var i = 0; i < trail.length; i++) {
+        var tr = trail[i];
+        var a = Math.max(0, tr.life / 0.28);
+        ctx.globalAlpha = a * 0.25;
+        ctx.fillStyle = milestone30 ? '#ff9de2' : '#7df0ff';
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y, 30 * a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 光晕
+    var glow = ctx.createRadialGradient(px, py, 8, px, py, pw * 0.85);
+    var glowColor = milestone30 ? '255,157,226' : '56,232,255';
+    glow.addColorStop(0, 'rgba(' + glowColor + ',0.35)');
+    glow.addColorStop(1, 'rgba(' + glowColor + ',0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.ellipse(px, py, pw * 0.75, 75, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 磁力环
+    if (magnet.active) {
+      var pulse = 0.5 + 0.5 * Math.sin(blinkT * 22);
+      ctx.strokeStyle = 'rgba(255,210,63,' + (0.45 + pulse * 0.4) + ')';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(px, py - 20, 115 + pulse * 28, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,210,63,0.18)';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(px, py - 20, 115 + pulse * 28, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 黑洞环
+    if (blackholeTime > 0) {
+      var bp = 0.5 + 0.5 * Math.sin(blinkT * 14);
+      ctx.strokeStyle = 'rgba(179,136,255,' + (0.5 + bp * 0.35) + ')';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(px, py - 20, 90 + bp * 20, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 主体
+    roundRect(ctx, px - pw / 2, py - ph / 2, pw, ph, ph / 2);
+    var g = ctx.createLinearGradient(0, py - ph / 2, 0, py + ph / 2);
+    if (milestone30) {
+      g.addColorStop(0, '#fff0fb');
+      g.addColorStop(0.45, '#ff9de2');
+      g.addColorStop(1, '#993a7a');
+    } else if (milestone20) {
+      g.addColorStop(0, '#fffbe0');
+      g.addColorStop(0.45, '#ffd23f');
+      g.addColorStop(1, '#997a1a');
+    } else {
+      g.addColorStop(0, '#c9fbff');
+      g.addColorStop(0.45, '#38e8ff');
+      g.addColorStop(1, '#147a99');
+    }
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    roundRect(ctx, px - pw / 2 + 10, py - ph / 2 + 4, pw - 20, ph * 0.34, ph * 0.17);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fill();
+  }
+
+  function drawItem(it) {
+    var x = it.x, y = it.y, r = it.r;
+    var alpha = (it.resolved && it.type !== 'bomb') ? 0.35 : 1;
+    ctx.globalAlpha = alpha;
+
+    var main, glowColor;
+    if (it.type === 'bomb') {
+      main = '#ff3b5c'; glowColor = 'rgba(255,59,92,0.38)';
+    } else if (it.type === 'gold') {
+      main = '#ffd23f'; glowColor = 'rgba(255,210,63,0.42)';
+    } else if (it.type === 'normal') {
+      main = '#2ee6ff'; glowColor = 'rgba(46,230,255,0.36)';
+    } else if (it.type === 'lightning') {
+      main = '#ffe066'; glowColor = 'rgba(255,224,102,0.45)';
+    } else if (it.type === 'ice') {
+      main = '#9fe8ff'; glowColor = 'rgba(159,232,255,0.45)';
+    } else if (it.type === 'rainbow') {
+      main = '#ff9de2'; glowColor = 'rgba(255,157,226,0.45)';
+    } else {
+      main = '#b388ff'; glowColor = 'rgba(179,136,255,0.5)';
+    }
+
+    // 冻结中的炸弹泛蓝
+    if (it.type === 'bomb' && bombFreeze > 0) {
+      main = '#6fa8ff';
+      glowColor = 'rgba(111,168,255,0.5)';
+    }
+
+    var gg = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 2.5);
+    gg.addColorStop(0, glowColor);
+    gg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gg;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    var bg = ctx.createRadialGradient(x - r * 0.32, y - r * 0.38, r * 0.1, x, y, r);
+    bg.addColorStop(0, '#ffffff');
+    bg.addColorStop(0.38, main);
+    bg.addColorStop(1, darken(main, 0.4));
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (it.type === 'bomb') {
+      ctx.strokeStyle = 'rgba(255,220,230,0.95)';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      var s = r * 0.36;
+      ctx.beginPath();
+      ctx.moveTo(x - s, y - s); ctx.lineTo(x + s, y + s);
+      ctx.moveTo(x + s, y - s); ctx.lineTo(x - s, y + s);
+      ctx.stroke();
+      if (bombFreeze > 0) {
+        ctx.strokeStyle = 'rgba(200,240,255,0.9)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y, r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (it.type === 'gold') {
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      for (var i = 0; i < 8; i++) {
+        var a = i * Math.PI / 4 - Math.PI / 2;
+        var rr = (i % 2 === 0) ? r * 0.55 : r * 0.20;
+        var px = x + Math.cos(a) * rr;
+        var py = y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    } else if (it.type === 'normal') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (it.type === 'lightning') {
+      ctx.strokeStyle = '#fffbe0';
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.18, y - r * 0.55);
+      ctx.lineTo(x + r * 0.10, y - r * 0.05);
+      ctx.lineTo(x - r * 0.12, y + r * 0.05);
+      ctx.lineTo(x + r * 0.20, y + r * 0.55);
+      ctx.stroke();
+    } else if (it.type === 'ice') {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      for (var a2 = 0; a2 < 6; a2++) {
+        var ang = a2 * Math.PI / 3;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(ang) * r * 0.62, y + Math.sin(ang) * r * 0.62);
+        ctx.stroke();
+      }
+    } else if (it.type === 'rainbow') {
+      var colors = ['#ff5b7a', '#ffd23f', '#7df0ff', '#b388ff'];
+      for (var c2 = 0; c2 < 4; c2++) {
+        ctx.fillStyle = colors[c2];
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(c2 * Math.PI / 2) * r * 0.28,
+                y + Math.sin(c2 * Math.PI / 2) * r * 0.28,
+                r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (it.type === 'blackhole') {
+      ctx.fillStyle = '#1a0b2e';
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.72, it.spin, it.spin + Math.PI * 1.3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.9, -it.spin, -it.spin + Math.PI * 0.8);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.34, y - r * 0.4, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = 1;
+  }
+
+  function drawParticles() {
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      var a = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(0.5, p.size * a), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHUD() {
+    ctx.textBaseline = 'alphabetic';
+
+    // 得分
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 24px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.75)';
+    ctx.fillText('得分', SAFE_L, M_Y + 36);
+
+    ctx.font = 'bold 60px ' + FONT;
+    ctx.fillStyle = '#eafcff';
+    ctx.fillText(String(score), SAFE_L, M_Y + 96);
+
+    if (doubleTime > 0) {
+      ctx.font = 'bold 30px ' + FONT;
+      ctx.fillStyle = '#ff9de2';
+      ctx.fillText('×2 双倍 ' + doubleTime.toFixed(1) + 's', SAFE_L + 160, M_Y + 96);
+    }
+
+    // 连击
+    ctx.font = 'bold 30px ' + FONT;
+    if (combo > 1) {
+      var mult = getMult();
+      ctx.fillStyle = mult > 1 ? '#ffd23f' : 'rgba(180,235,255,0.85)';
+      ctx.fillText('连击 ' + combo + (mult > 1 ? '  ×' + mult : ''), SAFE_L, M_Y + 146);
+    } else {
+      ctx.fillStyle = 'rgba(120,150,180,0.5)';
+      ctx.fillText('连击 0', SAFE_L, M_Y + 146);
+    }
+
+    // 生命
+    var lifeY = M_Y + 196;
+    ctx.font = 'bold 24px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.75)';
+    ctx.fillText('生命', SAFE_L, lifeY + 8);
+    for (var i = 0; i < 3; i++) {
+      var lx = SAFE_L + 78 + i * 38;
+      ctx.beginPath();
+      ctx.arc(lx, lifeY, 12, 0, Math.PI * 2);
+      ctx.fillStyle = i < lives ? '#ff5b7a' : 'rgba(255,91,122,0.18)';
+      ctx.fill();
+    }
+
+    // 倒计时
+    var remain = Math.max(0, GAME_DURATION - gameTime);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 64px ' + FONT;
+    ctx.fillStyle = remain <= 10 ? '#ff5b7a' : '#eafcff';
+    ctx.fillText(Math.ceil(remain) + 's', W / 2, M_Y + 70);
+
+    ctx.font = 'bold 22px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.65)';
+    var stage = getStage(gameTime);
+    var stageName = stage === 0 ? '热身' : (stage === 1 ? '黄金时刻' : '炸弹潮');
+    ctx.fillText('剩余时间 · ' + stageName, W / 2, M_Y + 104);
+
+    // 音符雨提示
+    if (rainTimer > 0) {
+      ctx.font = 'bold 28px ' + FONT;
+      ctx.fillStyle = '#ffd23f';
+      ctx.fillText('♪ 音符雨 ♪', W / 2, M_Y + 148);
+    }
+
+    // 最高分
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 26px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.7)';
+    ctx.fillText('最高分', W - M_X, M_Y + 36);
+
+    ctx.font = 'bold 44px ' + FONT;
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillText(String(highScore), W - M_X, M_Y + 84);
+
+    // 底部双条：能量 + 磁力
+    var barW = 320, barH = 18;
+    var gap = 40;
+    var totalW = barW * 2 + gap;
+    var bx1 = W / 2 - totalW / 2;
+    var bx2 = bx1 + barW + gap;
+    var by = H - M_Y - 28;
+
+    // 能量条
+    roundRect(ctx, bx1, by, barW, barH, barH / 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fill();
+
+    var eRatio = Math.max(0, Math.min(1, energy / ENERGY_MAX));
+    if (eRatio > 0.01) {
+      roundRect(ctx, bx1, by, barW * eRatio, barH, barH / 2);
+      ctx.fillStyle = energy >= ENERGY_MAX ? '#ffd23f' : '#ff9de2';
+      ctx.fill();
+    }
+    if (energy >= ENERGY_MAX) {
+      var ep = 0.5 + 0.5 * Math.sin(blinkT * 16);
+      ctx.strokeStyle = 'rgba(255,210,63,' + (0.5 + ep * 0.5) + ')';
+      ctx.lineWidth = 3;
+      roundRect(ctx, bx1 - 3, by - 3, barW + 6, barH + 6, (barH + 6) / 2);
+      ctx.stroke();
+    }
+
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 22px ' + FONT;
+    var eLabel = energy >= ENERGY_MAX ? '必杀就绪！按确认释放' : '必杀能量';
+    ctx.fillStyle = energy >= ENERGY_MAX ? '#ffd23f' : 'rgba(255,157,226,0.85)';
+    ctx.fillText(eLabel, bx1 + barW / 2, by - 14);
+
+    // 磁力条
+    roundRect(ctx, bx2, by, barW, barH, barH / 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fill();
+
+    var mRatio;
+    if (magnet.active) mRatio = 1;
+    else if (magnet.cooldown > 0) mRatio = 1 - magnet.cooldown / 8;
+    else mRatio = 1;
+    mRatio = Math.max(0, Math.min(1, mRatio));
+
+    var mColor;
+    if (magnet.active) mColor = '#ffd23f';
+    else if (magnet.cooldown > 0) mColor = '#5a6a8a';
+    else mColor = '#38e8ff';
+
+    if (mRatio > 0.01) {
+      roundRect(ctx, bx2, by, barW * mRatio, barH, barH / 2);
+      ctx.fillStyle = mColor;
+      ctx.fill();
+    }
+
+    var mLabel;
+    if (magnet.active) mLabel = '磁力中';
+    else if (magnet.cooldown > 0) mLabel = '磁力冷却 ' + magnet.cooldown.toFixed(1) + 's';
+    else mLabel = '确认键：磁力就绪';
+    ctx.fillStyle = magnet.active ? '#ffd23f' : (magnet.cooldown > 0 ? 'rgba(160,180,210,0.7)' : '#7df0ff');
+    ctx.fillText(mLabel, bx2 + barW / 2, by - 14);
+
+    // 状态提示
+    var statusY = by - 52;
+    var statusText = '';
+    var statusColor = '#9fe8ff';
+    if (slowTime > 0) { statusText = '时间减速 ' + slowTime.toFixed(1) + 's'; statusColor = '#ffe066'; }
+    else if (bombFreeze > 0) { statusText = '炸弹冻结 ' + bombFreeze.toFixed(1) + 's'; statusColor = '#9fe8ff'; }
+    else if (blackholeTime > 0) { statusText = '黑洞吸附 ' + blackholeTime.toFixed(1) + 's'; statusColor = '#b388ff'; }
+    if (statusText) {
+      ctx.font = 'bold 24px ' + FONT;
+      ctx.fillStyle = statusColor;
+      ctx.fillText(statusText, W / 2, statusY);
+    }
+  }
+
+  function drawAchievementBadge(x, y, size, id, lit) {
+    var a = ACHIEVEMENTS[id];
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, size / 2, 0, Math.PI * 2);
+    if (lit) {
+      var g = ctx.createRadialGradient(x - size * 0.2, y - size * 0.2, 2, x, y, size / 2);
+      g.addColorStop(0, '#fff6c8');
+      g.addColorStop(0.5, '#ffd23f');
+      g.addColorStop(1, '#a67a12');
+      ctx.fillStyle = g;
+    } else {
+      ctx.fillStyle = 'rgba(60,70,100,0.55)';
+    }
+    ctx.fill();
+    ctx.strokeStyle = lit ? 'rgba(255,240,180,0.9)' : 'rgba(120,140,180,0.4)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold ' + Math.floor(size * 0.42) + 'px ' + FONT;
+    ctx.fillStyle = lit ? '#3a2600' : 'rgba(160,180,210,0.55)';
+    ctx.fillText(a.icon, x, y + 1);
+    ctx.restore();
+  }
+
+  function drawReady() {
+    ctx.fillStyle = 'rgba(5,5,16,0.82)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    var tg = ctx.createLinearGradient(W / 2 - 400, 0, W / 2 + 400, 0);
+    tg.addColorStop(0, '#38e8ff');
+    tg.addColorStop(0.5, '#b8f6ff');
+    tg.addColorStop(1, '#ffd23f');
+    ctx.fillStyle = tg;
+    ctx.font = 'bold 108px ' + FONT;
+    ctx.fillText('节奏接物', W / 2, 250);
+
+    ctx.font = 'bold 24px ' + FONT;
+    ctx.fillStyle = 'rgba(150,210,255,0.7)';
+    ctx.fillText('RHYTHM CATCH · TV EDITION · 趣味增强', W / 2, 298);
+
+    ctx.strokeStyle = 'rgba(56,232,255,0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 320, 340);
+    ctx.lineTo(W / 2 + 320, 340);
+    ctx.stroke();
+
+    ctx.font = 'bold 34px ' + FONT;
+    ctx.fillStyle = '#dff6ff';
+    ctx.fillText('←  →   移动接物', W / 2, 420);
+    ctx.fillText('确认键   磁力 / 能量满时释放节拍冲击', W / 2, 478);
+    ctx.fillText('返回键   暂停', W / 2, 536);
+
+    ctx.font = 'bold 24px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.7)';
+    ctx.fillText('普通 +1  ·  金色 +3  ·  炸弹扣命  ·  特殊音符触发增益', W / 2, 600);
+    ctx.fillText('20s 黄金时刻  ·  40s 炸弹潮  ·  随机音符雨', W / 2, 640);
+
+    // 成就徽章
+    ctx.font = 'bold 24px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.75)';
+    ctx.fillText('成就', W / 2, 710);
+
+    var ids = ['score100', 'combo20', 'noBomb', 'magnet5', 'shock3', 'allSpecials'];
+    var size = 64;
+    var gap = 26;
+    var total = ids.length * size + (ids.length - 1) * gap;
+    var startX = W / 2 - total / 2 + size / 2;
+    for (var i = 0; i < ids.length; i++) {
+      drawAchievementBadge(startX + i * (size + gap), 764, size, ids[i], !!unlocked[ids[i]]);
+    }
+
+    if (highScore > 0) {
+      ctx.font = 'bold 32px ' + FONT;
+      ctx.fillStyle = '#ffd23f';
+      ctx.fillText('最高分  ' + highScore, W / 2, 850);
+    }
+
+    var pulse = 0.55 + 0.45 * Math.sin(blinkT * 4);
+    ctx.globalAlpha = pulse;
+    ctx.font = 'bold 54px ' + FONT;
+    ctx.fillStyle = '#7df0ff';
+    ctx.fillText('按确认键开始', W / 2, 960);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawPaused() {
+    ctx.fillStyle = 'rgba(5,5,16,0.72)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    ctx.fillStyle = '#38e8ff';
+    ctx.font = 'bold 96px ' + FONT;
+    ctx.fillText('已暂停', W / 2, 480);
+
+    var pulse = 0.55 + 0.45 * Math.sin(blinkT * 4);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = '#dff6ff';
+    ctx.font = 'bold 42px ' + FONT;
+    ctx.fillText('按确认键或返回键继续', W / 2, 620);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawGameOver() {
+    ctx.fillStyle = 'rgba(5,5,16,0.84)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+
+    ctx.fillStyle = '#ff5b7a';
+    ctx.font = 'bold 86px ' + FONT;
+    ctx.fillText('游戏结束', W / 2, 250);
+
+    ctx.fillStyle = 'rgba(160,220,255,0.7)';
+    ctx.font = 'bold 28px ' + FONT;
+    ctx.fillText('本局得分', W / 2, 340);
+
+    ctx.fillStyle = '#eafcff';
+    ctx.font = 'bold 120px ' + FONT;
+    ctx.fillText(String(score), W / 2, 460);
+
+    ctx.font = 'bold 30px ' + FONT;
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillText('最高分  ' + highScore, W / 2, 540);
+
+    ctx.fillStyle = 'rgba(180,230,255,0.8)';
+    ctx.font = 'bold 28px ' + FONT;
+    ctx.fillText('最大连击  ' + bestCombo, W / 2, 590);
+
+    // 本局特殊收集
+    var specialNames = { lightning: '闪电', ice: '冰晶', rainbow: '彩虹', blackhole: '黑洞' };
+    var specialColors = { lightning: '#ffe066', ice: '#9fe8ff', rainbow: '#ff9de2', blackhole: '#b388ff' };
+    var sx = W / 2 - 210;
+    var sy = 660;
+    ctx.font = 'bold 22px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.7)';
+    ctx.fillText('本局特殊音符', W / 2, sy - 18);
+    var keysS = ['lightning', 'ice', 'rainbow', 'blackhole'];
+    for (var i = 0; i < keysS.length; i++) {
+      var k = keysS[i];
+      var lit = !!specialsCollected[k];
+      var cx = sx + i * 140 + 70;
+      ctx.beginPath();
+      ctx.arc(cx, sy + 34, 28, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? specialColors[k] : 'rgba(80,90,120,0.5)';
+      ctx.fill();
+      ctx.font = 'bold 18px ' + FONT;
+      ctx.fillStyle = lit ? '#1a0b2e' : 'rgba(160,180,210,0.5)';
+      ctx.fillText(specialNames[k], cx, sy + 40);
+    }
+
+    // 新解锁成就提示
+    var newly = [];
+    if (score >= 100) newly.push('score100');
+    if (bestCombo >= 20) newly.push('combo20');
+    if (endReason === 'time' && bombsHit === 0) newly.push('noBomb');
+    if (magnetGoldCount >= 5) newly.push('magnet5');
+    if (maxShockBombs >= 3) newly.push('shock3');
+    var allFour = collectedSpecialsGlobal.lightning && collectedSpecialsGlobal.ice &&
+                  collectedSpecialsGlobal.rainbow && collectedSpecialsGlobal.blackhole;
+    if (allFour) newly.push('allSpecials');
+
+    ctx.font = 'bold 22px ' + FONT;
+    ctx.fillStyle = 'rgba(160,220,255,0.7)';
+    ctx.fillText('成就进度', W / 2, 780);
+
+    var ids = ['score100', 'combo20', 'noBomb', 'magnet5', 'shock3', 'allSpecials'];
+    var size = 52;
+    var gap = 22;
+    var total = ids.length * size + (ids.length - 1) * gap;
+    var startX = W / 2 - total / 2 + size / 2;
+    for (var j = 0; j < ids.length; j++) {
+      drawAchievementBadge(startX + j * (size + gap), 830, size, ids[j], !!unlocked[ids[j]]);
+    }
+
+    var pulse = 0.55 + 0.45 * Math.sin(blinkT * 4);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = '#7df0ff';
+    ctx.font = 'bold 44px ' + FONT;
+    ctx.fillText('按确认键重新开始', W / 2, 960);
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(bgCanvas, 0, 0);
+
+    var sx = shake > 0.5 ? (Math.random() - 0.5) * shake : 0;
+    var sy = shake > 0.5 ? (Math.random() - 0.5) * shake : 0;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+
+    // 判定线
+    ctx.strokeStyle = 'rgba(56,232,255,0.22)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([16, 20]);
+    ctx.beginPath();
+    ctx.moveTo(SAFE_L, player.y + player.h / 2 + 6);
+    ctx.lineTo(SAFE_R, player.y + player.h / 2 + 6);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    drawPlayer();
+
+    for (var i = 0; i < items.length; i++) drawItem(items[i]);
+
+    drawParticles();
+
+    ctx.restore();
+
+    // 受击红闪
+    if (flash > 0) {
+      ctx.fillStyle = 'rgba(255,40,80,' + (flash * 0.35) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 里程碑边缘脉冲
+    if (edgePulse > 0) {
+      var ea = edgePulse * 0.8;
+      var gradient = ctx.createLinearGradient(0, 0, 0, 120);
+      gradient.addColorStop(0, 'rgba(125,240,255,' + ea + ')');
+      gradient.addColorStop(1, 'rgba(125,240,255,0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, W, 120);
+
+      var g2 = ctx.createLinearGradient(0, H - 120, 0, H);
+      g2.addColorStop(0, 'rgba(125,240,255,0)');
+      g2.addColorStop(1, 'rgba(125,240,255,' + ea + ')');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, H - 120, W, 120);
+
+      var g3 = ctx.createLinearGradient(0, 0, 120, 0);
+      g3.addColorStop(0, 'rgba(125,240,255,' + ea + ')');
+      g3.addColorStop(1, 'rgba(125,240,255,0)');
+      ctx.fillStyle = g3;
+      ctx.fillRect(0, 0, 120, H);
+
+      var g4 = ctx.createLinearGradient(W - 120, 0, W, 0);
+      g4.addColorStop(0, 'rgba(125,240,255,0)');
+      g4.addColorStop(1, 'rgba(125,240,255,' + ea + ')');
+      ctx.fillStyle = g4;
+      ctx.fillRect(W - 120, 0, 120, H);
+    }
+
+    // 时间减速蓝色调
+    if (slowTime > 0) {
+      ctx.fillStyle = 'rgba(80,140,255,0.06)';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    if (state !== STATE.READY) drawHUD();
+
+    if (state === STATE.READY) drawReady();
+    else if (state === STATE.PAUSED) drawPaused();
+    else if (state === STATE.GAMEOVER) drawGameOver();
+  }
+
+  // ===== 输入 =====
+  function onConfirm() {
+    initAudio();
+    if (state === STATE.READY) {
+      startGame();
+    } else if (state === STATE.PLAYING) {
+      if (energy >= ENERGY_MAX) {
+        releaseShock();
+      } else {
+        activateMagnet();
+      }
+    } else if (state === STATE.PAUSED) {
+      state = STATE.PLAYING;
+      playTone(520, 0.08, 'triangle', 0.07);
+    } else if (state === STATE.GAMEOVER) {
+      startGame();
+    }
+  }
+
+  function onBack() {
+    initAudio();
+    if (state === STATE.PLAYING) {
+      state = STATE.PAUSED;
+      playTone(300, 0.1, 'sine', 0.07);
+    } else if (state === STATE.PAUSED) {
+      state = STATE.PLAYING;
+      playTone(520, 0.08, 'triangle', 0.07);
+    } else if (state === STATE.GAMEOVER) {
+      state = STATE.READY;
+      playTone(300, 0.1, 'sine', 0.06);
+    }
+    /* v0.4.0.3：每次暂停态变化都通知宿主，容器的返回键决策以这个状态为准。 */
+    wanbanPushPaused();
+  }
+
+  window.addEventListener('keydown', function (e) {
+    var k = e.keyCode;
+    var key = e.key;
+
+    if (k === 37 || k === 39 || k === 38 || k === 40 || k === 13 || k === 32 || k === 8 || k === 27 || k === 461) {
+      e.preventDefault();
+    }
+
+    initAudio();
+
+    if (key === 'ArrowLeft' || k === 37) { keys.left = true; return; }
+    if (key === 'ArrowRight' || k === 39) { keys.right = true; return; }
+
+    if (e.repeat) return;
+
+    if (key === 'Enter' || key === ' ' || k === 13 || k === 32 || k === 23) {
+      e.preventDefault();
+      onConfirm();
+      return;
+    }
+
+    if (key === 'Escape' || key === 'Backspace' || key === 'BrowserBack' || key === 'GoBack' || k === 27 || k === 8 || k === 461) {
+      e.preventDefault();
+      onBack();
+      return;
+    }
+  }, { passive: false });
+
+  window.addEventListener('keyup', function (e) {
+    var k = e.keyCode;
+    var key = e.key;
+    if (key === 'ArrowLeft' || k === 37) keys.left = false;
+    if (key === 'ArrowRight' || k === 39) keys.right = false;
+  });
+
+  // ===== 缩放 =====
+  function resize() {
+    var scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+    canvas.style.width = Math.floor(W * scale) + 'px';
+    canvas.style.height = Math.floor(H * scale) + 'px';
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ===== 主循环 =====
+  function loop(ts) {
+    if (!lastTime) lastTime = ts;
+    var dt = (ts - lastTime) / 1000;
+    lastTime = ts;
+    if (dt > 0.05) dt = 0.05;
+    if (dt < 0) dt = 0;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

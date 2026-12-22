@@ -149,48 +149,52 @@ public class V0301PhonePadTest {
     /* ================= 约束二：设置页「手机手柄」行位置与动作 ================= */
 
     @Test public void phonePadRowFollowsTheVersionRow() {
-        assertEquals("版本号行必须在最上面", 0, SettingsPage.ROW_VERSION);
-        assertEquals("手机手柄行紧跟版本号行", SettingsPage.ROW_VERSION + 1, SettingsPage.ROW_PHONE_PAD);
-        assertEquals("手机手柄", SettingsPage.title(SettingsPage.ROW_PHONE_PAD));
-        assertTrue("手机手柄行靠上，排在更新/加速/音效等行之前",
-                SettingsPage.ROW_PHONE_PAD < SettingsPage.ROW_UPDATE
-                        && SettingsPage.ROW_PHONE_PAD < SettingsPage.ROW_ACCELERATOR
-                        && SettingsPage.ROW_PHONE_PAD < SettingsPage.ROW_SOUND);
+        /* v0.4.2：版本号行收进「版本与更新」子页，首页只保留通用四行；
+         * 手机手柄仍是首页最后一行，位置固定不变。 */
+        assertEquals("手机手柄", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_PAD));
+        assertEquals("手机手柄行排在首页最后一行",
+                SettingsPage.HOME_ROW_COUNT - 1, SettingsPage.HOME_ROW_PHONE_PAD);
+        assertTrue("手机手柄行排在音效/按键调试之后",
+                SettingsPage.HOME_ROW_PHONE_PAD > SettingsPage.HOME_ROW_SOUND
+                        && SettingsPage.HOME_ROW_PHONE_PAD > SettingsPage.HOME_ROW_KEY_DEBUG);
+        assertEquals("版本信息并入「版本与更新」分类",
+                "版本号 · 检查 / 下载 / 安装", SettingsPage.CATEGORY_UPDATE_DESC);
     }
 
     @Test public void settingsRowsStayContiguousAndCounted() {
-        assertEquals("设置页行总数", 7, SettingsPage.ROW_COUNT);
-        for (int row = 0; row < SettingsPage.ROW_COUNT; row++) {
-            String title = SettingsPage.title(row);
-            assertFalse("第 " + row + " 行必须有标题", title.isEmpty());
-            /* 行序紧凑：每行的顶边都比上一行低一个行距，没有空洞。 */
-            float expected = SettingsPage.rowTop(0) + row * (SettingsPage.rowTop(1) - SettingsPage.rowTop(0));
-            assertEquals("第 " + row + " 行的顶边必须连续排布", expected, SettingsPage.rowTop(row), 0.0001f);
-            assertEquals("命中判定要落回同一行", row, SettingsPage.rowAt(SettingsPage.rowTop(row) + 1f));
+        assertEquals("首页行总数", 4, SettingsPage.HOME_ROW_COUNT);
+        for (int row = 0; row < SettingsPage.HOME_ROW_COUNT; row++) {
+            assertFalse("第 " + row + " 行必须有标题", SettingsPage.title(row).isEmpty());
+            assertFalse("第 " + row + " 行必须有说明", SettingsPage.desc(row).isEmpty());
+            assertTrue("第 " + row + " 行必须是开关行", SettingsPage.homeRowToggle(row));
+            /* 焦点编号紧跟在左侧分类导航之后，行与焦点一一对应。 */
+            assertEquals("行与焦点编号一一对应",
+                    SettingsPage.CATEGORY_COUNT + row, SettingsPage.focusOfRow(row));
+            assertEquals("焦点编号能还原成行",
+                    row, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(row)));
         }
-        assertEquals("越界行没有标题", "", SettingsPage.title(SettingsPage.ROW_COUNT));
+        assertEquals("越界行没有标题", "", SettingsPage.title(SettingsPage.HOME_ROW_COUNT));
+        assertEquals("2 个分类 + 4 行可聚焦", 6, SettingsPage.HOME_FOCUS_COUNT);
     }
 
     @Test public void phonePadRowIsASwitchInsteadOfAnAction() {
-        /* v0.3.0.5：手机手柄从「点开就弹二维码」的动作行改成功能开关行，默认关闭。 */
-        assertEquals("手机手柄行不再是动作行", 0, SettingsPage.action(SettingsPage.ROW_PHONE_PAD));
-        assertTrue("手机手柄行必须是开关行", SettingsPage.toggle(SettingsPage.ROW_PHONE_PAD));
+        /* v0.4.2：手机手柄仍是开关行，右侧文案走新的首页取值函数。 */
+        int row = SettingsPage.HOME_ROW_PHONE_PAD;
+        assertTrue("手机手柄行必须是开关行", SettingsPage.homeRowToggle(row));
+        assertEquals("关闭时显示已关闭", "已关闭",
+                SettingsPage.homeValue(row, false, false, false, false, SettingsPage.PHONE_PAD_IDLE));
+        assertEquals("开启但未连接", "未连接",
+                SettingsPage.homeValue(row, false, false, false, true, SettingsPage.PHONE_PAD_IDLE));
+        assertEquals("开启并已连接", "已连接 小米15",
+                SettingsPage.homeValue(row, false, false, false, true, "已连接 小米15"));
 
-        /* 右侧文案：关就是「关」，开的时候在开关状态后面带上连接状态。 */
-        assertEquals("关", SettingsPage.value(SettingsPage.ROW_PHONE_PAD, "0.3.0.5",
-                false, false, true, false, false, "已连接 小米15"));
-        assertEquals("关", SettingsPage.value(SettingsPage.ROW_PHONE_PAD, "0.3.0.5",
-                false, false, true, false, false, ""));
-        assertEquals("开 · 未连接", SettingsPage.value(SettingsPage.ROW_PHONE_PAD, "0.3.0.5",
-                false, false, true, false, true, SettingsPage.PHONE_PAD_IDLE));
-        assertEquals("开 · 已连接 小米15", SettingsPage.value(SettingsPage.ROW_PHONE_PAD, "0.3.0.5",
-                false, false, true, false, true, "已连接 小米15"));
-
-        String activate = methodBody(read(ARCADE_VIEW), "private void activateSettingRow(int row)");
+        String view = read(ARCADE_VIEW);
+        String toggle = methodBody(view, "void settingsTogglePhonePad()");
         assertTrue("设置页点击要落到开关切换，而不是直接开浮层",
-                activate.contains("SettingsPage.ROW_PHONE_PAD")
-                        && activate.contains("setPhonePadService(!phonePadServiceOn)"));
-        assertFalse("设置页不再有「打开二维码」这个动作入口", activate.contains("ACTION_OPEN_PHONE_PAD"));
+                toggle.contains("setPhonePadService(!phonePadServiceOn)"));
+        assertFalse("设置页不再有「打开二维码」这个动作入口", toggle.contains("ACTION_OPEN_PHONE_PAD"));
+        assertTrue("设置页 OK 键交给 SettingsScreen 分发",
+                view.contains("settingsScreen().dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER)"));
     }
 
     /* ================= 约束三：暂停面板左下角手机手柄入口 ================= */

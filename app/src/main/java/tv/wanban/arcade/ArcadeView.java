@@ -45,6 +45,8 @@ final class ArcadeView extends View {
 
     /* v0.2.6.8（1220 反馈 2）：设置页「检查更新」的后台查询器，同一时刻只跑一次。 */
     private final GitHubUpdater updater = new GitHubUpdater();
+    /* v0.4.2：设置模块（设置首页 + 版本与更新页）自绘与遥控器导航。 */
+    private SettingsScreen settingsScreen;
 
     // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
     private static final float MENU_BOTTOM = CONTENT_BOTTOM,
@@ -270,6 +272,8 @@ final class ArcadeView extends View {
         television = !VirtualPadInput.shouldActivate(context);
         gamepadPresent = hasPhysicalGamepad();
         hallWarning = runHallSelfCheck(context);
+        /* v0.4.2：每日首次启动检查一次更新（自动检查开关打开时），失败静默不影响大厅。 */
+        UpdateCenter.get(context).checkIfDueOnLaunch();
         /* v0.3.0.1：手机手柄服务只建对象不占端口，用户点入口时才真正监听 8765。 */
         phonePadServer = new PhonePadServer(context, phonePadListener);
         /*
@@ -375,16 +379,21 @@ final class ArcadeView extends View {
         c.translate(0f, -menuScroll);
         /* v0.2.6.4（1220 反馈 3）：顶栏画在滚动内容里，往下翻时跟着一起往上滚走，不再常驻置顶。 */
         drawTopBar(c);
+        if (hall.tab() == HallModel.TAB_SETTINGS) {
+            /* v0.4.2：设置模块按设计稿自绘页头、左导航与行列表，不再复用大厅页头。 */
+            drawSettingsRows(c);
+            c.restoreToCount(stack);
+            syncIntroCard();
+            if (!hallWarning.isEmpty()) drawMenuFooter(c);
+            return;
+        }
         drawPageHead(c);
-        if (hall.tab() == HallModel.TAB_SETTINGS) drawSettingsRows(c);
-        else if (hall.tab() == HallModel.TAB_MINE) drawSections(c);
+        if (hall.tab() == HallModel.TAB_MINE) drawSections(c);
         else drawMarketGrid(c);
         c.restoreToCount(stack);
         /* v0.2.6.6（1220 反馈 2）：不再画右侧滚动条，滚动只靠方向键与拖动。 */
         /* v0.2.5.2: 下载在后台跑完也要把介绍卡/卡片状态拉齐，不能停在「下载中」。 */
         syncIntroCard();
-        /* v4：大厅不再有底部分类 tiles 与提示条，只有设置页保留状态行。 */
-        if (hall.tab() == HallModel.TAB_SETTINGS) drawMenuFooter(c);
     }
 
     /**
@@ -555,7 +564,7 @@ final class ArcadeView extends View {
         float cx = x + GameCatalog.CARD_PAD, cy = y + GameCatalog.CARD_PAD;
         float cw = GameCatalog.COVER_W, ch = GameCatalog.COVER_H;
         int base = placeholderColor(name);
-        /* v0.4.0：有真封面的应用优先画图，没有才退回"占位底色 + 水印名"（当前三款网页应用都走占位）。 */
+        /* v0.4.0：有真封面的应用优先画图，没有才退回"占位底色 + 水印名"（当前四款网页应用都走占位）。 */
         android.graphics.Bitmap cover = coverBitmap(WebGameModule.coverAsset(gameId));
         if (cover != null) {
             drawBitmapInRoundRect(c, cover, cx, cy, cw, ch, GameCatalog.COVER_RADIUS, true);
@@ -774,22 +783,19 @@ final class ArcadeView extends View {
 
 
     private void drawSettingsRows(Canvas c) {
-        String version = BuildConfig.VERSION_NAME;
-        boolean accelerator = library.accelerator();
-        boolean keyDebug = keyDebugOn();
-        /* v0.2.5.2: 这一行显示的是手机虚拟按键的样式，来源改成 virtualPad 自己的模式。 */
-        boolean stick = virtualPad.mode() == VirtualPadInput.MODE_JOYSTICK;
-        boolean focusOnRow = !hall.tabFocused();
-        for (int row = 0; row < SettingsPage.ROW_COUNT; row++) {
-            float top = SettingsPage.rowTop(row);
-            boolean on = focusOnRow && hall.cardIndex() == row;
-            card(c, CONTENT_LEFT, top, CONTENT_W, SettingsPage.rowHeight(), on);
-            float baseline = top + SettingsPage.rowHeight() / 2f + TYPE_BODY * 0.36f;
-            text(c, SettingsPage.title(row), CONTENT_LEFT + 16f, baseline, TYPE_BODY, TEXT_PRIMARY, on);
-            text(c, SettingsPage.value(row, version, accelerator, keyDebug, soundOn, stick,
-                            phonePadServiceOn, phonePadSettingStatus()),
-                    CONTENT_LEFT + 596f, baseline, TYPE_BODY, on ? PRIMARY : TEXT_SECONDARY, on);
-        }
+        /* v0.4.2：设置页改为「左导航 + 行列表」，整页交给 SettingsScreen 按设计稿自绘。 */
+        settingsScreen().draw(c);
+    }
+
+    private SettingsScreen settingsScreen() {
+        if (settingsScreen == null) settingsScreen = new SettingsScreen(this, getContext());
+        return settingsScreen;
+    }
+
+    /* v0.4.0.3：设置页左栏最上方再按上键，焦点交回顶部 tab 行。 */
+    void settingsFocusTopTab() {
+        hall.setTabFocused(true);
+        invalidate();
     }
 
     private void drawMenuFooter(Canvas c) {
@@ -1316,6 +1322,9 @@ final class ArcadeView extends View {
                 invalidate();
                 return true;
             case BackLayerStack.LAYER_HALL:
+                /* v0.4.2：版本与更新子页先用返回键回设置首页，再把返回交给大厅逻辑。 */
+                if (hall.tab() == HallModel.TAB_SETTINGS && !hall.tabFocused()
+                        && settingsScreen().handleBack()) return true;
                 return handleHallBack();
             case BackLayerStack.LAYER_PAUSE_OPEN:
             default:
@@ -1563,7 +1572,7 @@ final class ArcadeView extends View {
         if(intro.visible()){handleIntroAction();return;}
         if(hall.tabFocused()){hall.setTabFocused(false);scrollToSelected();invalidate();return;}
         if(hall.tab()==HallModel.TAB_SETTINGS){
-            activateSettingRow(hall.cardIndex());
+            settingsScreen().dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER);
             scrollToSelected();
             invalidate();
             return;
@@ -1595,9 +1604,13 @@ final class ArcadeView extends View {
             }
         }
         else if(WebGameModule.isWeb(screen)){
-            /* v0.4.0: 3 款网页游戏（小恐龙 / GamesOnTV / Surf；17 Flappy Bird、19 快手web、20 抖音web 均已下架）——
-               主路径内嵌 WebView，失败才退到系统浏览器；同一卡片重复点由 SingleInstanceGuard 拦住，不会再叠第二个容器。 */
-            if(!WebGameModule.openEmbedded(getContext(),screen))WebGameModule.openExternal(getContext(),screen);
+            /* v0.4.0.3: 4 款网页应用 —— 小恐龙 / GamesOnTV / Surf / 节奏接物·TV（内置离线 H5，页面在 assets 内）。
+               主路径内嵌 WebView；在线站点失败才退到系统浏览器，离线游戏没有可外链的地址（openExternal 返回 false），
+               所以把失败落到大厅提示上，别让玩家点了卡片像没反应一样。 */
+            if(!WebGameModule.openEmbedded(getContext(),screen)
+                    &&!WebGameModule.openExternal(getContext(),screen)){
+                hallWarning=WebGameModule.title(screen)+"启动失败，请重试";
+            }
             screen=MENU;
         }
         else remoteGames.start(screen,SystemClock.uptimeMillis());
@@ -1634,53 +1647,6 @@ final class ArcadeView extends View {
         invalidate();
     }
 
-    private void activateSettingRow(int row) {
-        if(SettingsPage.action(row)==SettingsPage.ACTION_CHECK_UPDATE){
-            /* v0.2.6.8（1220 反馈 2）：改走真联网查询，不再硬编码「已是最新」。 */
-            checkUpdate();
-            invalidate();
-            return;
-        }
-        /* v0.3.0.5：手机手柄不再有动作行，开关走下面的 toggle 分支。 */
-        if(!SettingsPage.toggle(row))return;
-        if(row==SettingsPage.ROW_ACCELERATOR)library.toggleAccelerator();
-        /* v0.3.0.5：手机手柄改成功能开关——开才起服务、允许扫码，关就停服务、断手机、释放端口。 */
-        else if(row==SettingsPage.ROW_PHONE_PAD)setPhonePadService(!phonePadServiceOn);
-        else if(row==SettingsPage.ROW_KEY_DEBUG){
-            /* v0.2.5.4: 默认关；开/关互切必须与 keyDebugOn() 用同一个默认值。 */
-            prefs.edit().putBoolean("key_debug",!prefs.getBoolean("key_debug",false)).apply();
-            syncPadState();
-        }
-        else if(row==SettingsPage.ROW_SOUND)setGameSound(!soundOn);
-        /* v0.2.5.2: 设置页这一行改的是手机虚拟按键样式，和暂停面板同一套状态。 */
-        else if(row==SettingsPage.ROW_PAD_STYLE)togglePadStickStyle();
-        invalidate();
-    }
-
-    /**
-     * v0.2.6.8（1220 反馈 2）：设置页「检查更新」改成真去 GitHub 查最新 release。
-     *
-     * <p>反馈原文：0.2.6 都发布到 GitHub 了，0.2.5.8 里点检查更新还说「已是最新」。
-     * 老代码只是硬编码一句提示，从来没联网。现在先挂「正在检查更新…」，后台线程去查，
-     * 结果用 View.post 回 UI 线程改提示；只提示版本，不跳转、不开浏览器、不下载。
-     *
-     * <p>上一次还没返回时再按 OK 不会叠加线程（{@link GitHubUpdater#check} 用标记挡住）。
-     */
-    private void checkUpdate(){
-        hallWarning=GitHubUpdater.TEXT_CHECKING;
-        invalidate();
-        updater.check(BuildConfig.VERSION_NAME,new GitHubUpdater.Callback(){
-            @Override public void onResult(final GitHubUpdater.Result result){
-                post(new Runnable(){
-                    @Override public void run(){
-                        /* 失败一律「网络异常」，绝不退回「已是最新」——这正是本次反馈的病根。 */
-                        hallWarning=GitHubUpdater.statusText(BuildConfig.VERSION_NAME,result);
-                        invalidate();
-                    }
-                });
-            }
-        });
-    }
 
     private void moveMenuSelection(int key) {
         if(intro.visible()){
@@ -1689,18 +1655,25 @@ final class ArcadeView extends View {
             invalidate();
             return;
         }
+        /* v0.4.2：设置页有自己的左导航与行列表，焦点落下后方向键直接交给设置模块。 */
+        if(hall.tab()==HallModel.TAB_SETTINGS && !hall.tabFocused()){
+            settingsScreen().dispatchKey(key);
+            return;
+        }
         if(key==KeyEvent.KEYCODE_DPAD_LEFT)hall.moveLeft();
         else if(key==KeyEvent.KEYCODE_DPAD_RIGHT)hall.moveRight();
         else if(key==KeyEvent.KEYCODE_DPAD_UP)hall.moveUp();
         else if(key==KeyEvent.KEYCODE_DPAD_DOWN)hall.moveDown();
         selected=hall.cardIndex();
+        /* 每次从顶部 tab 行重新落回设置页都从首页开始，避免停在版本与更新子页。 */
+        if(hall.tab()==HallModel.TAB_SETTINGS)settingsScreen().enterHome();
         scrollToSelected();
         invalidate();
     }
 
     private float hallContentHeight() {
-        if(hall.tab()==HallModel.TAB_SETTINGS)
-            return SettingsPage.rowTop(SettingsPage.ROW_COUNT-1)+SettingsPage.rowHeight();
+        /* v0.4.2：设置模块按设计稿固定布局自绘，整页不滚动，菜单高度即视口高度。 */
+        if(hall.tab()==HallModel.TAB_SETTINGS)return MENU_BOTTOM;
         /* v0.2.6.4: 分区页的分区标题会占额外高度，按实例几何算真实内容高度。 */
         return hall.contentHeight();
     }
@@ -1712,14 +1685,11 @@ final class ArcadeView extends View {
          * 否则焦点在 tab 上、画面还停在下面几栏，看不见自己选到哪儿。
          */
         if(hall.tabFocused()){ menuScroll=0f; return; }
-        float top,bottom,limit=menuLimit();
-        if(hall.tab()==HallModel.TAB_SETTINGS){
-            top=SettingsPage.rowTop(hall.cardIndex());
-            bottom=top+SettingsPage.rowHeight();
-        }else{
-            top=hall.cardY(hall.cardIndex());
-            bottom=top+GameCatalog.CARD_H;
-        }
+        /* v0.4.2：设置模块是固定 1080p 设计稿布局，整页不滚动。 */
+        if(hall.tab()==HallModel.TAB_SETTINGS){ menuScroll=0f; return; }
+        float top=hall.cardY(hall.cardIndex());
+        float bottom=top+GameCatalog.CARD_H;
+        float limit=menuLimit();
         float winTop=menuTop();
         if(top-menuScroll<winTop+12f)menuScroll=Math.max(0f,Math.min(limit,top-winTop-12f));
         else if(bottom-menuScroll>MENU_BOTTOM-12f)menuScroll=Math.max(0f,Math.min(limit,bottom-MENU_BOTTOM+12f));
@@ -2414,6 +2384,25 @@ final class ArcadeView extends View {
         if (link == null) return SettingsPage.PHONE_PAD_IDLE;
         return link.shortStatus(SystemClock.uptimeMillis());
     }
+
+    /* v0.4.2：设置模块的取值与开关入口，只给 SettingsScreen 用，避免各处直接摸字段。 */
+    boolean settingsSoundOn() { return soundOn; }
+    boolean settingsKeyDebugOn() { return keyDebugOn(); }
+    boolean settingsPadStick() { return virtualPad.mode() == VirtualPadInput.MODE_JOYSTICK; }
+    boolean settingsPhonePadOn() { return phonePadServiceOn; }
+    String settingsPhonePadStatus() { return phonePadSettingStatus(); }
+    String settingsAcceleratorText() { return library.acceleratorLine(); }
+
+    void settingsToggleSound() { setGameSound(!soundOn); }
+    void settingsToggleKeyDebug() {
+        prefs.edit().putBoolean("key_debug", !keyDebugOn()).apply();
+        syncPadState();
+        invalidate();
+    }
+    void settingsTogglePadStick() { togglePadStickStyle(); }
+    void settingsTogglePhonePad() { setPhonePadService(!phonePadServiceOn); }
+    void settingsToggleAccelerator() { library.toggleAccelerator(); invalidate(); }
+    void drawSettingsTopBar(Canvas c) { drawTopBar(c); }
 
     private static final class Bullet {
         float x,y,angle; boolean fromPlayer;

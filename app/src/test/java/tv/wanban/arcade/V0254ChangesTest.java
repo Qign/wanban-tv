@@ -20,37 +20,40 @@ public class V0254ChangesTest {
     @Test public void flappyBirdIsRetiredAndNeverReused() {
         assertEquals("17 号永久作废", 17, WebGameModule.RETIRED_ID);
         assertTrue(WebGameModule.isRetired(17));
-        assertArrayEquals("网页栏目为小恐龙 / GamesOnTV / Surf（v0.4.0 已下线快手web、抖音web）",
-                new int[]{9, 16, 18}, WebGameModule.ids());
+        assertArrayEquals("网页栏目为小恐龙 / GamesOnTV / Surf / 快手（v0.4.0 已下线快手web、抖音web；"
+                        + "v0.4.0.1 新增 21 快手 PC 版；v0.4.0.3 新增 22 节奏接物 · TV 离线内置 H5）",
+                new int[]{9, 16, 18, 21, 22}, WebGameModule.ids());
         assertFalse("17 不能再被当成网页游戏打开", WebGameModule.isWeb(17));
         assertFalse("17 不能再走 NES 路由", NesGameModule.isNes(17));
         assertNull("大厅里不该再有 Flappy Bird 的卡片", GameRegistry.get().find(17));
     }
 
     @Test public void hallLostExactlyOneSlot() {
-        assertEquals(18, HallConsistencyCheck.EXPECTED_COUNT);
+        /* v0.4.0.3：上界到 22（节奏接物），作废 17 / 19 / 20，加上下线的内置 FC 14 / 15，实际 17 行。 */
+        assertEquals(22, HallConsistencyCheck.EXPECTED_COUNT);
         assertEquals(17, GameCatalog.slots());
         assertEquals(17, GameRegistry.get().all().size());
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
     }
 
-    @Test public void defaultFavouritesAreTheThreeWorkingWebGames() {
+    @Test public void defaultFavouritesAreTheFourWorkingGames() {
         HallModel hall = new HallModel(null);
-        assertEquals("v0.4.0 默认收藏回到 3 款网页应用", 3, hall.favorites().size());
+        assertEquals("v0.4.0.3 默认收藏 3 款在线网页应用 + 1 款离线内置游戏", 4,
+                hall.favorites().size());
         for (int id : new int[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
-                WebGameModule.SURF_ID}) {
+                WebGameModule.SURF_ID, WebGameModule.RHYTHM_TV_ID}) {
             assertTrue("收藏里缺少 " + id, hall.isFavorite(id));
         }
         assertFalse(hall.isFavorite(17));
         assertFalse("五子棋仍然不是默认收藏", hall.isFavorite(6));
-        assertEquals("9,16,18", hall.persist());
+        assertEquals("9,16,18,22", hall.persist());
     }
 
     @Test public void upgradeFromTheFourTitleDefaultDropsTheRetiredId() {
         HallModel hall = new HallModel("9,16,17,18");
         assertTrue("0.2.5.3 的默认收藏算用户没动过",
                 HallModel.isLegacyDefault("9,16,17,18"));
-        assertEquals(3, hall.favorites().size());
+        assertEquals("升级按当前默认重写：9 / 16 / 18 / 22", 4, hall.favorites().size());
         assertFalse("升级后 17 必须消失", hall.isFavorite(17));
     }
 

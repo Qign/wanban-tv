@@ -50,19 +50,19 @@ public class V0305FourLayerDecouplingTest {
         assertTrue("关闭就整体断开", toggle.contains("closePhonePad()"));
     }
 
-    /** 设置页这一行从「动作行」改成「开关行」，OK 键走切换。 */
+    /** 设置首页「手机手柄」行是开关行，OK 键走切换。 */
     @Test public void settingsRowIsASwitchNotAnAction() {
         String page = read(SETTINGS_PAGE);
         assertFalse("动作码常量必须删除", page.contains("ACTION_OPEN_PHONE_PAD"));
-        assertTrue("该行要参与 toggle", page.contains("row == ROW_PHONE_PAD"));
-        String toggle = methodBody(page, "static boolean toggle(int row)");
-        assertTrue("toggle 要认手机手柄这一行", toggle.contains("ROW_PHONE_PAD"));
-        String value = methodBody(page, "static String phonePadText(boolean on, String status)");
-        assertTrue("关闭时只显示「关」", value.contains("PHONE_PAD_OFF"));
-        assertTrue("打开时显示「开」+ 连接状态", value.contains("开 · "));
+        assertTrue("该行要参与开关", page.contains("HOME_ROW_PHONE_PAD"));
+        String toggle = methodBody(page, "static boolean homeRowToggle(int row)");
+        assertTrue("首页四行都参与开关", toggle.contains("return true"));
+        String value = methodBody(page, "static String homeValue(");
+        assertTrue("关闭时显示「已关闭」", value.contains("已关闭"));
+        assertTrue("开启后显示连接状态", value.contains("未连接"));
 
         String view = read(ARCADE_VIEW);
-        String activate = methodBody(view, "private void activateSettingRow(int row)");
+        String activate = methodBody(view, "void settingsTogglePhonePad()");
         assertTrue("设置页激活要走开关切换", activate.contains("setPhonePadService(!phonePadServiceOn)"));
         assertFalse("不能再有「打开浮层」这种动作语义", activate.contains("ACTION_OPEN_PHONE_PAD"));
     }

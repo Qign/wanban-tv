@@ -30,8 +30,8 @@ final class GitHubUpdater {
     /** GitHub 偶尔抽风，6 秒还不回就当失败，别让用户干等。 */
     private static final int TIMEOUT_MS = 6000;
     /** release JSON 一般几 KB，给 64KB 上限，避免异常响应把内存撑爆。 */
-    private static final int MAX_BODY = 64 * 1024;
-    private static final String USER_AGENT = "WanbanTV-Android";
+    static final int MAX_BODY = 64 * 1024;
+    static final String USER_AGENT = "WanbanTV-Android";
 
     interface Callback {
         /** 结果可能来自后台线程，调用方要自己 post 回 UI。 */
@@ -122,7 +122,7 @@ final class GitHubUpdater {
         }
     }
 
-    private static String readBody(InputStream in) throws Exception {
+    static String readBody(InputStream in) throws Exception {
         if (in == null) return null;
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

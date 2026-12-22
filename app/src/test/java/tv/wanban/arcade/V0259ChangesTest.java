@@ -19,9 +19,10 @@ public class V0259ChangesTest {
     /* ---------- RomEntry：controls / remote 透传 ---------- */
 
     @Test public void romEntryKeepsControlsAndRemote() {
-        RomEntry entry = new RomEntry("battle_city", "坦克大战", "坦克大战.nes", 24592, "ACT", 1985,
+        /* v0.4.0.3: 样例改用市场里的普通条目，避免继续引用已下线的内置两作。 */
+        RomEntry entry = new RomEntry("gradius_2", "宇宙巡航机", "宇宙巡航机.nes", 131088, "STG", 1988,
                 "方向移动 · A 开火", true);
-        assertEquals("battle_city", entry.slug);
+        assertEquals("gradius_2", entry.slug);
         assertEquals("方向移动 · A 开火", entry.controls);
         assertTrue(entry.remote);
     }
@@ -42,10 +43,10 @@ public class V0259ChangesTest {
     /* ---------- GameMetadata：remotePlayable 只由新构造传 ---------- */
 
     @Test public void gameMetadataCarriesRemotePlayable() {
-        GameMetadata meta = new GameMetadata(900, "炸弹人", "B", GameCatalog.GAMEPAD,
+        GameMetadata meta = new GameMetadata(900, "沙罗曼蛇", "S", GameCatalog.GAMEPAD,
                 GameMetadata.LAYOUT_IMMERSIVE, GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM,
-                null, null, "方向移动 · A 放炸弹", true);
-        assertEquals("方向移动 · A 放炸弹", meta.controls);
+                null, null, "方向移动 · A 开火", true);
+        assertEquals("方向移动 · A 开火", meta.controls);
         assertTrue(meta.remotePlayable);
     }
 

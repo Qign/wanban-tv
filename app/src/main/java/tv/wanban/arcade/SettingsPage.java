@@ -1,118 +1,260 @@
 package tv.wanban.arcade;
 
 /**
- * v0.2.5.1: 大厅第三个 Tab「设置」的行定义与取值文案。
+ * v0.4.1：设置模块的纯数据模型（文案 / 行序 / 可聚焦项 / 取值），不含任何绘制。
  *
- * <p>行内容：版本号、手机手柄（v0.3.0.1 新增）、检查更新、下载代理加速、
- * 按键识别调试、音效总开关、手机方向键样式。纯静态方法，单测直接断言。
+ * <p>为什么把文案与坐标口径全抽在这里：{@link SettingsScreen} 只负责画和接键，这样
+ * 「Beta 通道置灰」「更新页四个状态各显示什么」这类规则都能脱离 Canvas 单测（见
+ * {@code V0401UpdateFlowTest}）。
  *
- * <p>v0.3.0.5：手机手柄从「点 OK 弹浮层」的动作行改成功能开关行。
- * <ul>
- *   <li>默认关闭，并记住上次状态（持久化在 ArcadeView）；</li>
- *   <li>打开才启动服务、允许扫码配对；关闭即停服务、断开手机、立刻释放端口，
- *       旧二维码同时失效——开关是 TV 侧唯一的整体断开口；</li>
- *   <li>右侧文案 = 开关状态 + 连接状态，例如「开 · 已连接 · 1P」「关」。</li>
- * </ul>
+ * <p>v0.4.1 相对旧版的改动（按设计稿）：首页从「单列七行」变成「左侧分类导航 + 右侧
+ * 四行通用设置」，原来的版本号 / 检查更新 / 下载代理加速三行收进「版本与更新」子页。
  */
 final class SettingsPage {
-    static final int ROW_VERSION = 0;
-    /* v0.3.0.1：手机手柄常驻入口放靠上，紧跟版本号，其余行整体顺延。 */
-    static final int ROW_PHONE_PAD = 1;
-    static final int ROW_UPDATE = 2;
-    static final int ROW_ACCELERATOR = 3;
-    static final int ROW_KEY_DEBUG = 4;
-    static final int ROW_SOUND = 5;
-    static final int ROW_PAD_STYLE = 6;
-    static final int ROW_COUNT = 7;
+    /* ---------------- 页面层级 ---------------- */
 
-    /** 检查更新的动作码，0 表示该行不是动作行。 */
-    static final int ACTION_CHECK_UPDATE = 1;
+    /** 设置首页。 */
+    static final int SCREEN_HOME = 0;
+    /** 版本与更新子页（检查 / 下载 / 安装都在这一页内完成，不弹窗）。 */
+    static final int SCREEN_UPDATE = 1;
 
-    /** 关闭状态下的固定文案。 */
+    /* ---------------- 首页左导航分类 ---------------- */
+
+    /* 页面级标题（设计稿原文），集中放这里，绘制与测试都取同一份文案。 */
+    static final String PAGE_HOME_TITLE = "设置";
+    static final String PAGE_HOME_SUB = "修改即时生效，无需二次确认";
+    static final String PAGE_UPDATE_TITLE = "版本与更新";
+    static final String PAGE_UPDATE_SUB = "管理应用版本、检查更新与安装包下载";
+    static final String BREADCRUMB = PAGE_HOME_TITLE + "   ›   " + PAGE_UPDATE_TITLE;
+
+    static final int CATEGORY_GENERAL = 0;
+    static final int CATEGORY_UPDATE = 1;
+    static final int CATEGORY_COUNT = 2;
+
+    static final String CATEGORY_GENERAL_TITLE = "通用与操作";
+    static final String CATEGORY_GENERAL_DESC = "音效 · 按键调试 · 手柄";
+    static final String CATEGORY_UPDATE_TITLE = "版本与更新";
+    static final String CATEGORY_UPDATE_DESC = "版本号 · 检查 / 下载 / 安装";
+
+    /* ---------------- 首页右侧四行 ---------------- */
+
+    static final int HOME_ROW_SOUND = 0;
+    static final int HOME_ROW_KEY_DEBUG = 1;
+    static final int HOME_ROW_PHONE_DIR = 2;
+    static final int HOME_ROW_PHONE_PAD = 3;
+    static final int HOME_ROW_COUNT = 4;
+
+    /** 首页可聚焦项总数：两个分类导航 + 四行设置。 */
+    static final int HOME_FOCUS_COUNT = CATEGORY_COUNT + HOME_ROW_COUNT;
+
+    /* ---------------- 版本与更新页可聚焦项 ---------------- */
+
+    static final int FOCUS_CHECK = 0;
+    static final int FOCUS_ACTION = 1;
+    static final int FOCUS_CHANNEL = 2;
+    static final int FOCUS_AUTO = 3;
+    static final int FOCUS_PROXY = 4;
+    /** 左侧「通用与操作」返回入口（遥控器按左键聚焦、按 OK 回首页）。 */
+    static final int FOCUS_BACK = 5;
+
+    /* ---------------- 更新页文案 ---------------- */
+
+    static final String TEXT_CHECK = "检查更新";
+    static final String TEXT_CHECKING = "检查中…";
+    static final String TEXT_DOWNLOAD = "立即下载";
+    static final String TEXT_REDOWNLOAD = "重新下载";
+    /** Ready 态按钮按用户口径用画板原文「安装更新」。 */
+    static final String TEXT_INSTALL = "安装更新";
+    static final String TEXT_CHANNEL_TITLE = "更新通道";
+    static final String TEXT_CHANNEL_HINT = "新版本仅在所选通道内检测";
+    static final String TEXT_AUTO_TITLE = "自动检查更新";
+    static final String TEXT_AUTO_HINT = "每日首次启动时检查，不打扰观看";
+    static final String TEXT_PROXY_TITLE = "下载代理加速";
+    static final String TEXT_NOT_CHECKED = "尚未检查更新";
+    static final String TEXT_BETA_LOCKED = "Beta 通道暂未开放";
+    static final String TEXT_DOWNLOADING_HINT = "下载中，可在下方卡片查看进度";
+    static final String TEXT_INSTALL_NEED_PERMISSION = "请先允许安装未知应用";
+
+    /* ---------------- 首页静态页脚（设计稿原文，不接真实网络/代理状态） ---------------- */
+
+    static final String HOME_FOOT = "当前网络：玩伴家庭网络_5G · 下载代理：自动 · 手机手柄已连接";
+
+    /* ---------------- 手机手柄状态文案（沿用旧口径，供 ArcadeView 取值） ---------------- */
+
     static final String PHONE_PAD_OFF = "关";
-    /** 未知连接状态时的兜底文案。 */
     static final String PHONE_PAD_IDLE = "未连接";
 
-    /* v0.3.0：设置行跟着大厅内容区栅格走 —— 顶边对齐内容区顶线，
-       行高 88px、行间距 24px（卡片间距 token）。 */
-    private static final float TOP = UiTokens.CONTENT_TOP;
-    private static final float ROW_H = 88f * UiTokens.BOARD_TO_DESIGN;
-    private static final float ROW_GAP = UiTokens.CARD_GAP;
-
-    private SettingsPage() { }
+    /* ---------------- 首页取值 ---------------- */
 
     static String title(int row) {
         switch (row) {
-            case ROW_VERSION: return "版本";
-            case ROW_PHONE_PAD: return "手机手柄";
-            case ROW_UPDATE: return "检查更新";
-            case ROW_ACCELERATOR: return "下载代理加速";
-            case ROW_KEY_DEBUG: return "按键调试";
-            case ROW_SOUND: return "音效";
-            case ROW_PAD_STYLE: return "手机方向键";
+            case HOME_ROW_SOUND: return "音效";
+            case HOME_ROW_KEY_DEBUG: return "按键调试";
+            case HOME_ROW_PHONE_DIR: return "手机方向键";
+            case HOME_ROW_PHONE_PAD: return "手机手柄";
             default: return "";
         }
     }
 
-    /** 可以用左右键切换 / OK 切换的行。v0.3.0.5 起手机手柄也是开关行。 */
-    static boolean toggle(int row) {
-        return row == ROW_PHONE_PAD || row == ROW_ACCELERATOR || row == ROW_KEY_DEBUG
-                || row == ROW_SOUND || row == ROW_PAD_STYLE;
+    static String desc(int row) {
+        switch (row) {
+            case HOME_ROW_SOUND: return "启动音效与按键反馈音";
+            case HOME_ROW_KEY_DEBUG: return "显示按键映射与调试信息";
+            case HOME_ROW_PHONE_DIR: return "手机控制端虚拟键布局";
+            case HOME_ROW_PHONE_PAD: return "扫码连接手机作为手柄";
+            default: return "";
+        }
     }
 
-    static int action(int row) {
-        if (row == ROW_UPDATE) return ACTION_CHECK_UPDATE;
-        return 0;
+    static boolean homeRowToggle(int row) {
+        return true;
     }
 
-    static String value(int row, String version, boolean accelerator, boolean keyDebug,
-                        boolean sound, boolean stick) {
-        return value(row, version, accelerator, keyDebug, sound, stick, false, PHONE_PAD_IDLE);
+    static String homeValue(int row, boolean soundOn, boolean keyDebug, boolean stick,
+            boolean phonePadOn, String phonePadStatus) {
+        switch (row) {
+            case HOME_ROW_SOUND: return soundOn ? "开启" : "关闭";
+            case HOME_ROW_KEY_DEBUG: return keyDebug ? "开启" : "关闭";
+            case HOME_ROW_PHONE_DIR: return stick ? "摇杆版" : "方向键版";
+            case HOME_ROW_PHONE_PAD: {
+                if (!phonePadOn) return "已关闭";
+                return phonePadStatus == null || phonePadStatus.isEmpty() ? "未连接" : phonePadStatus;
+            }
+            default: return "";
+        }
     }
 
-    /** v0.3.0.5 兼容重载：只给连接状态、视为开关已打开（旧调用点不用一次改到底）。 */
-    static String value(int row, String version, boolean accelerator, boolean keyDebug,
-                        boolean sound, boolean stick, String phonePad) {
-        return value(row, version, accelerator, keyDebug, sound, stick, true, phonePad);
+    static String categoryTitle(int category) {
+        return category == CATEGORY_UPDATE ? CATEGORY_UPDATE_TITLE : CATEGORY_GENERAL_TITLE;
+    }
+
+    static String categoryDesc(int category) {
+        return category == CATEGORY_UPDATE ? CATEGORY_UPDATE_DESC : CATEGORY_GENERAL_DESC;
+    }
+
+    /** 首页聚焦项是否落在左导航上。 */
+    static boolean isCategoryFocus(int focus) {
+        return focus >= 0 && focus < CATEGORY_COUNT;
+    }
+
+    /** 聚焦项 - CATEGORY_COUNT = 右侧行号。 */
+    static int rowOfFocus(int focus) {
+        return focus - CATEGORY_COUNT;
+    }
+
+    static int focusOfRow(int row) {
+        return row + CATEGORY_COUNT;
+    }
+
+    /* ---------------- 更新页状态文案 ---------------- */
+
+    /** Btn_CheckUpdate 的字。 */
+    static String checkButtonText(UpdateState state) {
+        return state != null && state.phase == UpdatePhase.CHECKING ? TEXT_CHECKING : TEXT_CHECK;
+    }
+
+    /** 新版本卡片右上角主按钮的字；返回空串表示当前阶段没有主按钮。 */
+    static String actionText(UpdateState state) {
+        if (state == null || state.release == null) return "";
+        switch (state.phase) {
+            case FOUND: return TEXT_DOWNLOAD;
+            case DOWNLOADING: return "下载中 " + state.percent() + "%";
+            case READY: return TEXT_INSTALL;
+            case FAILED: return TEXT_REDOWNLOAD;
+            default: return "";
+        }
+    }
+
+    /** 主按钮能否被激活（下载中按了不重入）。 */
+    static boolean actionEnabled(UpdateState state) {
+        if (state == null || state.release == null) return false;
+        return state.phase != UpdatePhase.DOWNLOADING && state.phase != UpdatePhase.CHECKING;
+    }
+
+    /** 当前阶段是否为「有新版本」类状态，决定卡片 2 是否出现。 */
+    static boolean showsRelease(UpdatePhase phase) {
+        return phase != null && phase.showsRelease();
     }
 
     /**
-     * @param phonePadOn     手机手柄开关是否打开
-     * @param phonePadStatus 连接状态文案（未连接 / 等待扫码 / 已连接 · 1P）
+     * 按状态判断卡片 2 是否出现。
+     *
+     * <p>比只看 phase 多一条：下载/续传失败时 {@link UpdatePhase#FAILED} 里仍留着 release，
+     * 这时要照常画卡片，用户才能按到设计稿的「重新下载」；纯网络失败没有 release，卡片不出现。
      */
-    static String value(int row, String version, boolean accelerator, boolean keyDebug,
-                        boolean sound, boolean stick, boolean phonePadOn, String phonePadStatus) {
-        switch (row) {
-            case ROW_VERSION: return version;
-            case ROW_PHONE_PAD: return phonePadText(phonePadOn, phonePadStatus);
-            case ROW_UPDATE: return "OK 检查更新";
-            case ROW_ACCELERATOR: return accelerator ? "开（gh-proxy.org）" : "关（raw 直连）";
-            case ROW_KEY_DEBUG: return keyDebug ? "开（显示操作提示）" : "关";
-            case ROW_SOUND: return sound ? "开" : "关";
-            case ROW_PAD_STYLE: return stick ? "摇杆（八向）" : "方向键（上下左右）";
+    static boolean showsRelease(UpdateState state) {
+        if (state == null || state.phase == null) return false;
+        if (state.phase.showsRelease()) return true;
+        return state.phase == UpdatePhase.FAILED && state.release != null;
+    }
+
+    /** 焦点项在给定阶段是否可聚焦（找不到主按钮时跳过 FOCUS_ACTION）。 */
+    static boolean focusable(int focus, UpdatePhase phase) {
+        if (focus == FOCUS_ACTION) return showsRelease(phase);
+        return focus >= FOCUS_CHECK && focus <= FOCUS_BACK;
+    }
+
+    /** 同上，但看完整状态：失败态里有 release 才给主按钮焦点。 */
+    static boolean focusable(int focus, UpdateState state) {
+        if (focus == FOCUS_ACTION) return showsRelease(state);
+        return focus >= FOCUS_CHECK && focus <= FOCUS_BACK;
+    }
+
+    /** 焦点在 UP/DOWN 方向上的下一个可聚焦项；找不到返回原值。 */
+    static int nextFocus(int focus, int step, UpdatePhase phase) {
+        return nextFocus(focus, step, phase == null ? null : showsRelease(phase));
+    }
+
+    /** 焦点移动的状态版：失败态带 release 时主按钮仍可聚焦。 */
+    static int nextFocus(int focus, int step, UpdateState state) {
+        return nextFocus(focus, step, state == null ? null : showsRelease(state));
+    }
+
+    private static int nextFocus(int focus, int step, Boolean hasAction) {
+        if (step == 0) return focus;
+        int probe = focus + step;
+        while (probe >= FOCUS_CHECK && probe < FOCUS_BACK) {
+            boolean ok = probe == FOCUS_ACTION ? Boolean.TRUE.equals(hasAction)
+                    : (probe >= FOCUS_CHECK && probe <= FOCUS_BACK);
+            if (ok) return probe;
+            probe += step;
+        }
+        /* 越界就停在边上：不做循环，避免遥控器长按绕圈。 */
+        return focus;
+    }
+
+    /** 卡片 1 状态行文案（设计稿四态各一句）。 */
+    static String statusLine(UpdateState state, String lastCheckText) {
+        if (state == null) return TEXT_NOT_CHECKED;
+        switch (state.phase) {
+            case CHECKING: return "正在检查更新…";
+            case LATEST: return "已是最新版本  ·  上次检查 " + safe(lastCheckText);
+            case FOUND: return "检测到新版本，请在下方新版本卡片中选择是否更新";
+            case DOWNLOADING: return TEXT_DOWNLOADING_HINT;
+            case READY: return "安装包已下载，可直接安装";
+            case FAILED: return "上次操作失败：" + safe(state.detail);
+            default: return TEXT_NOT_CHECKED;
+        }
+    }
+
+    /** 新版本卡片左上角的标签。 */
+    static String releaseLabel(UpdateState state) {
+        if (state == null) return "";
+        switch (state.phase) {
+            case FOUND: return "有新版本";
+            case DOWNLOADING: return "下载中";
+            case READY: return "待安装";
+            case FAILED: return "下载失败";
             default: return "";
         }
     }
 
-    /** 「关」或「开 · 已连接 · 1P」，一行说清开关与连接两层状态。 */
-    static String phonePadText(boolean on, String status) {
-        if (!on) return PHONE_PAD_OFF;
-        String state = status == null || status.isEmpty() ? PHONE_PAD_IDLE : status;
-        return "开 · " + state;
+    static String channelNote(UpdateChannel channel) {
+        if (channel == null) return "";
+        return channel.selectable() ? "" : channel.unavailableNote();
     }
 
-    static float rowTop(int row) {
-        int index = Math.max(0, row);
-        return TOP + index * (ROW_H + ROW_GAP);
-    }
-
-    static float rowHeight() { return ROW_H; }
-
-    static int rowAt(float y) {
-        for (int row = 0; row < ROW_COUNT; row++) {
-            float top = rowTop(row);
-            if (y >= top && y <= top + ROW_H) return row;
-        }
-        return -1;
+    static String safe(String text) {
+        return text == null ? "" : text;
     }
 }

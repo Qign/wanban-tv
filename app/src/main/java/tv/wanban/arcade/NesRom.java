@@ -7,16 +7,24 @@ package tv.wanban.arcade;
  * card name, card glyph and ROM asset live on the same row, so a hall card can
  * never show one title while the core boots another.
  *
- * <p>Both titles are copyrighted commercial releases; they are bundled as a
- * user-approved temporary arrangement until stage B replaces them, so every
- * card and the in-game corner carry a {@link #RIGHTS_NOTICE} marker.
+ * <p>v0.4.0.3: 内置的两个商业 ROM（坦克大战、炸弹人）已随反馈下线，玩家改到市场自行下载，
+ * 因此这里不再预置任何条目；{@link #RIGHTS_NOTICE} 仍保留，供市场下载的 ROM 卡片使用。
+ * {@code .nes} 资源文件本体暂未删除，仅从清单/注册/索引中摘除。
  */
 final class NesRom {
     static final String RIGHTS_NOTICE = "RIGHTS UNVERIFIED";
 
-    /** Ids owned by the emulator module. */
+    /** Ids owned by the emulator module. 空区间表示当前没有内置 ROM。 */
     static final int FIRST_ID = 14;
-    static final int LAST_ID = FIRST_ID + 1;
+    static final int LAST_ID = FIRST_ID - 1;
+
+    /** v0.4.0.3：14 / 15 已随反馈下线，号位永久作废，不许新游戏复用（老收藏里可能还存着它们）。 */
+    static final int[] RETIRED_IDS = {14, 15};
+
+    static boolean isRetired(int id) {
+        for (int retired : RETIRED_IDS) if (id == retired) return true;
+        return false;
+    }
 
     static final String ASSET_DIR = "roms/";
 
@@ -32,10 +40,7 @@ final class NesRom {
         this.asset = asset;
     }
 
-    static final NesRom[] ALL = {
-            new NesRom(FIRST_ID, "坦克大战·FC", "战", "battle_city.nes"),
-            new NesRom(FIRST_ID + 1, "炸弹人·FC", "弹", "bomberman.nes"),
-    };
+    static final NesRom[] ALL = {};
 
     static NesRom byId(int id) {
         for (NesRom rom : ALL) if (rom.id == id) return rom;

@@ -157,14 +157,12 @@ public class V0268ChangesTest {
         assertTrue("单线程池", updater.contains("newSingleThreadExecutor"));
         assertTrue("在途标记挡住重复按键", updater.contains("compareAndSet(false, true)"));
 
-        String view = read(ARCADE_VIEW);
-        String check = methodBody(view, "private void checkUpdate()");
-        assertTrue("先挂「正在检查更新…」", check.contains("GitHubUpdater.TEXT_CHECKING"));
-        assertTrue("结果 post 回 UI 线程", check.contains("post("));
-        assertTrue("只提示，不跳转", !check.contains("Intent") && !check.contains("startActivity"));
-
-        String row = methodBody(view, "private void activateSettingRow(int row)");
-        assertFalse("不再硬编码「已是最新」", row.contains("（已是最新）"));
-        assertTrue("设置页那一行改走 checkUpdate()", row.contains("checkUpdate()"));
+        /* v0.4.2：检查更新从设置页行内联逻辑收进 UpdateCenter，页面只订阅状态。 */
+        String center = read(SRC + "UpdateCenter.java");
+        assertTrue("检查更新跑在后台单线程池", center.contains("newSingleThreadExecutor"));
+        assertTrue("失败不冒充最新", center.contains("toFailed(") && !center.contains("toLatest(GitHubUpdater.TEXT_FAILED"));
+        String screen = read(SRC + "SettingsScreen.java");
+        assertTrue("设置页「检查更新」按键落到 UpdateCenter", screen.contains("center.checkNow()"));
+        assertFalse("更新页不弹窗，只画在页内", screen.contains("AlertDialog"));
     }
 }
