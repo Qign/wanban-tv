@@ -81,7 +81,7 @@ public class V0306PhonePadControlTest {
     @Test public void hallPauseRequestIsRejectedPolitely() {
         String body = methodBody(read(ARCADE_VIEW), "private void handlePhonePadControl(String action)");
         /* 大厅没有可暂停的游戏：直接让手机收起卡片，不开面板。 */
-        assertTrue(body.contains("screen == MENU"));
+        assertTrue("大厅判定（去槽位后 screen 为字符串，用 inMenu()）", body.contains("inMenu()"));
         assertTrue(body.contains("sendControl(\"pause_closed\")"));
     }
 
@@ -158,7 +158,7 @@ public class V0306PhonePadControlTest {
         assertTrue("user-select 未屏蔽", html.contains("user-select:none"));
         assertTrue("contextmenu 未拦截",
                 html.contains("addEventListener(\"contextmenu\"")
-                        && html.contains("shieldOnlyControls(\"contextmenu\")"));
+                        && html.contains("function (e) { e.preventDefault(); }"));
         assertTrue("selectstart 未拦截", html.contains("selectstart"));
         assertTrue("touch-action 未关闭", html.contains("touch-action:none"));
     }

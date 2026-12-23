@@ -412,8 +412,7 @@ public class V0403SettingsUpdateTest {
         assertEquals("首页分类数是 2", 2, SettingsPage.CATEGORY_COUNT);
         assertEquals("首页行数是 4", 4, SettingsPage.HOME_ROW_COUNT);
         assertEquals("焦点数 = 分类 + 行", 6, SettingsPage.HOME_FOCUS_COUNT);
-        assertEquals("状态行按设计稿静态显示",
-                "当前网络：玩伴家庭网络_5G · 下载代理：自动 · 手机手柄已连接",
-                SettingsPage.HOME_FOOT);
+        /* 状态行不再静态假数据：HOME_FOOT 已清空，避免把编造的网络/代理/手柄状态显示给用户。 */
+        assertEquals("首页状态行不再静态假数据", "", SettingsPage.HOME_FOOT);
     }
 }

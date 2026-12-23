@@ -2282,6 +2282,7 @@ public final class ArcadeView extends View {
         syncPadState();
         pauseDialog.setSound(soundOn);
         pauseDialog.open();
+        if(phonePadServer!=null)phonePadServer.sendControl("pause");
         paused=true;
         if(NesGameModule.isNes(screen))nes.pause(now);
         if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);

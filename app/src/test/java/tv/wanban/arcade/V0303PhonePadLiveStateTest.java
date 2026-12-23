@@ -349,7 +349,7 @@ public class V0303PhonePadLiveStateTest {
         assertTrue("要兼容 WebKit / Android WebView", html.contains("webkitRequestFullscreen"));
         assertTrue("要锁横屏", html.contains("orientation.lock") && html.contains("landscape"));
         assertTrue("拿到全屏后要再锁一次方向", html.contains("fullscreenchange"));
-        assertTrue("要有用户手势入口（全屏必须由手势触发）", html.contains("id=\"fs\""));
+        assertTrue("要有用户手势入口（全屏必须由手势触发）", html.contains("id=\"fullscreen\">全屏<"));
     }
 
     @Test public void handheldRespectsSafeArea() {

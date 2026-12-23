@@ -271,7 +271,14 @@ public class V030ChangesTest {
         float selectX = readFloat(pad, "selectX");
         assertTrue("START 必须上移到低频位", startY < confirmY);
         assertTrue("SELECT 必须上移到低频位", selectY < confirmY);
-        assertTrue("A 键要比 START/SELECT 更靠右", confirmX > startX && confirmX > selectX);
+        /* 新布局 A / START 都贴右 inset：半径 62 > 40，圆心反而更靠左，比较的是右缘。 */
+        float confirmR = readFloat(pad, "confirmR");
+        float startR = readFloat(pad, "startR");
+        float selectR = readFloat(pad, "selectR");
+        assertTrue("A 键右缘至少要贴齐 START 右缘（同为屏幕右 inset）",
+                confirmX + confirmR >= startX + startR
+                        && confirmX + confirmR > selectX + selectR);
+        assertTrue("A 键在上方低频键的下方", confirmY > startY && confirmY > selectY);
     }
 
     private static float readFloat(Object target, String name) throws Exception {

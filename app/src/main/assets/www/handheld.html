@@ -883,10 +883,13 @@
       return;
     }
     if (msg.type === "control") {
-      if (msg.action === "pause_closed") hidePauseSheet();
+      if (msg.action === "pause") showPauseSheet();
+      else if (msg.action === "pause_closed") hidePauseSheet();
       return;
     }
   }
+
+  function showPauseSheet() { if (pauseSheet) pauseSheet.className = "sheet show"; }
 
   function hidePauseSheet() { if (pauseSheet) pauseSheet.className = "sheet"; }
 
@@ -1540,17 +1543,49 @@
       userClosed = true;
       wantLive = false;
       releaseAll();
+      send({ type: "bye" });
       if (ws) { closeQuietly(ws); ws = null; }
       setState("", "已断开");
       toast("已断开，点「重试连接」可以接回来");
     });
   }
+  function isFullscreen() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function enterFullscreen() {
+    var el = document.documentElement;
+    try {
+      if (el.requestFullscreen) el.requestFullscreen();
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    } catch (err) {}
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        var lock = screen.orientation.lock("landscape");
+        if (lock && lock.catch) lock.catch(function () {});
+      }
+    } catch (err2) {}
+  }
+
+  function exitFullscreen() {
+    try {
+      if (document.exitFullscreen) document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch (err) {}
+    try {
+      if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+    } catch (err2) {}
+  }
+
+  function toggleFullscreen() {
+    if (isFullscreen()) exitFullscreen();
+    else enterFullscreen();
+  }
+
   if (fullscreenEl) {
     fullscreenEl.addEventListener("click", function (e) {
       e.preventDefault();
-      var el = document.documentElement;
-      if (el.requestFullscreen) el.requestFullscreen();
-      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      toggleFullscreen();
     });
   }
 
@@ -1559,13 +1594,15 @@
   if (pauseResumeEl) {
     pauseResumeEl.addEventListener("click", function (e) {
       e.preventDefault();
-      send({ type: "control", action: "pause_resume" });
+      send({ type: "control", action: "resume" });
       hidePauseSheet();
     });
   }
   if (pauseCloseEl) {
     pauseCloseEl.addEventListener("click", function (e) { e.preventDefault(); hidePauseSheet(); });
   }
+
+  document.addEventListener("selectstart", function (e) { e.preventDefault(); });
 
   applyMode(mode, true);
   scheduleFit();
