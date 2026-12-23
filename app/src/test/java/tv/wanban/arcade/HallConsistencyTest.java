@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import tv.wanban.sdk.GameMetadata;
@@ -126,4 +127,6 @@ public class HallConsistencyTest {
         HallConsistencyCheck.verifyOrThrow();
         assertEquals("", HallConsistencyCheck.summary());
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

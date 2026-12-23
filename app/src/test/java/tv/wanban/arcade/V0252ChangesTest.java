@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.core.hall.GameCardMenu;
 
@@ -125,4 +126,6 @@ public class V0252ChangesTest {
         assertTrue("面板外一点要能关闭", menu.outside(20f, 20f));
         assertTrue(menu.outside(1240f, 700f));
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

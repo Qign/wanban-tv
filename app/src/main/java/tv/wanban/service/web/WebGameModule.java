@@ -3,8 +3,13 @@ package tv.wanban.service.web;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import tv.wanban.arcade.WebGameActivity;
-import tv.wanban.core.hall.HallModel;
 import tv.wanban.core.lifecycle.SingleInstanceGuard;
 
 /**
@@ -44,21 +49,95 @@ public final class WebGameModule {
      */
     public static final String RHYTHM_TV_ID = "tv.wanban.web.rhythm-tv";
 
-    public static final String DINO_URL = "https://dinosaur.game/zh/dinosaur-game";
-    static final String GAMES_ON_TV_URL = "https://gamesontv.online/zh";
-    static final String SURF_URL = "https://apps.fuyeor.com/zh-cn/games/surf/";
-    public static final String KUAISHOU_URL = "https://www.kuaishou.com/new-reco";
     /**
      * v0.4.0.3: 离线页面的装载地址。<b>不是真的网络请求</b>——这个域名由
      * {@code WebViewAssetLoader} 在 {@code shouldInterceptRequest} 里拦下，直接读 APK 内的
-     * assets，所以断网也能玩。用 https 虚拟域名而不是 {@code file://} 的原因：{@code file://}
-     * 下 {@code localStorage} 与部分 JS API 会被 WebView 按"不安全来源"限制，而这个游戏
-     * 的分数、成就、特殊道具记录全在 localStorage 里。
+     * assets，所以断网也能玩。
      */
     static final String RHYTHM_TV_URL =
             "https://appassets.androidplatform.net/assets/webgame/rhythm_tv.html";
     /** WebViewAssetLoader 的默认虚拟域名，离线页面只允许这一个 host。 */
     static final String ASSET_HOST = "appassets.androidplatform.net";
+
+    /**
+     * 在线网页应用的站点声明。配置真源是应用仓库的 {@code webapps.json}
+     * （https://github.com/Qign/wanban-apps），宿主不再内置任何在线站点常量；
+     * 离线内置的 22 号由 {@link #seedOffline()} 在类加载时放进同一张表。
+     */
+    public static final class Site {
+        public final String id;
+        public final String name;
+        public final String icon;
+        public final String desc;
+        public final String url;
+        /** 仅内置离线 H5 为 true；在线站点恒 false。 */
+        public final boolean offline;
+        /** true = 桌面 Chrome UA + 桌面视口策略；false = 移动 TV Chrome UA。 */
+        public final boolean desktopUa;
+        /** 声明式治理档位名，宿主只认内置实现（如 {@code media-unmute}）。 */
+        public final List<String> governance;
+        public final List<String> allowHosts;
+        public final String profile;
+        public final List<String> confirmKeys;
+        public final String version;
+
+        public Site(String id, String name, String icon, String desc, String url, boolean offline,
+                    boolean desktopUa, List<String> governance, List<String> allowHosts,
+                    String profile, List<String> confirmKeys, String version) {
+            this.id = id;
+            this.name = name;
+            this.icon = icon;
+            this.desc = desc;
+            this.url = url;
+            this.offline = offline;
+            this.desktopUa = desktopUa;
+            this.governance = governance == null
+                    ? Collections.<String>emptyList() : Collections.unmodifiableList(governance);
+            this.allowHosts = allowHosts == null
+                    ? Collections.<String>emptyList() : Collections.unmodifiableList(allowHosts);
+            this.profile = profile == null ? "" : profile;
+            this.confirmKeys = confirmKeys == null
+                    ? Collections.<String>emptyList() : Collections.unmodifiableList(confirmKeys);
+            this.version = version == null ? "" : version;
+        }
+    }
+
+    /** id → 站点声明。内置离线条目在类加载时放入，在线条目由 webapps.json 安装。 */
+    private static final Map<String, Site> SITES = new LinkedHashMap<>();
+
+    static {
+        seedOffline();
+    }
+
+    /** 内置离线 H5（22 号）：页面在 APK assets 里，不走 webapps.json。 */
+    private static void seedOffline() {
+        SITES.put(RHYTHM_TV_ID, new Site(RHYTHM_TV_ID, "节奏接物", "节",
+                "内置网页游戏 · 方向键+确认键 · 离线可玩", RHYTHM_TV_URL, true, false,
+                Collections.<String>emptyList(), Collections.singletonList(ASSET_HOST),
+                "dpad", Collections.singletonList("Enter"), "0.4.0.3"));
+    }
+
+    /** 安装/更新一条由 webapps.json 解析出的在线站点声明。 */
+    public static void putSite(Site site) {
+        if (site == null || site.id == null || site.id.isEmpty()) return;
+        SITES.put(site.id, site);
+    }
+
+    /** 清掉所有在线站点，只留内置离线条目；单测/重新拉清单前用。 */
+    public static void clearOnlineSites() {
+        List<String> remove = new ArrayList<>();
+        for (Site site : SITES.values()) if (!site.offline) remove.add(site.id);
+        for (String id : remove) SITES.remove(id);
+    }
+
+    public static Site site(String gameId) {
+        return gameId == null ? null : SITES.get(gameId);
+    }
+
+    public static List<Site> sites() {
+        return new ArrayList<>(SITES.values());
+    }
+
 
     public static final String KEY_SPACE = "Space";
     public static final String KEY_ENTER = "Enter";
@@ -72,14 +151,19 @@ public final class WebGameModule {
 
     private WebGameModule() { }
 
-    /** 全部网页游戏 id，自检与单测按这个顺序核对注册表。 */
+    /**
+     * 全部网页应用 id：在线站点按 webapps.json 声明顺序在前，内置离线条目排最后
+     * （保持迁移前 {小恐龙, GamesOnTV, Surf, 快手, 节奏接物} 的顺序）。
+     */
     public static String[] ids() {
-        return new String[]{DINO_ID, GAMES_ON_TV_ID, SURF_ID, KUAISHOU_ID, RHYTHM_TV_ID};
+        List<String> out = new ArrayList<>();
+        for (Site site : SITES.values()) if (!site.offline) out.add(site.id);
+        for (Site site : SITES.values()) if (site.offline) out.add(site.id);
+        return out.toArray(new String[0]);
     }
 
     public static boolean isWeb(String gameId) {
-        return DINO_ID.equals(gameId) || GAMES_ON_TV_ID.equals(gameId) || SURF_ID.equals(gameId)
-                || KUAISHOU_ID.equals(gameId) || RHYTHM_TV_ID.equals(gameId);
+        return gameId != null && SITES.containsKey(gameId);
     }
 
     /**
@@ -90,52 +174,46 @@ public final class WebGameModule {
      * UA 伪装（不需要骗谁，用默认 UA 即可）。返回键的"先暂停后退出"也只对离线游戏生效。
      */
     public static boolean isOffline(String gameId) {
-        return RHYTHM_TV_ID.equals(gameId);
+        Site site = site(gameId);
+        return site != null && site.offline;
     }
 
     public static String url(String gameId) {
-        if (GAMES_ON_TV_ID.equals(gameId)) return GAMES_ON_TV_URL;
-        if (SURF_ID.equals(gameId)) return SURF_URL;
-        if (KUAISHOU_ID.equals(gameId)) return KUAISHOU_URL;
-        if (RHYTHM_TV_ID.equals(gameId)) return RHYTHM_TV_URL;
-        return DINO_URL;
+        Site site = site(gameId);
+        return site == null ? null : site.url;
     }
 
     public static String title(String gameId) {
-        if (GAMES_ON_TV_ID.equals(gameId)) return "GamesOnTV";
-        if (SURF_ID.equals(gameId)) return "Surf";
-        if (KUAISHOU_ID.equals(gameId)) return "快手";
-        if (RHYTHM_TV_ID.equals(gameId)) return "节奏接物";
-        return "小恐龙";
+        Site site = site(gameId);
+        return site == null ? "" : site.name;
     }
 
     /** 大厅卡片第二行：写清这款网页游戏吃哪些键，别让玩家自己猜。 */
     public static String cardText(String gameId) {
-        if (GAMES_ON_TV_ID.equals(gameId)) return "网页游戏 · 方向键+确认键";
-        if (SURF_ID.equals(gameId)) return "网页游戏 · 方向键";
-        if (KUAISHOU_ID.equals(gameId)) return "网页应用 · 方向键上下翻";
-        /* v0.4.0.3: 内置离线页，明写"离线可玩"，玩家不用怕断网。 */
-        if (RHYTHM_TV_ID.equals(gameId)) return "内置网页游戏 · 方向键+确认键 · 离线可玩";
-        return "网页游戏 · 确认键跳跃";
+        Site site = site(gameId);
+        return site == null ? "" : site.desc;
     }
 
     /**
-     * 确认键按下时要注入的键序。每款网页游戏的操作方式不同，不能共用一套：
-     * GamesOnTV 是方向键导航 + Enter 确认；Surf 与 小恐龙 用 Space，小恐龙的行为保持不变。
-     *
-     * <p>交互协议步骤 3：确认键序改由内容声明 {@code input.web.confirmKeys} 派生，
-     * 本方法只做旧签名兼容转发，不再按 gameId 写 switch；新增网页应用只改注册处声明。
+     * 确认键按下时要注入的键序，来自内容声明 {@code input.web.confirmKeys}；
+     * 声明缺失时退回站点自带的 confirmKeys，再缺省 Space。
      */
     public static String[] confirmKeys(String gameId) {
-        tv.wanban.sdk.InputSpec.Web web = tv.wanban.sdk.InputSpec.of(gameId).web();
-        if (web == null || web.confirmKeys.isEmpty()) return new String[]{KEY_SPACE};
-        return web.confirmKeys.toArray(new String[0]);
+        tv.wanban.sdk.InputSpec spec = tv.wanban.sdk.InputSpec.of(gameId);
+        tv.wanban.sdk.InputSpec.Web web = spec == null ? null : spec.web();
+        if (web != null && !web.confirmKeys.isEmpty()) return web.confirmKeys.toArray(new String[0]);
+        Site site = site(gameId);
+        if (site != null && !site.confirmKeys.isEmpty()) return site.confirmKeys.toArray(new String[0]);
+        return new String[]{KEY_SPACE};
     }
 
     /** 网页应用输入档位（{@code dpad} / {@code pointer}），同样来自 {@code input.web.profile} 声明。 */
     public static String webProfile(String gameId) {
-        tv.wanban.sdk.InputSpec.Web web = tv.wanban.sdk.InputSpec.of(gameId).web();
-        return web == null ? "" : web.profile;
+        tv.wanban.sdk.InputSpec spec = tv.wanban.sdk.InputSpec.of(gameId);
+        tv.wanban.sdk.InputSpec.Web web = spec == null ? null : spec.web();
+        if (web != null && web.profile != null && !web.profile.isEmpty()) return web.profile;
+        Site site = site(gameId);
+        return site == null ? "" : site.profile;
     }
 
     /** KeyboardEvent 里用的数值键码，必须和键名成对，否则页面听不到。 */
@@ -184,14 +262,21 @@ public final class WebGameModule {
                     + "AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Chrome/113.0.0.0 Safari/537.36";
 
-    /** 这款网页应用该用哪条 UA：默认移动 TV Chrome，21 快手走桌面 Chrome。 */
+    /** 这款网页应用该用哪条 UA：配置 {@code source.ua=desktop} 走桌面 Chrome，其余移动 TV Chrome。 */
     public static String userAgentOf(String gameId) {
-        return KUAISHOU_ID.equals(gameId) ? USER_AGENT_DESKTOP : USER_AGENT;
+        return isDesktopUa(gameId) ? USER_AGENT_DESKTOP : USER_AGENT;
     }
 
-    /** 是否桌面浏览器标识（决定用桌面 UA，并据此接管音量流与页面内静音治理）。 */
+    /** 是否桌面浏览器标识（决定用桌面 UA，并据此接管音量流）。 */
     public static boolean isDesktopUa(String gameId) {
-        return KUAISHOU_ID.equals(gameId);
+        Site site = site(gameId);
+        return site != null && site.desktopUa;
+    }
+
+    /** 是否声明了某个内置治理档位（目前唯一档位 {@code media-unmute}）。 */
+    public static boolean hasGovernance(String gameId, String name) {
+        Site site = site(gameId);
+        return site != null && name != null && site.governance.contains(name);
     }
 
     /*
@@ -287,40 +372,10 @@ public final class WebGameModule {
             "mailto:", "tel:", "sms:",
     };
 
-    private static final String[] DINO_HOSTS = {
-            "dinosaur.game", "chromedino.com", "google.com", "gstatic.com", "googleapis.com",
-    };
-    private static final String[] GAMES_ON_TV_HOSTS = {
-            "gamesontv.online", "google.com", "gstatic.com", "googleapis.com",
-    };
-    private static final String[] SURF_HOSTS = {
-            "fuyeor.com", "google.com", "gstatic.com", "googleapis.com",
-    };
-    /**
-     * v0.4.0.1: 快手 PC 版。除主站外还有三类域必须放行，否则页面会卡在半截：
-     * 账号域（{@code passport.kuaishou.com} 扫码登录）、静态资源/封面 CDN
-     * （{@code *.kwimgs.com} / {@code *.yximgs.com}）、播放与上报域（{@code kuaishouzt.com}）。
-     * 子域由 {@link #allowsHost(int, String)} 的"等于或为子域"规则覆盖。
-     */
-    private static final String[] KUAISHOU_HOSTS = {
-            "kuaishou.com", "gifshow.com", "kuaishouzt.com",
-            "kwimgs.com", "yximgs.com", "kwaicdn.com",
-            "google.com", "gstatic.com", "googleapis.com",
-    };
-    /**
-     * v0.4.0.3: 离线页面的唯一宿主域。这个域名的请求不会出网——容器里的
-     * {@code WebViewAssetLoader} 会先拦下来读 APK 内 assets，所以白名单只留它一个。
-     */
-    private static final String[] OFFLINE_HOSTS = {ASSET_HOST};
-
-    /** 这个 gameId 允许停留的宿主域（含子域）。 */
-    private static String[] hostsOf(String gameId) {
-        if (GAMES_ON_TV_ID.equals(gameId)) return GAMES_ON_TV_HOSTS;
-        if (SURF_ID.equals(gameId)) return SURF_HOSTS;
-        if (KUAISHOU_ID.equals(gameId)) return KUAISHOU_HOSTS;
-        /* v0.4.0.3: 离线页只认 WebViewAssetLoader 那个虚拟域名，别的域一律不许进。 */
-        if (RHYTHM_TV_ID.equals(gameId)) return OFFLINE_HOSTS;
-        return DINO_HOSTS;
+    /** 这个 gameId 允许停留的宿主域（含子域），来自 webapps.json 的 {@code source.allowHosts}。 */
+    private static List<String> hostsOf(String gameId) {
+        Site site = site(gameId);
+        return site == null ? Collections.<String>emptyList() : site.allowHosts;
     }
 
     /**
@@ -331,7 +386,7 @@ public final class WebGameModule {
      */
     public static boolean allowsHost(String gameId, String host) {
         if (host == null || host.isEmpty()) return true;
-        String h = host.toLowerCase(java.util.Locale.US);
+        String h = host.toLowerCase(Locale.US);
         for (String allowed : hostsOf(gameId)) {
             if (h.equals(allowed) || h.endsWith("." + allowed)) return true;
         }

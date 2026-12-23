@@ -16,7 +16,7 @@ import java.util.Map;
  */
 public final class MiniJson {
     public static final class ParseException extends Exception {
-        ParseException(String message) { super(message); }
+        public ParseException(String message) { super(message); }
     }
 
     private final String text;

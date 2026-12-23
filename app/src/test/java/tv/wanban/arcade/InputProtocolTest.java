@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.view.KeyEvent;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.core.input.ArcadeInput;
 import tv.wanban.core.input.FocusModel;
@@ -405,4 +406,6 @@ public class InputProtocolTest {
         @Override public boolean scroll(float dy) { scrolled += dy; return true; }
         @Override public boolean back() { backCalled = true; return true; }
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

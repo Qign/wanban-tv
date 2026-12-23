@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.sdk.GameRegistry;
 import tv.wanban.core.hall.HallModel;
@@ -39,7 +40,9 @@ public class V0254ChangesTest {
         /* v0.4.0.3：上界到 22（节奏接物），作废 17 / 19 / 20，加上下线的内置 FC 14 / 15，实际 17 行。
            v0.4.0.5：10 迷宫追逐移出宿主（改为 wanban-apps 渠道 DEX 小应用），实际 16 行。
            v0.4.2：内置 Java 小游戏 1-8 / 11-13 整体移出主包，只剩 5 款网页应用（9 / 16 / 18 / 21 / 22）。 */
-        assertEquals(HallConsistencyCheck.EXPECTED_ROWS, 5);
+        /* 0.5.0.1：在线 4 款网页应用迁到 wanban-apps/webapps.json，宿主内置下限只剩离线 22 号；
+           夹具已安装 webapps.json（4 条在线）+ 内置 1 条离线 = 5 张卡。 */
+        assertEquals(1, HallConsistencyCheck.EXPECTED_ROWS);
         assertEquals(5, GameCatalog.slots());
         assertEquals(5, GameRegistry.get().all().size());
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
@@ -101,4 +104,6 @@ public class V0254ChangesTest {
         dialog.setPad(true, false, true, true);
         assertEquals("虚拟按键 开", dialog.labelOf(PauseDialog.CELL_PAD));
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

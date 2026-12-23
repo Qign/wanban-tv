@@ -9,6 +9,7 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.hall.HallModel;
@@ -240,4 +241,6 @@ public class V0265ChangesTest {
         assertTrue(dialog.cellEnabled(PauseDialog.CELL_PAD));
         assertTrue(dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

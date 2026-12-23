@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.service.web.WebGameModule;
 
@@ -123,8 +124,8 @@ public class V0402ChangesTest {
     @Test public void mediaGovernanceIsInjectedOnlyForDesktopApps() {
         String source = read(ACTIVITY);
         String body = methodBody(source, "private void applyMediaGovernance(WebView view)");
-        assertTrue("按 isDesktopUa 决定是否注入",
-                body.contains("WebGameModule.isDesktopUa(gameId)"));
+        assertTrue("按声明治理档位 media-unmute 决定是否注入",
+                body.contains("WebGameModule.hasGovernance(gameId, \"media-unmute\")"));
         assertTrue("非桌面网页直接返回", body.contains("view == null"));
         assertTrue(body.contains("evaluateJavascript"));
         assertTrue("首屏 DOM 就绪后注入",
@@ -147,13 +148,13 @@ public class V0402ChangesTest {
     @Test public void versionBumpedTo0405() {
         String gradle = read("build.gradle.kts");
         /* 0.4.0.1..0.4.0.8 按第 4 位递增规则逐版升号；0.5.0 / 54 转正式版收口；
-         * 0.5.0.1 / 55 是去数字槽位重构的 Beta 测试包（0.5.0 已占用 54）。 */
+         * 0.5.0.1 / 55 是去数字槽位重构的 Beta 测试包；0.5.0.2 / 56 是在线网页应用迁 webapps.json。 */
         assertFalse("0.4.0.8 已由 0.5.0 接续", gradle.contains("appVersionName = \"0.4.0.8\""));
-        assertTrue("versionName 升到 0.5.0.1", gradle.contains("appVersionName = \"0.5.0.1\""));
+        assertTrue("versionName 升到 0.5.0.2", gradle.contains("appVersionName = \"0.5.0.2\""));
         Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 55", 55, Integer.parseInt(matcher.group(1)));
-        assertFalse("不能残留 54 的 versionCode", gradle.contains("appVersionCode = 54"));
+        assertEquals("versionCode 升到 56", 56, Integer.parseInt(matcher.group(1)));
+        assertFalse("不能残留 55 的 versionCode", gradle.contains("appVersionCode = 55"));
     }
 
     /* ---------------- 工具 ---------------- */
@@ -187,4 +188,6 @@ public class V0402ChangesTest {
         }
         throw new IllegalStateException("方法没有闭合：" + signature);
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

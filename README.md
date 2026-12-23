@@ -89,3 +89,7 @@ $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
 | 0.4.0.4 – 0.4.0.5 | 代码分层归类（壳 / sdk / core / service / apps）、交互协议（输入声明 / 路由 / 焦点模型）、内置删除 10 号改由 DEX 小应用分发 |
 | 0.4.0.6 | 开放 Beta 更新通道（可拉 Pre-release）；11 款内置 Java 小游戏移出主包 |
 | 0.4.0.7 | 修复搬包后 JNI 符号失配导致 FC 模拟器全部打不开；新增 JNI 符号守门单测 |
+| 0.4.0.8 | DEX 小应用帧调度按状态区分、暂停面板不重绘游戏画面、手机手柄页重写 |
+| 0.5.0 | 数值槽位改为字符串 id 持久化；内置应用分发迁到 `wanban-apps`；在线更新分正式/Beta 通道 |
+| 0.5.0.1 | 删除数字槽位映射与 `slotRange`，`GameMetadata.id` 全面改字符串；市场源按 id 去重 |
+| 0.5.0.2 | 在线网页应用迁出宿主：4 款站点改由 `wanban-apps/webapps.json` 在线拉取缓存，宿主只内置离线 22 号节奏接物 |

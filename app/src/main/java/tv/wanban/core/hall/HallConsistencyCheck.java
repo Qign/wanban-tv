@@ -32,17 +32,14 @@ public final class HallConsistencyCheck {
     interface AssetProbe { boolean exists(String assetPath); }
 
     /**
-     * C-01：内置行数下限 = 5 款内嵌网页应用（小恐龙 / GamesOnTV / Surf / 快手 / 节奏接物 · TV）。
-     * 在线 FC 与小应用由各自清单在运行时注册，额外行数仍会被逐条检查 kind 与 module 是否匹配。
+     * 内置行数下限 = 1 款：只剩离线的 22 号「节奏接物 · TV」。
+     * 在线网页应用（webapps.json）、在线 FC 与小应用都在运行时由各自清单注册，
+     * 额外行数仍会被逐条检查 kind 与 module 是否匹配。
      */
-    public static final int EXPECTED_ROWS = 5;
+    public static final int EXPECTED_ROWS = 1;
 
-    /** 内置网页应用：id、name、icon。注册表与 WebGameModule 必须完全一致。 */
+    /** 内置网页应用（离线）：id、name、icon。注册表与 WebGameModule 必须完全一致。 */
     static final String[][] EXPECTED_WEB = {
-            {WebGameModule.DINO_ID, "小恐龙", "恐"},
-            {WebGameModule.GAMES_ON_TV_ID, "GamesOnTV", "视"},
-            {WebGameModule.SURF_ID, "Surf", "浪"},
-            {WebGameModule.KUAISHOU_ID, "快手", "快"},
             {WebGameModule.RHYTHM_TV_ID, "节奏接物", "节"},
     };
 

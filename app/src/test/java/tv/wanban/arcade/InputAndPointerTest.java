@@ -1,6 +1,7 @@
 package tv.wanban.arcade;
 
 import android.view.KeyEvent;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import tv.wanban.core.hall.GameCatalog;
@@ -87,4 +88,6 @@ public class InputAndPointerTest {
         assertFalse(WebGameModule.isWeb("retired.snake"));
         assertEquals(-1, GameCatalog.slotOfGame("retired.snake"));
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

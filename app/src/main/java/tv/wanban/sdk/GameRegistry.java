@@ -53,6 +53,23 @@ public final class GameRegistry {
         return metadata;
     }
 
+    /**
+     * 安装/更新同 id 的内容（webapps.json 在线清单刷新用）：已有条目原地替换元数据与
+     * 输入声明，不改变大厅顺序；新 id 则追加。
+     */
+    public GameMetadata upsert(GameMetadata metadata, InputSpec input) {
+        if (metadata == null || metadata.id == null) return null;
+        InputSpec spec = input == null ? InputSpec.fromMetadata(metadata) : input;
+        for (int i = 0; i < games.size(); i++) {
+            if (metadata.id.equals(games.get(i).id)) {
+                games.set(i, metadata);
+                specs.put(metadata.id, spec);
+                return metadata;
+            }
+        }
+        return register(metadata, spec);
+    }
+
     /** 某款内容的输入声明；未注册返回 null。 */
     public InputSpec spec(String id) { return id == null ? null : specs.get(id); }
 
@@ -96,13 +113,9 @@ public final class GameRegistry {
            源码归档在 D:\AI\待分发。这些 id 永久作废，不再注册，也不复用给新内容。
            10 迷宫追逐自 v0.4.0.5 起改为 wanban-apps 渠道 DEX 小应用，同样永久作废。 */
 
-        // 9 小恐龙：网页封装（WebGameModule），遥控器上方向键与键盘 W 都是「跳跃（确认）」
-        GameMetadata dino = new GameMetadata(WebGameModule.DINO_ID, GameMetadata.KIND_WEB, "小恐龙", "恐",
-                RM | KB | GP | MS, IMMERSIVE, DPAD | OK | HOLD, RemoteGameModule.class,
-                GameMetadata.pad(P_DPAD | P_OK | P_START, "跳跃", "暂停"));
-        register(dino, InputSpec.fromMetadata(dino).toBuilder()
-                .keymap(InputActions.CONFIRM, "keyboard:w", "remote:dpad_up", "gamepad:dpad_up")
-                .web("dpad", WebGameModule.KEY_SPACE).build());
+        /* 9 / 16 / 18 / 21 四款在线网页应用已迁出宿主：配置真源是应用仓库的
+           webapps.json，由 WebAppLibrary 在线拉到后经 WebAppConfig 注册为 KIND_WEB。
+           宿主只内置 22 号离线 H5（页面在 APK assets 里，不走在线清单）。 */
 
         // 14-15 NES（FCEUmm 核心）：内置 FC 已下线，NesRom.ALL 为空；保留循环供后续在线 ROM 注册
         for (NesRom rom : NesRom.ALL) {
@@ -111,26 +124,6 @@ public final class GameRegistry {
                     GameMetadata.pad(P_DPAD | P_OK | P_SECOND | P_START | P_SELECT,
                             "A", "B", GameMetadata.SECOND_KEY_B, "START")));
         }
-        // 16 与 18 网页游戏（v0.2.5.3 起，v0.2.5.4 下架 17 Flappy Bird）：与小恐龙同一套内嵌
-        // WebView，确认键各自不同，按键提示写在 pad 上；module 位沿用 RemoteGameModule。
-        GameMetadata gamesOnTv = new GameMetadata(WebGameModule.GAMES_ON_TV_ID, GameMetadata.KIND_WEB,
-                WebGameModule.title(WebGameModule.GAMES_ON_TV_ID),
-                "视", RM | KB | GP | MS, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
-                GameMetadata.pad(P_DPAD | P_OK, "确认"));
-        registerWeb(gamesOnTv, "dpad", WebGameModule.KEY_ENTER);
-        GameMetadata surf = new GameMetadata(WebGameModule.SURF_ID, GameMetadata.KIND_WEB,
-                WebGameModule.title(WebGameModule.SURF_ID),
-                "浪", RM | KB | GP | MS, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
-                GameMetadata.pad(P_DPAD | P_OK, "确认"));
-        registerWeb(surf, "dpad", WebGameModule.KEY_SPACE);
-        /* v0.4.0: 19 快手web 与 20 抖音web 两款短视频网页应用整体下线——能打开页面但
-           满足不了快速刷短视频的体验。两个 id 就此作废，不再复用给任何新应用。 */
-        // v0.4.0.1: 21 快手——这次是快手的 PC 网页版（桌面 UA、横屏全屏），与已作废的 19 无关。
-        GameMetadata kuaishou = new GameMetadata(WebGameModule.KUAISHOU_ID, GameMetadata.KIND_WEB,
-                WebGameModule.title(WebGameModule.KUAISHOU_ID),
-                "快", RM | KB | GP | MS, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
-                GameMetadata.pad(P_DPAD | P_OK, "下一条"));
-        registerWeb(kuaishou, "pointer", WebGameModule.KEY_DOWN);
         /* v0.4.0.3: 22 号「节奏接物 · TV」——离线内置 H5，页面随 APK 装在 assets/webgame 里，
            由同一个 WebView 容器加载，断网也能玩。操作只用遥控器方向键 + 确认键。 */
         GameMetadata rhythmTv = new GameMetadata(WebGameModule.RHYTHM_TV_ID, GameMetadata.KIND_WEB,

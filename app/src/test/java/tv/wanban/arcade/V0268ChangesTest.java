@@ -10,6 +10,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.hall.HallModel;
@@ -174,4 +175,6 @@ public class V0268ChangesTest {
         assertTrue("设置页「检查更新」按键落到 UpdateCenter", screen.contains("center.checkNow()"));
         assertFalse("更新页不弹窗，只画在页内", screen.contains("AlertDialog"));
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

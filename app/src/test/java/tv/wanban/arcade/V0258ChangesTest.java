@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.view.KeyEvent;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.core.hall.GameCardMenu;
 import tv.wanban.core.input.ArcadeInput;
@@ -78,4 +79,6 @@ public class V0258ChangesTest {
         assertEquals("A 键在面板上等同 OK", KeyEvent.KEYCODE_DPAD_CENTER,
                 ArcadeInput.map(FC_ID, KeyEvent.KEYCODE_BUTTON_A, true));
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

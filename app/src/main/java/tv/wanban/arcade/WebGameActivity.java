@@ -54,8 +54,8 @@ public class WebGameActivity extends Activity {
 
     private WebView web;
     private TextView status;
-    private String gameId = WebGameModule.DINO_ID;
-    private String url = WebGameModule.DINO_URL;
+    private String gameId = WebGameModule.RHYTHM_TV_ID;
+    private String url = WebGameModule.url(WebGameModule.RHYTHM_TV_ID);
     private boolean failed;
 
     /**
@@ -302,7 +302,7 @@ public class WebGameActivity extends Activity {
      * 因此不会自触发；也不再改写 {@code meta[name=viewport]}。
      */
     private void applyMediaGovernance(WebView view) {
-        if (view == null || !WebGameModule.isDesktopUa(gameId)) return;
+        if (view == null || !WebGameModule.hasGovernance(gameId, "media-unmute")) return;
         try {
             view.evaluateJavascript(mediaGovernanceJs(), null);
         } catch (Exception ignored) {

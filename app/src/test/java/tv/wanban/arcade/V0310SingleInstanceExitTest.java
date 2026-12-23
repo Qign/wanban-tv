@@ -13,6 +13,7 @@ import java.util.List;
 
 import org.junit.After;
 import org.junit.Assume;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.core.lifecycle.ExitChain;
 import tv.wanban.core.lifecycle.SingleInstanceGuard;
@@ -125,4 +126,6 @@ public class V0310SingleInstanceExitTest {
         String tag = manifest.substring(open, close);
         return tag.contains("android:launchMode=\"singleTask\"");
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

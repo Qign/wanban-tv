@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.junit.BeforeClass;
 import org.junit.Test;
 import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.GameRegistry;
@@ -44,8 +45,7 @@ public class V0401ChangesTest {
     }
 
     @Test public void entryIsThePcRecommendFeed() {
-        assertEquals("https://www.kuaishou.com/new-reco", WebGameModule.KUAISHOU_URL);
-        assertEquals(WebGameModule.KUAISHOU_URL, WebGameModule.url(WebGameModule.KUAISHOU_ID));
+        assertEquals("https://www.kuaishou.com/new-reco", WebGameModule.url(WebGameModule.KUAISHOU_ID));
         assertEquals("快手", WebGameModule.title(WebGameModule.KUAISHOU_ID));
         assertTrue(WebGameModule.isWeb(WebGameModule.KUAISHOU_ID));
     }
@@ -84,4 +84,6 @@ public class V0401ChangesTest {
                         + HallConsistencyCheck.problems(),
                 HallConsistencyCheck.problems().isEmpty());
     }
+
+    @BeforeClass public static void installWebApps() { TestWebApps.install(); }
 }

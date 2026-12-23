@@ -256,10 +256,16 @@ public final class SourceIndex {
         return out.toString();
     }
 
-    private static InputSpec buildInput(Map<String, Object> raw, List<String> warnings) {
+    /** Parses the {@code input} declaration block (shared with webapps.json installer). */
+    public static InputSpec buildInput(Map<String, Object> raw, List<String> warnings) {
+        return buildInput(raw, warnings, InputSpec.HALL);
+    }
+
+    /** Same as {@link #buildInput(Map, List)} but binds the declaration to a concrete game id. */
+    public static InputSpec buildInput(Map<String, Object> raw, List<String> warnings, String gameId) {
         if (raw == null) return null;
         try {
-            InputSpec.Builder builder = InputSpec.builder(InputSpec.HALL);
+            InputSpec.Builder builder = InputSpec.builder(gameId == null ? InputSpec.HALL : gameId);
             List<String> actions = MiniJson.strings(MiniJson.list(raw, "actions"));
             if (!actions.isEmpty()) builder.actions(actions.toArray(new String[0]));
             Map<String, Object> labels = MiniJson.obj(raw, "labels");

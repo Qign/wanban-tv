@@ -42,6 +42,7 @@ import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.rom.RomLibrary;
 import tv.wanban.service.apps.AppLibrary;
 import tv.wanban.service.apps.DexRuntime;
+import tv.wanban.service.web.WebAppLibrary;
 import tv.wanban.service.web.WebGameModule;
 import tv.wanban.service.pad.PhonePadServer;
 import tv.wanban.service.pad.PhonePadLink;
@@ -252,6 +253,7 @@ public final class ArcadeView extends View {
     // A5: 在线 ROM 白名单与下载状态；大厅卡片第二行、加速开关都从这里取。
     private final RomLibrary library;
     private final AppLibrary appLibrary;
+    private final WebAppLibrary webAppLibrary;
     private final DexRuntime dexRuntime;
     /* v0.2.5.1: 大厅三 Tab 的纯逻辑（Tab/焦点/收藏/命中），绘制与按键只做转发。 */
     private final HallModel hall;
@@ -328,6 +330,9 @@ public final class ArcadeView extends View {
         /* 阶段 2：wanban-apps 渠道小应用（DEX）与 FC 源共用同一套市场/卡片/下载状态机。 */
         appLibrary = AppLibrary.load(context);
         appLibrary.setTarget(this);
+        /* 在线网页应用清单 webapps.json：从 wanban-apps 仓库在线拉取，宿主不内置在线站点。 */
+        webAppLibrary = WebAppLibrary.load(context);
+        webAppLibrary.setTarget(this);
         dexRuntime = new DexRuntime(context);
         dexRuntime.setListener(new DexRuntime.Listener() {
             @Override public void onAppFailure(String id, String message) {

@@ -1,0 +1,111 @@
+{
+  "version": 2,
+  "updated": "2026-12-23",
+  "items": [
+    {
+      "id": "tv.wanban.web.dino",
+      "name": "小恐龙",
+      "icon": "恐",
+      "desc": "网页游戏 · 确认键跳跃",
+      "type": "game",
+      "tags": ["网页", "休闲"],
+      "kind": "WEB",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "source": {
+        "mode": "online",
+        "url": "https://dinosaur.game/zh/dinosaur-game",
+        "ua": "tv",
+        "allowHosts": ["dinosaur.game", "chromedino.com", "google.com", "gstatic.com", "googleapis.com"]
+      },
+      "input": {
+        "actions": ["move.up", "move.down", "move.left", "move.right", "confirm"],
+        "labels": { "confirm": "跳跃", "pause": "暂停" },
+        "pointer": { "mode": "none" },
+        "keymap": { "confirm": ["keyboard:w", "remote:dpad_up", "gamepad:dpad_up"] },
+        "web": { "profile": "dpad", "confirmKeys": ["Space"] }
+      },
+      "defaultFavorite": true,
+      "backPolicy": "hall"
+    },
+    {
+      "id": "tv.wanban.web.gamesontv",
+      "name": "GamesOnTV",
+      "icon": "视",
+      "desc": "网页游戏 · 方向键+确认键",
+      "type": "game",
+      "tags": ["网页", "合集"],
+      "kind": "WEB",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "source": {
+        "mode": "online",
+        "url": "https://gamesontv.online/zh",
+        "ua": "tv",
+        "allowHosts": ["gamesontv.online", "google.com", "gstatic.com", "googleapis.com"]
+      },
+      "input": {
+        "actions": ["move.up", "move.down", "move.left", "move.right", "confirm"],
+        "labels": { "confirm": "确认" },
+        "pointer": { "mode": "none" },
+        "web": { "profile": "dpad", "confirmKeys": ["Enter"] }
+      },
+      "defaultFavorite": true,
+      "backPolicy": "hall"
+    },
+    {
+      "id": "tv.wanban.web.surf",
+      "name": "Surf",
+      "icon": "浪",
+      "desc": "网页游戏 · 方向键",
+      "type": "game",
+      "tags": ["网页", "休闲"],
+      "kind": "WEB",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "source": {
+        "mode": "online",
+        "url": "https://apps.fuyeor.com/zh-cn/games/surf/",
+        "ua": "tv",
+        "allowHosts": ["fuyeor.com", "google.com", "gstatic.com", "googleapis.com"]
+      },
+      "input": {
+        "actions": ["move.up", "move.down", "move.left", "move.right", "confirm"],
+        "labels": { "confirm": "确认" },
+        "pointer": { "mode": "none" },
+        "web": { "profile": "dpad", "confirmKeys": ["Space"] }
+      },
+      "defaultFavorite": true,
+      "backPolicy": "hall"
+    },
+    {
+      "id": "tv.wanban.web.kuaishou",
+      "name": "快手",
+      "icon": "快",
+      "desc": "网页应用 · 方向键上下翻",
+      "type": "app",
+      "tags": ["网页", "视频"],
+      "kind": "WEB",
+      "version": "1.0.0",
+      "apiVersion": 1,
+      "source": {
+        "mode": "online",
+        "url": "https://www.kuaishou.com/new-reco",
+        "ua": "desktop",
+        "governance": ["media-unmute"],
+        "allowHosts": [
+          "kuaishou.com", "gifshow.com", "kuaishouzt.com",
+          "kwimgs.com", "yximgs.com", "kwaicdn.com",
+          "google.com", "gstatic.com", "googleapis.com"
+        ]
+      },
+      "input": {
+        "actions": ["move.down", "confirm"],
+        "labels": { "confirm": "下一条" },
+        "pointer": { "mode": "none" },
+        "web": { "profile": "pointer", "confirmKeys": ["ArrowDown"] }
+      },
+      "backPolicy": "hall"
+    }
+  ]
+}
