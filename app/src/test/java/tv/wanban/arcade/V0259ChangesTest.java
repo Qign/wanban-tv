@@ -47,7 +47,7 @@ public class V0259ChangesTest {
     /* ---------- GameMetadata：remotePlayable 只由新构造传 ---------- */
 
     @Test public void gameMetadataCarriesRemotePlayable() {
-        GameMetadata meta = new GameMetadata(900, "沙罗曼蛇", "S", GameCatalog.GAMEPAD,
+        GameMetadata meta = new GameMetadata("gradius_2", GameMetadata.KIND_FC, "沙罗曼蛇", "S", GameCatalog.GAMEPAD,
                 GameMetadata.LAYOUT_IMMERSIVE, GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM,
                 null, null, "方向移动 · A 开火", true);
         assertEquals("方向移动 · A 开火", meta.controls);
@@ -55,7 +55,7 @@ public class V0259ChangesTest {
     }
 
     @Test public void gameMetadataOldConstructorKeepsDefaults() {
-        GameMetadata meta = new GameMetadata(901, "内置游戏", "C", GameCatalog.GAMEPAD,
+        GameMetadata meta = new GameMetadata("tv.wanban.demo", GameMetadata.KIND_WEB, "内置游戏", "C", GameCatalog.GAMEPAD,
                 GameMetadata.LAYOUT_IMMERSIVE, GameMetadata.NEED_DPAD, null, null);
         assertEquals("", meta.controls);
         assertFalse(meta.remotePlayable);
@@ -65,7 +65,7 @@ public class V0259ChangesTest {
 
     @Test public void cardMenuMoveStopsAtBothEnds() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(12);
+        menu.open("tv.wanban.demo");
         assertEquals(GameCardMenu.ACT_ENTER, menu.index());
         menu.move(1);
         assertEquals(GameCardMenu.ACT_REMOVE, menu.index());
@@ -80,7 +80,7 @@ public class V0259ChangesTest {
 
     @Test public void cardMenuConfirmingHasTwoChoices() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(12);
+        menu.open("tv.wanban.demo");
         menu.move(1);
         menu.activate();
         assertTrue("移除要先切二次确认", menu.confirming());

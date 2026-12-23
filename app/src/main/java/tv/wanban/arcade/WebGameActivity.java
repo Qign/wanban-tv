@@ -54,7 +54,7 @@ public class WebGameActivity extends Activity {
 
     private WebView web;
     private TextView status;
-    private int gameId = WebGameModule.DINO_ID;
+    private String gameId = WebGameModule.DINO_ID;
     private String url = WebGameModule.DINO_URL;
     private boolean failed;
 
@@ -80,7 +80,7 @@ public class WebGameActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (getIntent() != null) {
-            int extraGame = getIntent().getIntExtra(EXTRA_GAME_ID, WebGameModule.DINO_ID);
+            String extraGame = getIntent().getStringExtra(EXTRA_GAME_ID);
             if (WebGameModule.isWeb(extraGame)) gameId = extraGame;
             url = WebGameModule.url(gameId);
             String extra = getIntent().getStringExtra(EXTRA_URL);
@@ -218,7 +218,8 @@ public class WebGameActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (intent == null) return;
-        int extraGame = intent.getIntExtra(EXTRA_GAME_ID, gameId);
+        String extraGame = intent.getStringExtra(EXTRA_GAME_ID);
+        if (extraGame == null || extraGame.isEmpty()) extraGame = gameId;
         String extra = intent.getStringExtra(EXTRA_URL);
         SingleInstanceGuard.closeWeb(gameId);
         if (WebGameModule.isWeb(extraGame)) gameId = extraGame;
@@ -260,7 +261,7 @@ public class WebGameActivity extends Activity {
      * 桌面 UA 下宽视口与总览模式都关掉，容器完全不干预页面缩放，视口完全由站点自己的
      * {@code viewport meta} 决定；其余网页应用维持原来的宽视口 + 总览模式。
      */
-    private static void applyUserAgent(WebSettings settings, int gameId) {
+    private static void applyUserAgent(WebSettings settings, String gameId) {
         if (settings == null) return;
         settings.setUserAgentString(WebGameModule.userAgentOf(gameId));
         if (WebGameModule.isDesktopUa(gameId)) {
@@ -279,10 +280,10 @@ public class WebGameActivity extends Activity {
      *
      * <p>21 快手除了页面自己 {@code muted} 之外还有一层坑：电视上音量键经常调的是铃声/
      * 通话流，调到最大页面也没声，钉到 {@link AudioManager#STREAM_MUSIC} 才会真的调播放音量。
-     * 该设置作用于当前 Activity，这里按 gameId 判定——{@link WebGameModule#isDesktopUa(int)}
+     * 该设置作用于当前 Activity，这里按 gameId 判定——{@link WebGameModule#isDesktopUa(String)}
      * 为真（目前只有 21 快手）才改，其余网页应用显式恢复系统默认流向，行为与以前一致。
      */
-    private void applyVolumeStream(int id) {
+    private void applyVolumeStream(String id) {
         if (WebGameModule.isDesktopUa(id)) {
             setVolumeControlStream(AudioManager.STREAM_MUSIC);
         } else {
@@ -293,7 +294,7 @@ public class WebGameActivity extends Activity {
     /**
      * v0.4.0.2：桌面网页的页面内媒体治理（解静音，不接管视口）。
      *
-     * <p>只有 {@link WebGameModule#isDesktopUa(int)} 为真的网页应用才会注入，
+     * <p>只有 {@link WebGameModule#isDesktopUa(String)} 为真的网页应用才会注入，
      * 其余三款网页应用一行脚本都不加，行为与之前完全一致。
      *
      * <p>脚本自身是收敛的：静音治理只给每个 video/audio 元素挂 observer 看它自己的

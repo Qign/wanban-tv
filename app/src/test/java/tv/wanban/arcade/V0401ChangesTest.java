@@ -35,7 +35,7 @@ public class V0401ChangesTest {
     }
 
     @Test public void theOtherThreeWebAppsKeepTheMobileUa() {
-        for (int id : new int[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
+        for (String id : new String[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
                 WebGameModule.SURF_ID}) {
             assertEquals("app " + id + " 的 UA 不能跟着变",
                     WebGameModule.USER_AGENT, WebGameModule.userAgentOf(id));
@@ -45,39 +45,38 @@ public class V0401ChangesTest {
 
     @Test public void entryIsThePcRecommendFeed() {
         assertEquals("https://www.kuaishou.com/new-reco", WebGameModule.KUAISHOU_URL);
-        assertEquals(WebGameModule.KUAISHOU_URL, WebGameModule.url(21));
-        assertEquals("快手", WebGameModule.title(21));
-        assertTrue(WebGameModule.isWeb(21));
+        assertEquals(WebGameModule.KUAISHOU_URL, WebGameModule.url(WebGameModule.KUAISHOU_ID));
+        assertEquals("快手", WebGameModule.title(WebGameModule.KUAISHOU_ID));
+        assertTrue(WebGameModule.isWeb(WebGameModule.KUAISHOU_ID));
     }
 
     @Test public void retiredIdsStayBuried() {
-        for (int id : new int[]{17, 19, 20}) {
-            assertTrue(id + " 永久作废", WebGameModule.isRetired(id));
+        /* v0.5.0：号段与 isRetired 已删除；作废的旧站点 id 只是不在册（无 url、无注册条目）。 */
+        for (String id : new String[]{"tv.wanban.web.douyin", "tv.wanban.web.kuaishou-old", "tv.wanban.web.flappy"}) {
             assertFalse(id + " 不能被当成网页应用", WebGameModule.isWeb(id));
             assertNull(id + " 不该再注册进大厅", GameRegistry.get().find(id));
         }
-        assertFalse("21 是新号位，不是复用的作废 id", WebGameModule.isRetired(21));
     }
 
     @Test public void hostsCoverTheSiteAndItsCdn() {
-        assertTrue(WebGameModule.allowsHost(21, "www.kuaishou.com"));
-        assertTrue("扫码登录走 passport 子域", WebGameModule.allowsHost(21, "passport.kuaishou.com"));
-        assertTrue("封面/头像走 CDN 子域", WebGameModule.allowsHost(21, "p1.a.yximgs.com"));
-        assertFalse("站外域名一律拦掉", WebGameModule.allowsHost(21, "evil.example.com"));
+        assertTrue(WebGameModule.allowsHost(WebGameModule.KUAISHOU_ID, "www.kuaishou.com"));
+        assertTrue("扫码登录走 passport 子域", WebGameModule.allowsHost(WebGameModule.KUAISHOU_ID, "passport.kuaishou.com"));
+        assertTrue("封面/头像走 CDN 子域", WebGameModule.allowsHost(WebGameModule.KUAISHOU_ID, "p1.a.yximgs.com"));
+        assertFalse("站外域名一律拦掉", WebGameModule.allowsHost(WebGameModule.KUAISHOU_ID, "evil.example.com"));
         assertFalse("快手的白名单不能污染别的应用",
                 WebGameModule.allowsHost(WebGameModule.DINO_ID, "www.kuaishou.com"));
     }
 
     @Test public void kuaishouHasACardAndItsOwnConfirmKey() {
-        GameMetadata meta = GameRegistry.get().find(21);
+        GameMetadata meta = GameRegistry.get().find(WebGameModule.KUAISHOU_ID);
         assertNotNull("21 必须注册进注册表", meta);
         assertEquals("快手", meta.name);
         assertEquals("快", meta.icon);
         assertEquals("网页应用沿用 RemoteGameModule 路由", RemoteGameModule.class, meta.module);
-        assertTrue("21 必须在大厅里有卡片", GameCatalog.slotOfGame(21) >= 0);
+        assertTrue("21 必须在大厅里有卡片", GameCatalog.slotOfGame(WebGameModule.KUAISHOU_ID) >= 0);
         assertArrayEquals("确认键 = 下一条", new String[]{WebGameModule.KEY_DOWN},
-                WebGameModule.confirmKeys(21));
-        assertEquals("ArrowDown", WebGameModule.confirmHint(21));
+                WebGameModule.confirmKeys(WebGameModule.KUAISHOU_ID));
+        assertEquals("ArrowDown", WebGameModule.confirmHint(WebGameModule.KUAISHOU_ID));
     }
 
     @Test public void selfCheckStaysClean() {

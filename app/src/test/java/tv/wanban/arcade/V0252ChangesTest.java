@@ -2,6 +2,7 @@ package tv.wanban.arcade;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -15,12 +16,14 @@ import tv.wanban.core.hall.GameCardMenu;
  */
 public class V0252ChangesTest {
 
+    private static final String ID = "tv.wanban.web.dino";
+
     @Test public void menuOpensOnEnterWithThreeActions() {
         GameCardMenu menu = new GameCardMenu();
         assertFalse(menu.visible());
-        menu.open(6);
+        menu.open(ID);
         assertTrue(menu.visible());
-        assertEquals(6, menu.gameId());
+        assertEquals(ID, menu.gameId());
         assertEquals("菜单键呼出后焦点必须在进入游戏上", GameCardMenu.ACT_ENTER, menu.index());
         assertEquals(3, menu.count());
         assertFalse("一打开不能已经是确认态", menu.confirming());
@@ -28,7 +31,7 @@ public class V0252ChangesTest {
 
     @Test public void labelsFollowTheFavoriteState() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(6);
+        menu.open(ID);
         assertEquals("收藏", menu.label(GameCardMenu.ACT_FAVORITE, false));
         assertEquals("取消收藏", menu.label(GameCardMenu.ACT_FAVORITE, true));
         assertEquals("进入游戏", menu.label(GameCardMenu.ACT_ENTER, false));
@@ -37,7 +40,7 @@ public class V0252ChangesTest {
 
     @Test public void focusWalksTheRowWithoutWrapping() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(6);
+        menu.open(ID);
         menu.move(-1);
         assertEquals("已经是第一个按钮，左移不动", GameCardMenu.ACT_FAVORITE, menu.index());
         menu.move(1);
@@ -50,17 +53,17 @@ public class V0252ChangesTest {
 
     @Test public void enterAndFavoriteReturnTheirOwnCodes() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(6);
+        menu.open(ID);
         assertEquals(GameCardMenu.RESULT_ENTER, menu.activate());
 
-        menu.open(6);
+        menu.open(ID);
         menu.move(-1);
         assertEquals(GameCardMenu.RESULT_TOGGLE_FAVORITE, menu.activate());
     }
 
     @Test public void removeNeedsASecondConfirm() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(6);
+        menu.open(ID);
         menu.move(1);
         menu.move(1);
         assertEquals(GameCardMenu.ACT_REMOVE, menu.index());
@@ -73,7 +76,7 @@ public class V0252ChangesTest {
         assertEquals("确定移除", menu.label(0, false));
         assertEquals("取消", menu.label(1, false));
 
-        menu.open(6);
+        menu.open(ID);
         menu.move(1);
         menu.move(1);
         menu.activate();
@@ -83,7 +86,7 @@ public class V0252ChangesTest {
                 GameCardMenu.RESULT_CANCEL_REMOVE, menu.activate());
         assertTrue("取消后必须退出确认态", !menu.confirming());
 
-        menu.open(6);
+        menu.open(ID);
         menu.move(1);
         menu.move(1);
         menu.activate();
@@ -93,7 +96,7 @@ public class V0252ChangesTest {
 
     @Test public void closeDropsEveryFlag() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(6);
+        menu.open(ID);
         menu.move(1);
         menu.move(1);
         menu.activate();
@@ -101,14 +104,14 @@ public class V0252ChangesTest {
         menu.close();
         assertFalse(menu.visible());
         assertFalse(menu.confirming());
-        assertEquals(0, menu.gameId());
+        assertNull(menu.gameId());
         assertEquals(GameCardMenu.ACT_ENTER, menu.index());
         assertEquals("关掉的弹层不再响应确认", GameCardMenu.RESULT_NONE, menu.activate());
     }
 
     @Test public void touchesHitTheButtonsAndOutsideCloses() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(6);
+        menu.open(ID);
         int n = menu.count();
         for (int i = 0; i < n; i++) {
             float x = GameCardMenu.buttonLeft(i, n) + GameCardMenu.BTN_W / 2f;

@@ -6,7 +6,6 @@
       "name": "FC 游戏",
       "schema": "fc-rom-v1",
       "manifest": "asset:market/fc-rom.json",
-      "slotRange": [100, 299],
       "default": true
     },
     {
@@ -14,7 +13,6 @@
       "name": "玩伴小应用",
       "schema": "wanban-v2",
       "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/index.json",
-      "slotRange": [300, 499],
       "enabled": true
     }
   ]

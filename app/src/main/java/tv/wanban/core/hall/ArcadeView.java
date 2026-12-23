@@ -16,6 +16,7 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
 import android.view.View;
+import android.view.WindowInsets;
 
 import java.util.ArrayList;
 import tv.wanban.arcade.MainActivity;
@@ -54,8 +55,11 @@ public final class ArcadeView extends View {
     private final java.text.SimpleDateFormat clockFormat=new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault());
     private String clockText="";
     private long clockMinute=-1;
-    /* v0.4.2：内置 Java 小游戏连同 SNAKE / TANKS 两个游戏屏一并移出主包，本类只剩大厅（0）。 */
-    private static final int MENU = 0;
+    /* C-01：大厅的 screen 标识用空串（InputSpec.HALL）；内容屏一律是字符串 id。 */
+    private static final String MENU = InputSpec.HALL;
+
+    /** 当前是否停在大厅（screen 为空串）。 */
+    private boolean inMenu() { return MENU.equals(screen); }
     private static final float W = 1280, H = 720;
     /* v0.3.0：本类不再就地定义颜色，全部取自 {@link UiTokens}（唯一 token 源）。 */
     private final Paint p = new Paint(3);
@@ -68,7 +72,8 @@ public final class ArcadeView extends View {
     private static final float CARD_ICON_SIZE = 44f;
     private final SharedPreferences prefs;
     private final GamepadInput gamepadInput = new GamepadInput();
-    private int screen = MENU, selected = 0;
+    private String screen = MENU;
+    private int selected = 0;
 
     // Startup self-check banner: empty when every card matches the game it launches.
     private String hallWarning = "";
@@ -110,7 +115,8 @@ public final class ArcadeView extends View {
     private final GameViewport viewport = new GameViewport();
     private final ArcadeInput input = new ArcadeInput();
     private long repeatAt;
-    private int repeatAction = -1, pointerDownScreen = -1, pointerDownCard = -1;
+    private int repeatAction = -1, pointerDownCard = -1;
+    private String pointerDownScreen = MENU;
     private String repeatToken;
     /* v0.2.5.1: 按下时命中的 Tab 序号，抬起时要求同一个 Tab 才算一次点击。 */
     private int pointerDownTab = -1;
@@ -123,7 +129,7 @@ public final class ArcadeView extends View {
     private final VirtualPadInput.Sink virtualSink = new VirtualPadInput.Sink() {
         @Override public void onVirtualKey(int keyCode, boolean down) { injectVirtualKey(keyCode, down); }
     };
-    private int padScreen = -2;
+    private String padScreen = null;
 
     /*
      * v0.3.0.1：手机 H5 虚拟手柄。
@@ -256,7 +262,7 @@ public final class ArcadeView extends View {
     /* v0.4.0.4（交互协议步骤 2 试点）：卡片详情弹窗走 FocusModel + InputRouter。 */
     private final InputRouter inputRouter = new InputRouter();
     private final GameCardMenuFocus cardMenuFocus = new GameCardMenuFocus(cardMenu, new GameCardMenuFocus.Host() {
-        @Override public void activateResult(int result, int gameId) { applyCardMenuResult(result, gameId); }
+        @Override public void activateResult(int result, String gameId) { applyCardMenuResult(result, gameId); }
         @Override public void dismiss() { cardMenu.close(); inputRouter.reset(); invalidate(); }
         @Override public void changed() { invalidate(); }
     });
@@ -324,9 +330,9 @@ public final class ArcadeView extends View {
         appLibrary.setTarget(this);
         dexRuntime = new DexRuntime(context);
         dexRuntime.setListener(new DexRuntime.Listener() {
-            @Override public void onAppFailure(int slot, String message) {
+            @Override public void onAppFailure(String id, String message) {
                 hallWarning = message;
-                if (screen == slot) {
+                if (screen.equals(id)) {
                     pauseDialog.close();
                     paused = false;
                     screen = MENU;
@@ -399,6 +405,42 @@ public final class ArcadeView extends View {
         super.onDetachedFromWindow();
     }
 
+    /* v0.4：虚拟按键按屏幕物理像素布局，View 尺寸 / 系统安全区变化时重算。 */
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        syncVirtualPadLayout(getRootWindowInsets());
+    }
+
+    @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        syncVirtualPadLayout(insets);
+        return super.onApplyWindowInsets(insets);
+    }
+
+    /**
+     * 把当前 View 尺寸、density、系统安全区（手势条 + 挖孔）交给虚拟按键布局。
+     * 重算前 virtualPad 会把仍按住的虚拟键抬起，避免 inset 异步到达时卡方向。
+     */
+    private void syncVirtualPadLayout(WindowInsets insets) {
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        int left = 0, right = 0, top = 0, bottom = 0;
+        if (insets != null) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = insets.getInsets(
+                        WindowInsets.Type.systemGestures() | WindowInsets.Type.displayCutout());
+                left = i.left; right = i.right; top = i.top; bottom = i.bottom;
+            } else {
+                /* API 23~29：没有 Type 接口，退回系统窗口 inset（手势条/导航栏高度）。 */
+                left = insets.getSystemWindowInsetLeft();
+                right = insets.getSystemWindowInsetRight();
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+        }
+        virtualPad.updateLayout(w, h, getResources().getDisplayMetrics().density,
+                left, right, top, bottom, virtualSink);
+    }
+
     @Override protected void onDraw(Canvas raw) {
         super.onDraw(raw);
         viewport.resize(getWidth(), getHeight());
@@ -431,8 +473,8 @@ public final class ArcadeView extends View {
             /* v0.2.5.2: 大厅卡片详情的覆盖层，画在介绍卡之后。 */
             if (cardMenu.visible()) drawCardMenu(raw);
         }
-        if (screen != MENU && GameCatalog.mouse(screen)) drawMouseButtons(raw);
-        if (screen != padScreen) {
+        if (!inMenu() && GameCatalog.mouse(screen)) drawMouseButtons(raw);
+        if (!screen.equals(padScreen)) {
             padScreen = screen; virtualPad.configure(screen);
             gamepadPresent = hasPhysicalGamepad();
             syncPadState();
@@ -441,10 +483,6 @@ public final class ArcadeView extends View {
         tickMenuTap(SystemClock.uptimeMillis());
         /* v0.2.5.4: 长按 500ms 的统一计时 —— START 呼出暂停面板、卡片呼出详情。 */
         hookKeyHold();
-        if (!pauseDialog.visible()) {
-            /* v0.2.6.4：电视版虚拟按键已删除，只剩手机九键虚拟键。 */
-            if (phonePadVisible()) virtualPad.draw(raw, false);
-        }
         /* v0.3.0.6：手机按暂停 -> 电视开面板；电视侧把面板关掉（继续 / 重开 / 回大厅）
          * 就回一条 pause_closed，手机那张本地暂停卡片跟着收起。 */
         if (phonePadPauseHeld && !pauseDialog.visible()) {
@@ -457,6 +495,11 @@ public final class ArcadeView extends View {
          * 现在固定画在最上层，任何入口点开都立即可见。 */
         phonePadDialog.draw(raw, phonePadServer, SystemClock.uptimeMillis());
         raw.restore();
+        /* v0.4：虚拟按键按屏幕物理像素布局，必须在 viewport 变换还原之后画（否则会被二次缩放/平移）。
+           它画在暂停面板 / 扫码浮层 / 退出确认之后，所以这几层可见时不再画，避免盖住弹层。 */
+        if (phonePadVisible() && !phonePadDialog.visible() && !hallExit.isVisible()) {
+            virtualPad.draw(raw, false);
+        }
         /* v0.4.0.8 帧调度：DEX 小应用运行态跟随 VSync（约 60fps），
            大厅/菜单/暂停面板保持原 32ms 节奏（暂停面板动画依赖该分支）。
            paused 由 openPause / closePause / pauseForBackground 维护。 */
@@ -598,7 +641,7 @@ public final class ArcadeView extends View {
     /* v0.2.6.4: 左侧竖排 rail 已被顶部横向导航取代，相关绘制整体移除。 */
 
     /* v0.2.5.3: 网页游戏没有 ROM，卡片第二行写它们自己的操作方式。 */
-    private String cardSubtitle(int gameId) {
+    private String cardSubtitle(String gameId) {
         if (WebGameModule.isWeb(gameId)) return WebGameModule.cardText(gameId);
         if (dexRuntime.isApp(gameId)) return appLibrary.cardText(gameId);
         return library.cardText(gameId);
@@ -609,7 +652,7 @@ public final class ArcadeView extends View {
      * 收藏为空时整区不画，「全部」区直接上移到卡片区顶部。
      */
     private void drawSections(Canvas c) {
-        int[] ids = hall.ids();
+        String[] ids = hall.ids();
         if (ids.length == 0) {
             text(c, "这一栏还是空的：到「市场」按 OK 下载游戏",
                     CONTENT_LEFT, GameCatalog.CARD_TOP + 12f, TYPE_BODY, TEXT_SECONDARY, false);
@@ -626,7 +669,7 @@ public final class ArcadeView extends View {
 
     /** v4：市场页保持单一网格，不分收藏/全部。 */
     private void drawMarketGrid(Canvas c) {
-        int[] ids = hall.ids();
+        String[] ids = hall.ids();
         if (ids.length == 0) {
             text(c, "市场还没有可下载的游戏",
                     CONTENT_LEFT, GameCatalog.CARD_TOP + 12f, TYPE_BODY, TEXT_SECONDARY, false);
@@ -651,7 +694,7 @@ public final class ArcadeView extends View {
      * v4 卡片：322×253、圆角 18；封面 306×172 内缩 8，左上分类角标，右下角叠支持方式图标组。
      * 无真封面时按游戏名哈希取占位底色并居中写完整游戏名，不显示单字占位。
      */
-    private void drawHallCard(Canvas c, int index, int gameId) {
+    private void drawHallCard(Canvas c, int index, String gameId) {
         GameMetadata meta = metaOf(gameId);
         if (meta == null) return;
         String name = meta.name == null ? "" : meta.name;
@@ -806,7 +849,7 @@ public final class ArcadeView extends View {
     }
 
     /** 分类角标：内置/FC 用主色、网页用成功绿、NES 与棋牌用强调橙，20% 同色底 + 同色字。 */
-    private void drawBadge(Canvas c, int gameId, float x, float y) {
+    private void drawBadge(Canvas c, String gameId, float x, float y) {
         int ink = badgeColor(HallModel.badgeKind(gameId));
         float textSize = Math.min(GameCatalog.BADGE_TEXT, GameCatalog.BADGE_H * 0.8f);
         p.setStyle(Paint.Style.FILL);
@@ -910,7 +953,7 @@ public final class ArcadeView extends View {
     /* v0.2.5.2: 后台下载跑完以后把介绍卡的状态/进度/按钮一起拉齐。 */
     private void syncIntroCard() {
         if (!intro.visible()) return;
-        int id = intro.gameId();
+        String id = intro.gameId();
         if (dexRuntime.isApp(id)) {
             intro.sync(appLibrary.state(id), appLibrary.percent(id), appLibrary.error(id));
         } else {
@@ -920,7 +963,7 @@ public final class ArcadeView extends View {
 
     /* v0.2.5.2: 大厅卡片详情覆盖层（收藏/取消收藏 · 进入游戏 · 移除游戏）。 */
     private void drawCardMenu(Canvas c) {
-        int id = cardMenu.gameId();
+        String id = cardMenu.gameId();
         GameMetadata meta = metaOf(id);
         /* v0.2.5.9: 弹窗里也要给出手柄/遥控器的按键说明，遥控器可玩只给人工确认过的条目。 */
         cardMenu.draw(c, meta == null ? ("游戏 " + id) : meta.name,
@@ -930,7 +973,7 @@ public final class ArcadeView extends View {
 
     /* v0.2.5.1: 下载介绍卡覆盖层，四态各给一组按钮。 */
     private void drawIntroCard(Canvas c) {
-        int id = intro.gameId();
+        String id = intro.gameId();
         GameMetadata meta = metaOf(id);
         boolean remote = meta != null && meta.remotePlayable;
         p.setStyle(Paint.Style.FILL);
@@ -1061,7 +1104,7 @@ public final class ArcadeView extends View {
 
     /** v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，手机虚拟键的显隐只看 phone_pad_on，跨游戏记住。 */
     private boolean phonePadVisible() {
-        return phonePadOn && !television && screen > 0 && !pauseDialog.visible();
+        return phonePadOn && !television && !inMenu() && !pauseDialog.visible();
     }
 
     /** v0.2.6.4：暂停面板那一格开关只服务手机虚拟键。 */
@@ -1106,7 +1149,7 @@ public final class ArcadeView extends View {
 
     /** v0.2.6.4: 暂停面板与当前设备的虚拟按键状态对齐（可用性/样式/开关/布局）。 */
     private void syncPadState() {
-        pauseDialog.setPad(phoneLayout() && screen > 0, padShown(), padOnForDevice(), phoneLayout());
+        pauseDialog.setPad(phoneLayout() && !inMenu(), padShown(), padOnForDevice(), phoneLayout());
         /* v0.2.5.4: 暂停面板底部的操作提示同样归「按键调试」管。 */
         pauseDialog.setKeyDebug(keyDebugOn());
     }
@@ -1277,7 +1320,7 @@ public final class ArcadeView extends View {
 
     /** 当前最该被返回键消费的覆盖层：只做只读探测，不改任何状态。 */
     private int backLayer() {
-        return BackLayerStack.resolve(screen == MENU, library.downloading(),
+        return BackLayerStack.resolve(inMenu(), library.downloading(),
                 intro.visible(), cardMenu.visible(), hallExit.isVisible(), pauseDialog.visible());
     }
 
@@ -1293,7 +1336,7 @@ public final class ArcadeView extends View {
         if(hallExit.isVisible()){handleHallExitKey(keyCode,event);return true;}
         if(cardMenu.visible()){handleCardMenuKey(keyCode,event);return true;}
         /* v0.2.5.2(1219 定义): 大厅菜单键只弹卡片详情，不再切加速通道；未下载的市场卡不响应。 */
-        if(screen==MENU&&event.getRepeatCount()==0&&KeyDiagnostics.isMenuAlias(keyCode)){
+        if(inMenu()&&event.getRepeatCount()==0&&KeyDiagnostics.isMenuAlias(keyCode)){
             openCardMenu();return true;
         }
         /*
@@ -1318,7 +1361,7 @@ public final class ArcadeView extends View {
          * v0.2.5.4: 手柄 A 在大厅卡片上支持长短按（长按 500ms 弹详情、短按进游戏）。
          * 只在大厅生效，游戏内 A 依旧按下即响应，遥控器 OK 也不受影响。
          */
-        if(screen==MENU&&keyCode==KeyEvent.KEYCODE_BUTTON_A&&GamepadInput.isControllerKeyEvent(event)
+        if(inMenu()&&keyCode==KeyEvent.KEYCODE_BUTTON_A&&GamepadInput.isControllerKeyEvent(event)
                 &&!intro.visible()&&!hallExit.isVisible()&&!cardMenu.visible()){
             if(event.getRepeatCount()==0)armCardHold(false);
             return true;
@@ -1341,7 +1384,7 @@ public final class ArcadeView extends View {
         String token=Keymap.tokenFor(InputSpec.of(screen),keyCode,controller);
         if(InputActions.MENU.equals(token)){
             if(event.getRepeatCount()>0)return true;
-            if(screen==MENU){openCardMenu();return true;}
+            if(inMenu()){openCardMenu();return true;}
             if(controller && keyCode==KeyEvent.KEYCODE_BUTTON_X)return true;
             if(!InputSpec.of(screen).hasAction(InputActions.MENU)){
                 if(!pauseDialog.visible())openPause();
@@ -1478,7 +1521,7 @@ public final class ArcadeView extends View {
         if(pauseDialog.visible()&&!phonePadDispatching)return handlePauseAction(action,now);
         if(action==KeyEvent.KEYCODE_BACK)return handleBack();
         /* v0.2.5.1: 游戏内菜单键不再直接开面板 —— 短按透传 START，长按 500ms 才呼出（tickStartHold）。 */
-        if(screen==MENU){
+        if(inMenu()){
             FocusModel model=activeFocusModel();
             String token=Keymap.legacyToken(action);
             if(model==null||token==null)return false;
@@ -1514,7 +1557,7 @@ public final class ArcadeView extends View {
         if (hallExit.isVisible()) return hallExitFocus;
         if (cardMenu.visible()) return cardMenuFocus;
         if (pauseDialog.visible()) return pauseFocus;
-        if (screen == MENU) {
+        if (inMenu()) {
             if (intro.visible()) return introFocus;
             if (hall.tab() == HallModel.TAB_SETTINGS && !hall.tabFocused()) return settingsFocus();
             return hallFocus;
@@ -1540,7 +1583,7 @@ public final class ArcadeView extends View {
     /** 按键 → 大厅语义 token（菜单/浮层层统一用 hall 声明，查不到返回 null）。 */
     private String semanticTokenForKey(int keyCode, KeyEvent event) {
         boolean controller = event != null && GamepadInput.isControllerKeyEvent(event);
-        return Keymap.tokenFor(InputSpec.of(0), keyCode, controller);
+        return Keymap.tokenFor(InputSpec.of(InputSpec.HALL), keyCode, controller);
     }
 
     private String sourceForKey(KeyEvent event) {
@@ -1618,37 +1661,32 @@ public final class ArcadeView extends View {
 
     /* ---------- v0.2.5.1 大厅：三 Tab（我的游戏 / 市场 / 设置）+ 下载介绍卡 ---------- */
 
-    private GameMetadata metaOf(int gameId) {
-        int slot=GameCatalog.slotOfGame(gameId);
-        return slot<0?null:GameCatalog.metaOfSlot(slot);
+    private GameMetadata metaOf(String gameId) {
+        return GameCatalog.meta(gameId);
     }
 
-    /** 「我的游戏」：收藏优先，其后是其余可玩的游戏；在线 ROM 只有就绪才出现。 */
-    private int[] hallMineIds() {
-        ArrayList<Integer> registered=new ArrayList<>();
+    /** 「我的游戏」：收藏优先，其后是其余可玩的游戏；FC ROM 与小应用只有就绪才出现。 */
+    private String[] hallMineIds() {
+        ArrayList<String> registered=new ArrayList<>();
         for(int slot=0;slot<GameCatalog.slots();slot++)registered.add(GameCatalog.gameOfSlot(slot));
-        ArrayList<Integer> available=new ArrayList<>();
-        for(Integer id:registered){
+        ArrayList<String> available=new ArrayList<>();
+        for(String id:registered){
             if(metaOf(id)==null)continue;
-            if(RomLibrary.isOnlineId(id)&&library.state(id)!=HallCardText.READY)continue;
+            if(RomLibrary.isFc(id)&&library.state(id)!=HallCardText.READY)continue;
             if(dexRuntime.isApp(id)&&appLibrary.state(id)!=HallCardText.READY)continue;
             available.add(id);
         }
         return HallModel.order(registered,hall.favorites(),available);
     }
 
-    /** 「市场」：在线 ROM 白名单的全部条目，含已就绪（就绪卡给的是「进入游戏」）。 */
-    private int[] hallMarketIds() {
-        ArrayList<Integer> ids=new ArrayList<>();
-        /* C-01：市场网格先列「玩伴小应用」源（wanban-apps，槽位 300 起），再接 FC 源条目；
+    /** 「市场」：小应用源条目在前，FC ROM 源条目在后（各自按清单 items[] 顺序）。 */
+    private String[] hallMarketIds() {
+        ArrayList<String> ids=new ArrayList<>();
+        /* C-01：市场网格先列「玩伴小应用」源（wanban-apps），再接 FC 源条目；
            源切换条 UI 留待阶段 3，当前用固定顺序把自有渠道源放最上方（新装/新上架的小应用第一眼可见）。 */
-        for(int id:appLibrary.entryIds())ids.add(id);
-        for(int id=RomLibrary.BASE_ID;id<RomLibrary.BASE_ID+RomLibrary.CAPACITY;id++){
-            if(RomLibrary.entry(id)!=null)ids.add(id);
-        }
-        int[] out=new int[ids.size()];
-        for(int i=0;i<out.length;i++)out[i]=ids.get(i);
-        return out;
+        for(String id:appLibrary.entryIds())ids.add(id);
+        for(String id:library.ids())ids.add(id);
+        return ids.toArray(new String[0]);
     }
 
     private void hallRefresh() {
@@ -1662,7 +1700,7 @@ public final class ArcadeView extends View {
         selected=hall.cardIndex();
     }
 
-    private void hallToggleFavorite(int id) {
+    private void hallToggleFavorite(String id) {
         hall.toggleFavorite(id);
         prefs.edit().putString("fav_ids",hall.persist()).apply();
         hallRefresh();
@@ -1686,9 +1724,9 @@ public final class ArcadeView extends View {
             invalidate();
             return;
         }
-        int id=hall.selectedId();
-        if(id<=0)return;
-        if(RomLibrary.isOnlineId(id)&&library.state(id)!=HallCardText.READY){
+        String id=hall.selectedId();
+        if(id==null||id.isEmpty())return;
+        if(RomLibrary.isFc(id)&&library.state(id)!=HallCardText.READY){
             /* v0.2.5.1: 没下载先进介绍卡，不再直接跳进模拟器报「ROM 不存在」。 */
             intro.open(id,library.state(id));
             intro.sync(library.state(id),library.percent(id),library.error(id));
@@ -1705,11 +1743,11 @@ public final class ArcadeView extends View {
         startGame(id);
     }
 
-    private void startGame(int id) {
+    private void startGame(String id) {
         resetController();screen=id;
         if(!WebGameModule.isWeb(screen)&&NesGameModule.isNes(screen)){
             /* A5.2: 只有文件落盘且体积与索引一致才启动；否则先下载，卡片自己显示进度。 */
-            if(RomLibrary.isOnlineId(screen)&&!library.prepare(screen)){invalidate();return;}
+            if(RomLibrary.isFc(screen)&&!library.prepare(screen)){invalidate();return;}
             nes.setRom(screen);nes.start(SystemClock.uptimeMillis());
             /* v0.2.5.1: 启动失败（核心缺失/ROM 损坏/原生库异常）就直接回大厅，不再让玩家看到黑屏。 */
             if(nes.blocked()){
@@ -1743,7 +1781,7 @@ public final class ArcadeView extends View {
     private void handleIntroAction() { applyIntroAction(intro.activate()); }
 
     private void applyIntroAction(int action) {
-        int id=intro.gameId();
+        String id=intro.gameId();
         switch(action){
             case DownloadIntroCard.ACT_DOWNLOAD:
             case DownloadIntroCard.ACT_RETRY:
@@ -1836,7 +1874,7 @@ public final class ArcadeView extends View {
         if(hallExit.isVisible())return true;
         if(cardMenu.visible())return true;
         /* v0.2.5.4: 手柄 A 抬起 —— 没触发长按才算"单击进入游戏"，长按已经弹过卡片详情。 */
-        if(screen==MENU&&key==KeyEvent.KEYCODE_BUTTON_A&&cardHoldArmed&&!cardHoldTouch){
+        if(inMenu()&&key==KeyEvent.KEYCODE_BUTTON_A&&cardHoldArmed&&!cardHoldTouch){
             boolean fired=cardHoldFired;
             clearCardHold();
             if(!fired)startSelected();
@@ -1878,7 +1916,7 @@ public final class ArcadeView extends View {
             int action=event.getActionMasked();
             /* 步骤 3：滚轮经 InputRouter 的 SCROLL 动词交给当前层（大厅滚动）。 */
             if(action==MotionEvent.ACTION_SCROLL){
-                if(screen==MENU){
+                if(inMenu()){
                     float dy=-event.getAxisValue(MotionEvent.AXIS_VSCROLL)*70f;
                     FocusModel model=activeFocusModel();
                     if(model!=null)inputRouter.route(
@@ -1964,7 +2002,7 @@ public final class ArcadeView extends View {
             updatePointerIcon(hit>=0);return true;
         }
         /* 步骤 3：大厅及大厅浮层的悬停 = 焦点（同一份 FocusModel 状态），悬停到可交互项换手型。 */
-        if(screen==MENU){
+        if(inMenu()){
             FocusModel model=menuPointerModel(x,y);
             if(model!=null){
                 int hit=model.hit(x,y);
@@ -1991,20 +2029,21 @@ public final class ArcadeView extends View {
         if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
         if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
         if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
-        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。 */
-        if(phonePadVisible()&&virtualPad.handleTouch(event,viewport,virtualSink))return true;
+        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。
+           v0.4：虚拟按键直接吃屏幕坐标（与 viewport 无关），不再传 viewport。 */
+        if(phonePadVisible()&&virtualPad.handleTouch(event,virtualSink))return true;
         int action=event.getActionMasked();
         switch(action){
             case MotionEvent.ACTION_DOWN:
                 if(mouse&&!event.isButtonPressed(MotionEvent.BUTTON_PRIMARY))return false;
                 requestFocus();pointerDown=true;pointerDownScreen=screen;
-                pointerDownTab=(screen==MENU&&!intro.visible())?hallTabAt(x,y):-1;
+                pointerDownTab=(inMenu()&&!intro.visible())?hallTabAt(x,y):-1;
                 pointerDownCard=pointerDownTab>=0?-3:(intro.visible()?-2:
-                        (screen==MENU&&hall.tab()==HallModel.TAB_SETTINGS?-1:cardAtHall(x,y)));
+                        (inMenu()&&hall.tab()==HallModel.TAB_SETTINGS?-1:cardAtHall(x,y)));
                 menuDownY=menuLastY=y;menuDragging=false;
                 /* v0.2.5.4: 手指按在游戏卡片上就进入长按监视，500ms 后弹详情（hookKeyHold）。 */
-                if(screen==MENU&&pointerDownCard>=0)armCardHold(true);else clearCardHold();
-                if(screen==MENU){
+                if(inMenu()&&pointerDownCard>=0)armCardHold(true);else clearCardHold();
+                if(inMenu()){
                     /* 步骤 2/3：大厅与设置页触摸按下同样交给 FocusModel → InputRouter。 */
                     gestureModel=menuPointerModel(x,y);
                     routePointer(event,gestureModel,x,y);
@@ -2012,7 +2051,7 @@ public final class ArcadeView extends View {
                 }
                 pointerMove(event);return true;
             case MotionEvent.ACTION_MOVE:
-                if(screen==MENU){
+                if(inMenu()){
                     if(Math.abs(y-menuDownY)>MENU_DRAG_SLOP)menuDragging=true;
                     if(menuDragging){
                         clearCardHold();
@@ -2038,11 +2077,11 @@ public final class ArcadeView extends View {
                     menuDragging=false;inputRouter.reset();gestureModel=null;
                     return true;
                 }
-                if(screen!=pointerDownScreen){
+                if(!screen.equals(pointerDownScreen)){
                     inputRouter.reset();gestureModel=null;
                     return true;
                 }
-                if(screen==MENU){
+                if(inMenu()){
                     /* v0.2.5.4: 长按已经弹过卡片详情，抬手就不要再进游戏。 */
                     boolean longFired=cardHoldFired;
                     clearCardHold();
@@ -2058,7 +2097,7 @@ public final class ArcadeView extends View {
                 return false;
             case MotionEvent.ACTION_CANCEL:
                 pointerDown=false;clearCardHold();
-                if(screen==MENU){
+                if(inMenu()){
                     FocusModel model=gestureModel!=null?gestureModel:activeFocusModel();
                     routePointer(event,model,x,y);
                 }else inputRouter.reset();
@@ -2099,7 +2138,7 @@ public final class ArcadeView extends View {
         /* v0.2.5.4: 兜底投递也走 onKeyDown/onKeyUp 那条路，这样 START 的短按透传与
            长按 500ms 弹面板在"主路径"和"兜底路径"上完全一致（以前这里只发 START down，
            长按永远等不到计时，等于模拟器里按菜单没有反馈）。 */
-        if (screen == MENU) {
+        if (inMenu()) {
             if (event.getAction() == KeyEvent.ACTION_UP) { invalidate(); return true; }
             openCardMenu();
             return true;
@@ -2118,7 +2157,7 @@ public final class ArcadeView extends View {
 
     public void pauseForBackground() {
         long now=SystemClock.uptimeMillis();
-        if(screen!=MENU){paused=true;pauseDialog.open();}
+        if(!inMenu()){paused=true;pauseDialog.open();}
         if(NesGameModule.isNes(screen))nes.pause(now);
         if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);
         resetController();invalidate();
@@ -2142,9 +2181,9 @@ public final class ArcadeView extends View {
         if (intro.visible() || hallExit.isVisible()) return;
         if (hall.tab() == HallModel.TAB_SETTINGS) return;
         if (hall.tabFocused()) return;
-        int id = hall.selectedId();
-        if (id <= 0 || metaOf(id) == null) return;
-        if (RomLibrary.isOnlineId(id) && library.state(id) != HallCardText.READY) return;
+        String id = hall.selectedId();
+        if (id == null || id.isEmpty() || metaOf(id) == null) return;
+        if (RomLibrary.isFc(id) && library.state(id) != HallCardText.READY) return;
         if (dexRuntime.isApp(id) && appLibrary.state(id) != HallCardText.READY) return;
         cardMenu.open(id);
         /* v0.2.5.5: 记下呼出时刻，紧跟其后的那次抬手不算"点空白关闭"。 */
@@ -2158,7 +2197,7 @@ public final class ArcadeView extends View {
         /* 菜单别名键在详情弹窗里仍按既有约定直接关闭。 */
         if (KeyDiagnostics.isMenuAlias(keyCode)) { cardMenuFocus.back(); return; }
         boolean controller = event != null && GamepadInput.isControllerKeyEvent(event);
-        String token = Keymap.tokenFor(InputSpec.of(0), keyCode, controller);
+        String token = Keymap.tokenFor(InputSpec.of(InputSpec.HALL), keyCode, controller);
         if (token == null) return;
         if (event.getRepeatCount() > 0 && !InputActions.isMove(token)) return;
         InputEvent semantic = InputEvent.key(token, InputEvent.DOWN,
@@ -2195,7 +2234,7 @@ public final class ArcadeView extends View {
     }
 
     /** 卡片详情弹窗激活结果：收藏切换 / 进入游戏 / 移除（二次确认后）与关闭。 */
-    private void applyCardMenuResult(int result, int id) {
+    private void applyCardMenuResult(int result, String id) {
         if (result == GameCardMenu.RESULT_TOGGLE_FAVORITE) {
             hallToggleFavorite(id);
             cardMenu.close();
@@ -2211,7 +2250,7 @@ public final class ArcadeView extends View {
     }
 
     /** v0.2.5.2: 移除已安装游戏 —— 删本机 ROM 与残留 .part，卡片回到「未下载」，市场可再下载。 */
-    private void removeGame(int id) {
+    private void removeGame(String id) {
         GameMetadata meta = metaOf(id);
         String name = meta == null ? ("游戏 " + id) : meta.name;
         if (dexRuntime.isApp(id)) {
@@ -2223,7 +2262,7 @@ public final class ArcadeView extends View {
             invalidate();
             return;
         }
-        if (!RomLibrary.isOnlineId(id)) {
+        if (!RomLibrary.isFc(id)) {
             /* 预置 ROM 随包发布，删了补不回来，这里只提示不真删。 */
             hallWarning = name + " 是预置游戏，不能移除";
             hallRefresh();
@@ -2238,7 +2277,7 @@ public final class ArcadeView extends View {
 
     /** A2: opening the panel freezes the game and drops every held button. */
     private void openPause() {
-        if(screen==MENU)return;
+        if(inMenu())return;
         long now=SystemClock.uptimeMillis();
         syncPadState();
         pauseDialog.setSound(soundOn);
@@ -2497,7 +2536,7 @@ public final class ArcadeView extends View {
                 phonePadPauseHeld = true;
                 return;
             }
-            if (screen == MENU) {
+            if (inMenu()) {
                 /* 大厅没有可暂停的游戏，直接让手机把本地卡片收起来。 */
                 if (phonePadServer != null) phonePadServer.sendControl("pause_closed");
                 return;

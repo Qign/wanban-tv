@@ -60,10 +60,10 @@ public class V0265ChangesTest {
         throw new IllegalStateException("方法没有闭合：" + signature);
     }
 
-    private static Object hall(String favorites, int[] mineIds) throws Exception {
+    private static Object hall(String favorites, String[] mineIds) throws Exception {
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         Object model = c.getDeclaredConstructor(String.class).newInstance(favorites);
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) mineIds);
+        c.getDeclaredMethod("setMineIds", String[].class).invoke(model, (Object) mineIds);
         return model;
     }
 
@@ -85,10 +85,10 @@ public class V0265ChangesTest {
         return f.getInt(hall);
     }
 
-    private static int[] ids(Object hall) throws Exception {
+    private static String[] ids(Object hall) throws Exception {
         Method m = hall.getClass().getDeclaredMethod("ids");
         m.setAccessible(true);
-        return (int[]) m.invoke(hall);
+        return (String[]) m.invoke(hall);
     }
 
     private static int favoriteCount(Object hall) throws Exception {
@@ -101,7 +101,8 @@ public class V0265ChangesTest {
 
     @Test public void downFromFavoritesRowLandsInAllSection() throws Exception {
         /* 收藏只有 1 张（小恐龙），其余全在「全部」里。 */
-        Object hall = hall("9", new int[] {9, 6, 14, 16});
+        Object hall = hall("tv.wanban.web.dino",
+                new String[] {"tv.wanban.web.dino", "a1", "a2", "tv.wanban.web.gamesontv"});
         int fav = favoriteCount(hall);
         assertEquals("只有一张收藏", 1, fav);
         assertTrue("全部区要有内容", ids(hall).length > fav);
@@ -117,7 +118,8 @@ public class V0265ChangesTest {
     }
 
     @Test public void leftRightCanWalkAcrossSections() throws Exception {
-        Object hall = hall("9", new int[] {9, 6, 14, 16});
+        Object hall = hall("tv.wanban.web.dino",
+                new String[] {"tv.wanban.web.dino", "a1", "a2", "tv.wanban.web.gamesontv"});
         int fav = favoriteCount(hall);
         setCard(hall, fav - 1);
         call(hall, "moveRight");

@@ -28,35 +28,21 @@ import tv.wanban.core.lifecycle.SingleInstanceGuard;
  * 21 是当前号位上限。
  */
 public final class WebGameModule {
-    /** 小恐龙沿用 v0.2.5.1 的 id；16 与 18 是 v0.2.5.3 新增的两款网页游戏。 */
-    public static final int DINO_ID = 9;
-    public static final int GAMES_ON_TV_ID = 16;
-    public static final int SURF_ID = 18;
     /**
-     * v0.4.0.1: 21 号「快手」——快手 PC 网页版。取 21 而不是复用 19：19 是 v0.4.0 下线的旧
-     * 快手 web，永久作废，老设备收藏里残留的 19 只能被剔除、不能复活成新应用。
+     * C-01：内置网页应用改用字符串 id，归在官方保留命名空间的 {@code tv.wanban.web.*} 子段，
+     * 与分发小应用（{@code tv.wanban.<name>}）、FC ROM slug 三段互不重叠、永不复用。
      */
-    public static final int KUAISHOU_ID = 21;
+    public static final String DINO_ID = "tv.wanban.web.dino";
+    public static final String GAMES_ON_TV_ID = "tv.wanban.web.gamesontv";
+    public static final String SURF_ID = "tv.wanban.web.surf";
+    /** 快手 PC 网页版（原 21 号，桌面 UA）。 */
+    public static final String KUAISHOU_ID = "tv.wanban.web.kuaishou";
     /**
-     * v0.4.0.3: 22 号「节奏接物 · TV」——<b>离线</b>内置 H5 游戏，页面本体随 APK 一起装进
+     * 「节奏接物 · TV」——<b>离线</b>内置 H5 游戏，页面本体随 APK 一起装进
      * {@code assets/webgame/rhythm_tv.html}，由 {@code WebViewAssetLoader} 以
      * {@code https://appassets.androidplatform.net/assets/...} 装载，全程不联网。
-     * 取 22 是因为 17 / 19 / 20 已永久作废，21 已被快手占用。
      */
-    public static final int RHYTHM_TV_ID = 22;
-
-    /**
-     * v0.2.5.4: 17 号（Flappy Bird）打开黑屏，已下线。
-     * 该 id 永久作废、不再分配给任何新游戏——否则老玩家收藏里残留的 17 会复活成别的游戏。
-     *
-     * <p>v0.4.0：19（快手web）、20（抖音web）两款短视频网页应用下线，这两个 id 同样永久作废，
-     * 不再复用给任何新应用。老设备收藏里残留的 19/20 由 {@code HallModel} 的
-     * "注册表里没有的 id 直接剔除"逻辑兜底，不会复活成别的应用。
-     */
-    public static final int RETIRED_ID = 17;
-
-    /** 全部永久作废的 id：17 Flappy Bird、19 快手web（旧）、20 抖音web。一个都不许复用。 */
-    static final int[] RETIRED_IDS = {17, 19, 20};
+    public static final String RHYTHM_TV_ID = "tv.wanban.web.rhythm-tv";
 
     public static final String DINO_URL = "https://dinosaur.game/zh/dinosaur-game";
     static final String GAMES_ON_TV_URL = "https://gamesontv.online/zh";
@@ -87,14 +73,13 @@ public final class WebGameModule {
     private WebGameModule() { }
 
     /** 全部网页游戏 id，自检与单测按这个顺序核对注册表。 */
-    public static int[] ids() {
-        /* v0.4.0.3：22 节奏接物 · TV 是离线内置 H5，同样走网页应用这条路由。 */
-        return new int[]{DINO_ID, GAMES_ON_TV_ID, SURF_ID, KUAISHOU_ID, RHYTHM_TV_ID};
+    public static String[] ids() {
+        return new String[]{DINO_ID, GAMES_ON_TV_ID, SURF_ID, KUAISHOU_ID, RHYTHM_TV_ID};
     }
 
-    public static boolean isWeb(int gameId) {
-        return gameId == DINO_ID || gameId == GAMES_ON_TV_ID || gameId == SURF_ID
-                || gameId == KUAISHOU_ID || gameId == RHYTHM_TV_ID;
+    public static boolean isWeb(String gameId) {
+        return DINO_ID.equals(gameId) || GAMES_ON_TV_ID.equals(gameId) || SURF_ID.equals(gameId)
+                || KUAISHOU_ID.equals(gameId) || RHYTHM_TV_ID.equals(gameId);
     }
 
     /**
@@ -104,47 +89,34 @@ public final class WebGameModule {
      * 对 canvas 型页面必然误判）、站外域名拦截（页面根本不出网，白名单只剩虚拟域名）、
      * UA 伪装（不需要骗谁，用默认 UA 即可）。返回键的"先暂停后退出"也只对离线游戏生效。
      */
-    public static boolean isOffline(int gameId) {
-        return gameId == RHYTHM_TV_ID;
+    public static boolean isOffline(String gameId) {
+        return RHYTHM_TV_ID.equals(gameId);
     }
 
-    /** v0.2.5.4: 作废 id —— 收藏、注册表、自检看到它都应该直接忽略。 */
-    public static boolean isRetired(int gameId) {
-        for (int retired : RETIRED_IDS) if (gameId == retired) return true;
-        return false;
+    public static String url(String gameId) {
+        if (GAMES_ON_TV_ID.equals(gameId)) return GAMES_ON_TV_URL;
+        if (SURF_ID.equals(gameId)) return SURF_URL;
+        if (KUAISHOU_ID.equals(gameId)) return KUAISHOU_URL;
+        if (RHYTHM_TV_ID.equals(gameId)) return RHYTHM_TV_URL;
+        return DINO_URL;
     }
 
-    public static String url(int gameId) {
-        switch (gameId) {
-            case GAMES_ON_TV_ID: return GAMES_ON_TV_URL;
-            case SURF_ID: return SURF_URL;
-            case KUAISHOU_ID: return KUAISHOU_URL;
-            case RHYTHM_TV_ID: return RHYTHM_TV_URL;
-            case DINO_ID:
-            default: return DINO_URL;
-        }
-    }
-
-    public static String title(int gameId) {
-        switch (gameId) {
-            case GAMES_ON_TV_ID: return "GamesOnTV";
-            case SURF_ID: return "Surf";
-            case KUAISHOU_ID: return "快手";
-            case RHYTHM_TV_ID: return "节奏接物";
-            default: return "小恐龙";
-        }
+    public static String title(String gameId) {
+        if (GAMES_ON_TV_ID.equals(gameId)) return "GamesOnTV";
+        if (SURF_ID.equals(gameId)) return "Surf";
+        if (KUAISHOU_ID.equals(gameId)) return "快手";
+        if (RHYTHM_TV_ID.equals(gameId)) return "节奏接物";
+        return "小恐龙";
     }
 
     /** 大厅卡片第二行：写清这款网页游戏吃哪些键，别让玩家自己猜。 */
-    public static String cardText(int gameId) {
-        switch (gameId) {
-            case GAMES_ON_TV_ID: return "网页游戏 · 方向键+确认键";
-            case SURF_ID: return "网页游戏 · 方向键";
-            case KUAISHOU_ID: return "网页应用 · 方向键上下翻";
-            /* v0.4.0.3: 内置离线页，明写"离线可玩"，玩家不用怕断网。 */
-            case RHYTHM_TV_ID: return "内置网页游戏 · 方向键+确认键 · 离线可玩";
-            default: return "网页游戏 · 确认键跳跃";
-        }
+    public static String cardText(String gameId) {
+        if (GAMES_ON_TV_ID.equals(gameId)) return "网页游戏 · 方向键+确认键";
+        if (SURF_ID.equals(gameId)) return "网页游戏 · 方向键";
+        if (KUAISHOU_ID.equals(gameId)) return "网页应用 · 方向键上下翻";
+        /* v0.4.0.3: 内置离线页，明写"离线可玩"，玩家不用怕断网。 */
+        if (RHYTHM_TV_ID.equals(gameId)) return "内置网页游戏 · 方向键+确认键 · 离线可玩";
+        return "网页游戏 · 确认键跳跃";
     }
 
     /**
@@ -154,14 +126,14 @@ public final class WebGameModule {
      * <p>交互协议步骤 3：确认键序改由内容声明 {@code input.web.confirmKeys} 派生，
      * 本方法只做旧签名兼容转发，不再按 gameId 写 switch；新增网页应用只改注册处声明。
      */
-    public static String[] confirmKeys(int gameId) {
+    public static String[] confirmKeys(String gameId) {
         tv.wanban.sdk.InputSpec.Web web = tv.wanban.sdk.InputSpec.of(gameId).web();
         if (web == null || web.confirmKeys.isEmpty()) return new String[]{KEY_SPACE};
         return web.confirmKeys.toArray(new String[0]);
     }
 
     /** 网页应用输入档位（{@code dpad} / {@code pointer}），同样来自 {@code input.web.profile} 声明。 */
-    public static String webProfile(int gameId) {
+    public static String webProfile(String gameId) {
         tv.wanban.sdk.InputSpec.Web web = tv.wanban.sdk.InputSpec.of(gameId).web();
         return web == null ? "" : web.profile;
     }
@@ -177,7 +149,7 @@ public final class WebGameModule {
     }
 
     /** 确认键序的可读形式（"Enter" / "Space/ArrowUp"），自检与单测用。 */
-    public static String confirmHint(int gameId) {
+    public static String confirmHint(String gameId) {
         StringBuilder out = new StringBuilder();
         for (String key : confirmKeys(gameId)) {
             if (out.length() > 0) out.append('/');
@@ -213,13 +185,13 @@ public final class WebGameModule {
                     + "Chrome/113.0.0.0 Safari/537.36";
 
     /** 这款网页应用该用哪条 UA：默认移动 TV Chrome，21 快手走桌面 Chrome。 */
-    public static String userAgentOf(int gameId) {
-        return gameId == KUAISHOU_ID ? USER_AGENT_DESKTOP : USER_AGENT;
+    public static String userAgentOf(String gameId) {
+        return KUAISHOU_ID.equals(gameId) ? USER_AGENT_DESKTOP : USER_AGENT;
     }
 
     /** 是否桌面浏览器标识（决定用桌面 UA，并据此接管音量流与页面内静音治理）。 */
-    public static boolean isDesktopUa(int gameId) {
-        return gameId == KUAISHOU_ID;
+    public static boolean isDesktopUa(String gameId) {
+        return KUAISHOU_ID.equals(gameId);
     }
 
     /*
@@ -342,15 +314,13 @@ public final class WebGameModule {
     private static final String[] OFFLINE_HOSTS = {ASSET_HOST};
 
     /** 这个 gameId 允许停留的宿主域（含子域）。 */
-    private static String[] hostsOf(int gameId) {
-        switch (gameId) {
-            case GAMES_ON_TV_ID: return GAMES_ON_TV_HOSTS;
-            case SURF_ID: return SURF_HOSTS;
-            case KUAISHOU_ID: return KUAISHOU_HOSTS;
-            /* v0.4.0.3: 离线页只认 WebViewAssetLoader 那个虚拟域名，别的域一律不许进。 */
-            case RHYTHM_TV_ID: return OFFLINE_HOSTS;
-            default: return DINO_HOSTS;
-        }
+    private static String[] hostsOf(String gameId) {
+        if (GAMES_ON_TV_ID.equals(gameId)) return GAMES_ON_TV_HOSTS;
+        if (SURF_ID.equals(gameId)) return SURF_HOSTS;
+        if (KUAISHOU_ID.equals(gameId)) return KUAISHOU_HOSTS;
+        /* v0.4.0.3: 离线页只认 WebViewAssetLoader 那个虚拟域名，别的域一律不许进。 */
+        if (RHYTHM_TV_ID.equals(gameId)) return OFFLINE_HOSTS;
+        return DINO_HOSTS;
     }
 
     /**
@@ -359,7 +329,7 @@ public final class WebGameModule {
      * <p>按"等于或为子域"判断，{@code zh.gamesontv.online} 命中 {@code gamesontv.online}；
      * host 为空（about:blank、data: 等）一律放行，交给失败检测处理。
      */
-    public static boolean allowsHost(int gameId, String host) {
+    public static boolean allowsHost(String gameId, String host) {
         if (host == null || host.isEmpty()) return true;
         String h = host.toLowerCase(java.util.Locale.US);
         for (String allowed : hostsOf(gameId)) {
@@ -383,17 +353,17 @@ public final class WebGameModule {
      * 应用都走占位卡片（v0.4.0.1 新增的 21 快手同样没有真封面）。绘制通路保留，日后要加真
      * 封面只需在这里返回资源路径。
      */
-    public static String coverAsset(int gameId) {
+    public static String coverAsset(String gameId) {
         return "";
     }
 
     /** 大厅卡片图标（{@code assets/} 内相对路径，512×512）。空串 = 不画图标。 */
-    public static String iconAsset(int gameId) {
+    public static String iconAsset(String gameId) {
         return "";
     }
 
     /** @return true = 已经拉起内嵌 WebView；false = 调用方可以退到系统浏览器。 */
-    public static boolean openEmbedded(Context context, int gameId) {
+    public static boolean openEmbedded(Context context, String gameId) {
         if (context == null) return false;
         /*
          * v0.3.0.10：防多开。同一个网页应用已经开着（容器在栈顶、大厅在它后面）时，
@@ -418,7 +388,7 @@ public final class WebGameModule {
     }
 
     /** 系统浏览器兜底：同样是那个链接，但没有按键注入。 */
-    public static boolean openExternal(Context context, int gameId) {
+    public static boolean openExternal(Context context, String gameId) {
         if (context == null) return false;
         /*
          * v0.4.0.3：离线游戏没有可外链的地址。

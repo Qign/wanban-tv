@@ -3,12 +3,10 @@ package tv.wanban.core.hall;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.GameRegistry;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.core.settings.SettingsScreen;
-import tv.wanban.service.nes.NesRom;
-import tv.wanban.service.rom.RomLibrary;
-import tv.wanban.service.market.AppIdRegistry;
 import tv.wanban.service.web.WebGameModule;
 
 /**
@@ -48,27 +46,18 @@ public final class HallModel {
     static final float SECTION_COUNT_DY = 4f * UiTokens.BOARD_TO_DESIGN;
 
     /**
-     * 首次进大厅的默认收藏：v0.4.0.3 起是 4 条（小恐龙 + GamesOnTV + Surf + 内置离线的节奏接物 · TV）。
-     * 老设备存下来的 0.4.0.2 及更早默认收藏（9/16/18 三款）由 {@link #isLegacyDefault(String)}
-     * 认作"没动过"，升级后自动补上 22。
+     * 首次进大厅的默认收藏：4 款内置网页应用（小恐龙 + GamesOnTV + Surf + 离线的节奏接物 · TV）。
+     *
+     * <p>C-01：收藏存字符串 id 逗号串（如 {@code tv.wanban.web.dino,tv.wanban.web.surf}），
+     * 内测期不做老版本 int 收藏串的迁移。
      */
-    static final int[] DEFAULT_FAVORITES = {
+    static final String[] DEFAULT_FAVORITES = {
             WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID, WebGameModule.SURF_ID,
             WebGameModule.RHYTHM_TV_ID,
     };
 
-    /** v0.2.5.3 的默认收藏（带已下线的 17），升级时按"没动过"处理，换成新默认。 */
-    private static final int LEGACY_WEB_COUNT = 4;
-
-    /** 0.2.5.4 起的默认收藏（9/16/18 三款，不含已下线的 17），同样按"没动过"迁移。 */
-    private static final int LEGACY_WEB_COUNT_3 = 3;
-
-    /** v0.2.5.2 及更早的默认收藏（五子棋 6、贪吃蛇 1），升级时用来识别"没动过"。 */
-    private static final int LEGACY_FAVORITE_A = 6;
-    private static final int LEGACY_FAVORITE_B = 1;
-
-    private final List<Integer> favorites = new ArrayList<Integer>();
-    private final LinkedHashSet<Integer> favoriteSet = new LinkedHashSet<Integer>();
+    private final List<String> favorites = new ArrayList<String>();
+    private final LinkedHashSet<String> favoriteSet = new LinkedHashSet<String>();
 
     /*
      * v4（C 板）：分类不再作为筛选维度（chips 已取消），只用来出卡片左上角的角标。
@@ -76,43 +65,31 @@ public final class HallModel {
     static final int KIND_BUILTIN = 0, KIND_FC = 1, KIND_WEB = 2, KIND_NES = 3, KIND_BOARD = 4, KIND_APP = 5;
     static final String[] KIND_TITLES = {"内置", "FC 经典", "网页", "NES", "棋牌", "小应用"};
 
-    /** 棋牌对战：五子棋 6、斗地主·练习 8（其余内置游戏归 FC 经典）。 */
-    private static final int BOARD_GOMOKU = 6;
-    private static final int BOARD_DOUDIZHU = 8;
-
     private int tab = TAB_MINE;
     private boolean tabFocused;
     private int card;
-    private int[] mineIds = new int[0];
-    private int[] marketIds = new int[0];
-    private int[] readyIds = new int[0];
+    private String[] mineIds = new String[0];
+    private String[] marketIds = new String[0];
+    private String[] readyIds = new String[0];
 
     public HallModel() {
         resetFavorites();
     }
 
-    /** @param stored 形如 {@code "16,17"}；null 表示首次使用，回落到默认收藏。 */
+    /**
+     * @param stored 形如 {@code "tv.wanban.web.dino,tv.wanban.web.surf"}；null 表示首次使用，
+     *               回落到默认收藏。清单可能晚于构造才到（FC / 小应用异步拉取），所以这里只做
+     *               语法校验、不查注册表；不在注册表里的 id 由展示层的 available 过滤。
+     */
     public HallModel(String stored) {
-        if (stored == null || isLegacyDefault(stored)) {
+        if (stored == null) {
             resetFavorites();
             return;
         }
         if (stored.isEmpty()) return; // 用户清空过收藏，尊重为空
         for (String part : stored.split(",")) {
-            String text = part.trim();
-            if (text.isEmpty()) continue;
-            try {
-                int gameId = Integer.parseInt(text);
-                /*
-                 * v0.2.5.4: 作废 id（17 Flappy Bird）不进收藏。
-                 * v0.3.0.10: 推广成通用防御——注册表里已经没有的 id（比如 v0.4.0 下线的快手 19）
-                 * 也从老库的 persist 串里剔掉，否则会生成一张查不到元数据的空卡片。
-                 */
-                if (!isKnownGame(gameId)) continue;
-                addFavorite(gameId);
-            } catch (NumberFormatException ignored) {
-                // 脏数据忽略，不让一条坏 id 拖垮整个大厅
-            }
+            String id = part.trim();
+            if (isKnownGame(id)) addFavorite(id);
         }
     }
 
@@ -142,41 +119,43 @@ public final class HallModel {
 
     public void setCardIndex(int index) { card = Math.max(0, index); }
 
-    public void setMineIds(int[] ids) { mineIds = ids == null ? new int[0] : ids; }
+    public void setMineIds(String[] ids) { mineIds = ids == null ? new String[0] : ids; }
 
-    void setMarketIds(int[] ids) { marketIds = ids == null ? new int[0] : ids; }
+    void setMarketIds(String[] ids) { marketIds = ids == null ? new String[0] : ids; }
 
-    void setReadyIds(int[] ids) { readyIds = ids == null ? new int[0] : ids; }
+    void setReadyIds(String[] ids) { readyIds = ids == null ? new String[0] : ids; }
 
-    int[] mineIds() { return mineIds; }
+    String[] mineIds() { return mineIds; }
 
-    int[] marketIds() { return marketIds; }
+    String[] marketIds() { return marketIds; }
 
     /** 当前 Tab 真正要画的卡片 id（设置页返回空数组；v4 取消分类筛选）。 */
-    int[] ids() {
+    String[] ids() {
         if (tab == TAB_SETTINGS) return EMPTY;
         return tab == TAB_MINE ? mineIds : marketIds;
     }
 
     /**
-     * 分类归属：Web 小游戏 → NES → 棋牌对战 → 其余（内置街机风小游戏）都算 FC 经典。
-     * 顺序不能反：NES ROM 卡的 id 段与内置游戏不重叠，但 Web 判定优先可避免将来重叠。
+     * 分类归属：改按注册元数据的 {@link GameMetadata#kind}（C-01：不再看数字号段）。
+     * 未注册的 id 归入「内置」兜底。
      */
-    static int categoryOf(int gameId) {
-        if (AppIdRegistry.isAppSlot(gameId)) return KIND_APP;
-        if (WebGameModule.isWeb(gameId)) return KIND_WEB;
-        if (gameId >= NesRom.FIRST_ID && gameId <= NesRom.LAST_ID) return KIND_NES;
-        if (gameId == BOARD_GOMOKU || gameId == BOARD_DOUDIZHU) return KIND_BOARD;
-        return KIND_FC;
+    static int categoryOf(String gameId) {
+        GameMetadata meta = GameRegistry.get().find(gameId);
+        if (meta == null) return KIND_BUILTIN;
+        if (GameMetadata.KIND_APP.equals(meta.kind)) return KIND_APP;
+        if (GameMetadata.KIND_WEB.equals(meta.kind)) return KIND_WEB;
+        if (GameMetadata.KIND_NES.equals(meta.kind)) return KIND_NES;
+        if (GameMetadata.KIND_FC.equals(meta.kind)) return KIND_FC;
+        return KIND_BUILTIN;
     }
 
     /** 卡片左上角角标文案（v4：分类只用于角标，不再用于筛选）。 */
-    static String badgeText(int gameId) {
+    static String badgeText(String gameId) {
         return KIND_TITLES[categoryOf(gameId)];
     }
 
-    /** 角标配色索引：与 {@link #categoryOf(int)} 对齐，由绘制层映射成具体颜色。 */
-    static int badgeKind(int gameId) { return categoryOf(gameId); }
+    /** 角标配色索引：与 {@link #categoryOf(String)} 对齐，由绘制层映射成具体颜色。 */
+    static int badgeKind(String gameId) { return categoryOf(gameId); }
 
     /* ---------------- v4：我的游戏页内「收藏」「全部」两区几何 ---------------- */
 
@@ -207,7 +186,7 @@ public final class HallModel {
 
     /** 收藏项按 order() 已置顶，这里只需数出「前多少张是收藏」；收藏一变就重算。 */
     private void ensureSections() {
-        int[] ids = ids();
+        String[] ids = ids();
         int fav = 0;
         for (int i = 0; i < ids.length; i++) {
             if (!isFavorite(ids[i])) break;
@@ -291,11 +270,12 @@ public final class HallModel {
         return count <= 0 ? 0 : (count + COLUMNS - 1) / COLUMNS;
     }
 
-    private static final int[] EMPTY = new int[0];
+    private static final String[] EMPTY = new String[0];
 
-    int selectedId() {
-        int[] ids = ids();
-        if (card < 0 || card >= ids.length) return -1;
+    /** 当前选中卡片的 id；越界返回 null。 */
+    String selectedId() {
+        String[] ids = ids();
+        if (card < 0 || card >= ids.length) return null;
         return ids[card];
     }
 
@@ -307,93 +287,41 @@ public final class HallModel {
 
     int columns() { return tab == TAB_SETTINGS ? 1 : COLUMNS; }
 
-    public boolean isFavorite(int gameId) { return favoriteSet.contains(gameId); }
+    public boolean isFavorite(String gameId) { return gameId != null && favoriteSet.contains(gameId); }
 
-    public List<Integer> favorites() { return new ArrayList<Integer>(favorites); }
+    public List<String> favorites() { return new ArrayList<String>(favorites); }
 
     void resetFavorites() {
         favorites.clear();
         favoriteSet.clear();
-        for (int gameId : DEFAULT_FAVORITES) addFavorite(gameId);
-    }
-
-    /** @return true = 存下来的正好是老版本的默认收藏，说明用户没动过，可以换成新默认。 */
-    public static boolean isLegacyDefault(String stored) {
-        if (stored == null) return false;
-        List<Integer> ids = new ArrayList<Integer>();
-        for (String part : stored.split(",")) {
-            String text = part.trim();
-            if (text.isEmpty()) continue;
-            try {
-                ids.add(Integer.parseInt(text));
-            } catch (NumberFormatException bad) {
-                return false;
-            }
-        }
-        if (ids.size() == 2
-                && ids.contains(Integer.valueOf(LEGACY_FAVORITE_A))
-                && ids.contains(Integer.valueOf(LEGACY_FAVORITE_B))) return true;
-        /* 0.2.5.4 的默认收藏就是 9/16/18 三款：用户没动过，升级后直接对齐当前默认
-           （v0.4.0.3 起默认是 9/16/18/22 四款，这里判 true 就是为了补上 22）。 */
-        if (ids.size() == LEGACY_WEB_COUNT_3
-                && ids.contains(Integer.valueOf(WebGameModule.DINO_ID))
-                && ids.contains(Integer.valueOf(WebGameModule.GAMES_ON_TV_ID))
-                && ids.contains(Integer.valueOf(WebGameModule.SURF_ID))) return true;
-        /* v0.4.0.3: 0.4.0 / 0.4.0.1 的老默认收藏是 9/16/18 再带一条已下线的 19 或 20。
-           它和 9/16/18 一样属于"用户没动过"，升级后要补上内置的 22——所以这里先剔掉作废 id，
-           剔完正好是 9/16/18 三款就按"没动过"处理。只有真剔到东西时才算，
-           免得把用户手动收藏的其它组合误判成默认。 */
-        if (ids.size() > LEGACY_WEB_COUNT_3) {
-            List<Integer> alive = new ArrayList<Integer>();
-            for (Integer id : ids) {
-                if (!WebGameModule.isRetired(id)) alive.add(id);
-            }
-            if (alive.size() == LEGACY_WEB_COUNT_3
-                    && alive.contains(Integer.valueOf(WebGameModule.DINO_ID))
-                    && alive.contains(Integer.valueOf(WebGameModule.GAMES_ON_TV_ID))
-                    && alive.contains(Integer.valueOf(WebGameModule.SURF_ID))
-                    && alive.size() != ids.size()) return true;
-        }
-        /* v0.4.0: 19（快手web）/ 20（抖音web）已下线，老设备 9/16/18/19(/20) 的默认收藏会在
-           load 阶段被 isKnownGame 过滤成 9/16/18，不必再单独识别"没动过"的老默认。 */
-        /* v0.2.5.4: 0.2.5.3 的默认收藏 9/16/17/18 里带着已下线的 17，同样视为"没动过"。 */
-        return ids.size() == LEGACY_WEB_COUNT
-                && ids.contains(Integer.valueOf(WebGameModule.DINO_ID))
-                && ids.contains(Integer.valueOf(WebGameModule.GAMES_ON_TV_ID))
-                && ids.contains(Integer.valueOf(WebGameModule.RETIRED_ID))
-                && ids.contains(Integer.valueOf(WebGameModule.SURF_ID));
+        for (String gameId : DEFAULT_FAVORITES) addFavorite(gameId);
     }
 
     /**
-     * v0.3.0.10：这条收藏 id 现在还认不认。
+     * C-01：收藏页只认格式合法的字符串 id（非空、不含空白与逗号）。
      *
-     * <p>网页应用会下线（v0.4.0 就把抖音 20、快手 19 一起摘了）、槽位会作废（17 Flappy Bird），
-     * 但用户设备上的 persist 串还是老内容。读回来时必须在进卡片堆之前就剔掉，
-     * 否则大厅会拿到查不到元数据的 id，生成一张空白卡片，画的时候还可能空指针。
-     *
-     * <p>唯一不能提前丢的是在线 ROM（100-299 号段）：它们要等 RomLibrary 加载完才进注册表，
-     * 这里靠号段放行，避免把用户真金白银存下来的收藏当成脏数据清掉。
+     * <p>FC 与小应用清单是异步拉取的，构造 HallModel 时它们可能还没注册，所以这里<b>不查注册表</b>：
+     * 真正的可用性过滤在展示层（{@code order(registered, favorites, available)} 的 available）。
      */
-    static boolean isKnownGame(int gameId) {
-        if (gameId <= 0) return false;
-        if (WebGameModule.isRetired(gameId)) return false;
-        /* C-01 §4.4：小应用槽位 300..499 由 AppIdRegistry 持有，清单晚到时收藏也不该被当脏数据清掉。 */
-        if (AppIdRegistry.isAppSlot(gameId)) return true;
-        if (GameRegistry.get().find(gameId) != null) return true;
-        return RomLibrary.isOnlineId(gameId);
+    static boolean isKnownGame(String gameId) {
+        if (gameId == null || gameId.isEmpty()) return false;
+        for (int i = 0; i < gameId.length(); i++) {
+            char ch = gameId.charAt(i);
+            if (ch == ',' || Character.isWhitespace(ch)) return false;
+        }
+        return true;
     }
 
-    void addFavorite(int gameId) {
-        if (gameId <= 0 || !favoriteSet.add(gameId)) return;
+    void addFavorite(String gameId) {
+        if (!isKnownGame(gameId) || !favoriteSet.add(gameId)) return;
         favorites.add(gameId);
     }
 
-    /** @return true = 现在已收藏，false = 刚刚取消。
-     */
-    boolean toggleFavorite(int gameId) {
-        if (gameId <= 0) return false;
+    /** @return true = 现在已收藏，false = 刚刚取消。 */
+    boolean toggleFavorite(String gameId) {
+        if (!isKnownGame(gameId)) return false;
         if (favoriteSet.remove(gameId)) {
-            favorites.remove(Integer.valueOf(gameId));
+            favorites.remove(gameId);
             return false;
         }
         favorites.add(gameId);
@@ -403,7 +331,7 @@ public final class HallModel {
 
     public String persist() {
         StringBuilder out = new StringBuilder();
-        for (Integer id : favorites) {
+        for (String id : favorites) {
             if (out.length() > 0) out.append(',');
             out.append(id);
         }
@@ -413,20 +341,18 @@ public final class HallModel {
     /**
      * 「我的游戏」顺序：收藏在前（按收藏先后），其余按注册表顺序。
      *
-     * @param available 真正可以启动的 id（预置小游戏 + 已下载 FC + 网页恐龙）
+     * @param registered 注册表展示顺序的全部 id
+     * @param available  真正可以启动的 id（内置网页应用 + 已下载 FC + 已安装小应用）
      */
-    static int[] order(List<Integer> registered, List<Integer> favorites, List<Integer> available) {
-        LinkedHashSet<Integer> ids = new LinkedHashSet<Integer>();
-        for (Integer id : favorites) {
+    static String[] order(List<String> registered, List<String> favorites, List<String> available) {
+        LinkedHashSet<String> ids = new LinkedHashSet<String>();
+        for (String id : favorites) {
             if (id != null && available.contains(id)) ids.add(id);
         }
-        for (Integer id : registered) {
+        for (String id : registered) {
             if (id != null && available.contains(id)) ids.add(id);
         }
-        int[] out = new int[ids.size()];
-        int i = 0;
-        for (Integer id : ids) out[i++] = id;
-        return out;
+        return ids.toArray(new String[0]);
     }
 
     /* ---------- 方向键 ---------- */

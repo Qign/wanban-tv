@@ -70,7 +70,10 @@ public final class InputSpec {
         }
     }
 
-    private final int gameId;
+    /** 大厅的输入声明 id：空串（不是任何内容）。 */
+    public static final String HALL = "";
+
+    private final String gameId;
     private final Set<String> actions;
     private final Map<String, String> labels;
     private final Set<String> repeat;
@@ -105,7 +108,7 @@ public final class InputSpec {
         this.secondaryKey = "space".equals(b.secondaryKey) ? "space" : "b";
     }
 
-    public int gameId() { return gameId; }
+    public String gameId() { return gameId; }
 
     public Set<String> actions() { return actions; }
 
@@ -190,14 +193,14 @@ public final class InputSpec {
         return b;
     }
 
-    public static Builder builder(int gameId) { return new Builder(gameId); }
+    public static Builder builder(String gameId) { return new Builder(gameId); }
 
     /**
      * 从旧 {@link GameMetadata} 派生声明：保持现有 12 款内置玩法 / 网页 / ROM 的
      * 设备、按键与标签不变，特殊键位由 {@link GameRegistry} 显式覆盖。
      */
     public static InputSpec fromMetadata(GameMetadata meta) {
-        if (meta == null) return fallback(0);
+        if (meta == null) return fallback(HALL);
         Builder b = new Builder(meta.id);
         GameMetadata.Pad pad = meta.pad;
         if (meta.needs(GameMetadata.NEED_DPAD) || pad.has(GameMetadata.PAD_DPAD)) {
@@ -225,15 +228,15 @@ public final class InputSpec {
         return b.build();
     }
 
-    /** 取某款内容的输入声明：0 为大厅；未注册 id（如旧 NES 号段 / 测试用 id）退回标准兜底。 */
-    public static InputSpec of(int gameId) {
-        if (gameId <= 0) return hall();
+    /** 取某款内容的输入声明：空串 / null 为大厅；未注册 id（测试用 id 等）退回标准兜底。 */
+    public static InputSpec of(String gameId) {
+        if (gameId == null || gameId.isEmpty()) return hall();
         InputSpec registered = GameRegistry.get().spec(gameId);
         return registered != null ? registered : fallback(gameId);
     }
 
     /** 未注册 id 的安全兜底：仍给一套标准方向 + 确认 + 取消，不声明连发。 */
-    public static InputSpec fallback(int gameId) {
+    public static InputSpec fallback(String gameId) {
         Builder b = new Builder(gameId);
         for (String move : InputActions.MOVES) b.action(move);
         b.action(InputActions.CONFIRM);
@@ -242,9 +245,9 @@ public final class InputSpec {
         return b.build();
     }
 
-    /** 大厅（id 0）的声明：方向连发是大厅既有约定。 */
+    /** 大厅（空串 id）的声明：方向连发是大厅既有约定。 */
     public static InputSpec hall() {
-        Builder b = new Builder(0);
+        Builder b = new Builder(HALL);
         for (String move : InputActions.MOVES) b.action(move);
         b.action(InputActions.CONFIRM).action(InputActions.CANCEL)
                 .action(InputActions.PAUSE).action(InputActions.MENU);
@@ -254,7 +257,7 @@ public final class InputSpec {
     }
 
     public static final class Builder {
-        private final int gameId;
+        private final String gameId;
         private final Set<String> actions = new LinkedHashSet<>();
         private final Map<String, String> labels = new LinkedHashMap<>();
         private final Set<String> repeat = new LinkedHashSet<>();
@@ -266,7 +269,7 @@ public final class InputSpec {
         private Raw raw;
         private String secondaryKey = "b";
 
-        private Builder(int gameId) { this.gameId = gameId; }
+        private Builder(String gameId) { this.gameId = gameId == null ? HALL : gameId; }
 
         public Builder action(String token) {
             if (token != null && !token.isEmpty()) actions.add(token);

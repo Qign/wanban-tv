@@ -19,7 +19,8 @@ import java.util.Set;
 
 import tv.wanban.sdk.AppContext;
 import tv.wanban.sdk.GameApp;
-import tv.wanban.service.market.AppIdRegistry;
+import tv.wanban.sdk.GameMetadata;
+import tv.wanban.sdk.GameRegistry;
 import tv.wanban.service.market.SourceIndex;
 
 /**
@@ -37,7 +38,7 @@ public final class DexRuntime {
 
     /** 大厅收到异常通知后负责提示并回大厅（post 到主线程，避免在回调中途重入绘制）。 */
     public interface Listener {
-        void onAppFailure(int slot, String message);
+        void onAppFailure(String id, String message);
     }
 
     private static final class Loaded {
@@ -53,9 +54,9 @@ public final class DexRuntime {
     private final Context context;
     private final File filesDir;
     private final Handler main;
-    private final Map<Integer, Loaded> loaded = new HashMap<Integer, Loaded>();
-    private final Set<Integer> blocked = new HashSet<Integer>();
-    private final Map<Integer, String> messages = new HashMap<Integer, String>();
+    private final Map<String, Loaded> loaded = new HashMap<String, Loaded>();
+    private final Set<String> blocked = new HashSet<String>();
+    private final Map<String, String> messages = new HashMap<String, String>();
     private Listener listener;
 
     public DexRuntime(Context context) {
@@ -67,23 +68,28 @@ public final class DexRuntime {
 
     public void setListener(Listener listener) { this.listener = listener; }
 
-    public static boolean isApp(int slot) { return AppIdRegistry.isAppSlot(slot); }
+    /** C-01：分发小应用按注册元数据的 kind 判定，不再看槽位号段。 */
+    public static boolean isApp(String slot) {
+        if (slot == null || slot.isEmpty()) return false;
+        GameMetadata meta = GameRegistry.get().find(slot);
+        return meta != null && GameMetadata.KIND_APP.equals(meta.kind);
+    }
 
-    public boolean blocked(int slot) { return blocked.contains(slot); }
+    public boolean blocked(String slot) { return slot != null && blocked.contains(slot); }
 
-    public String message(int slot) {
-        String text = messages.get(slot);
+    public String message(String slot) {
+        String text = slot == null ? null : messages.get(slot);
         return text == null ? "" : text;
     }
 
     /** 移除并重装后允许再试：清掉本轮的禁用标记与已加载实例（不自动重试，等下一次显式启动）。 */
-    public void unblock(int slot) {
+    public void unblock(String slot) {
         blocked.remove(slot);
         messages.remove(slot);
     }
 
     /** 卸载 / 重装前丢掉类与实例缓存，关闭旧 loader。 */
-    public void evict(int slot) {
+    public void evict(String slot) {
         Loaded entry = loaded.remove(slot);
         if (entry != null) {
             try { entry.app.stop(); } catch (Throwable ignored) { }
@@ -93,7 +99,7 @@ public final class DexRuntime {
     }
 
     /** Starts (or resumes from the cached instance) the app on {@code slot}. */
-    public boolean start(int slot, long now) {
+    public boolean start(String slot, long now) {
         if (!isApp(slot) || blocked.contains(slot)) return false;
         Loaded entry = loaded.get(slot);
         if (entry == null) {
@@ -110,7 +116,7 @@ public final class DexRuntime {
         }
     }
 
-    public void draw(Canvas canvas, int slot, long now) {
+    public void draw(Canvas canvas, String slot, long now) {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot)) return;
         try {
@@ -120,7 +126,7 @@ public final class DexRuntime {
         }
     }
 
-    public boolean onKeyDown(int slot, String action, long now) {
+    public boolean onKeyDown(String slot, String action, long now) {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot) || action == null) return false;
         try {
@@ -131,7 +137,7 @@ public final class DexRuntime {
         }
     }
 
-    public boolean onKeyUp(int slot, String action, long now) {
+    public boolean onKeyUp(String slot, String action, long now) {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot) || action == null) return false;
         try {
@@ -142,7 +148,7 @@ public final class DexRuntime {
         }
     }
 
-    public void pause(int slot, long now) {
+    public void pause(String slot, long now) {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot)) return;
         try {
@@ -152,7 +158,7 @@ public final class DexRuntime {
         }
     }
 
-    public void resume(int slot, long now) {
+    public void resume(String slot, long now) {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot)) return;
         try {
@@ -163,9 +169,9 @@ public final class DexRuntime {
     }
 
     /** GameApp has no releaseInputs; kept so the hall's reset path reads the same for apps. */
-    public void releaseInputs(int slot) { }
+    public void releaseInputs(String slot) { }
 
-    public void stop(int slot) {
+    public void stop(String slot) {
         Loaded entry = loaded.get(slot);
         if (entry == null) return;
         try {
@@ -177,7 +183,7 @@ public final class DexRuntime {
 
     /* ---------------- loading ---------------- */
 
-    private Loaded load(int slot) {
+    private Loaded load(String slot) {
         AppLibrary library = AppLibrary.get();
         SourceIndex.Item item = library == null ? null : library.item(slot);
         if (item == null) {
@@ -233,7 +239,7 @@ public final class DexRuntime {
 
     /* ---------------- failure isolation ---------------- */
 
-    private void fail(int slot, String method, Throwable error) {
+    private void fail(String slot, String method, Throwable error) {
         Log.e(TAG, "app " + slot + " disabled in " + method + ": " + brief(error));
         Loaded entry = loaded.remove(slot);
         if (entry != null) {
@@ -243,7 +249,7 @@ public final class DexRuntime {
         failOnly(slot, "小应用异常已停用（" + method + "）");
     }
 
-    private void failOnly(final int slot, final String message) {
+    private void failOnly(final String slot, final String message) {
         blocked.add(slot);
         messages.put(slot, message);
         final Listener current = listener;

@@ -16,7 +16,7 @@ public final class ArcadeInput {
     public static final int NONE = -1;
     private final Map<Long, Integer> held = new HashMap<>();
 
-    public static int map(int game, int key, boolean controller) {
+    public static int map(String game, int key, boolean controller) {
         InputSpec spec = InputSpec.of(game);
         String token = Keymap.tokenFor(spec, key, controller);
         return Keymap.legacyCode(spec, token);
@@ -31,7 +31,7 @@ public final class ArcadeInput {
     private long id(int device, int key) { return ((long) device << 32) | (key & 0xffffffffL); }
 
     /** 只有声明 {@code input.repeat} 的 move.* 才自动连发；confirm / secondary 恒为 false。 */
-    public static boolean repeats(int game, int action) {
+    public static boolean repeats(String game, int action) {
         String token = Keymap.legacyToken(action);
         return token != null && InputSpec.of(game).repeats(token);
     }

@@ -23,13 +23,13 @@ public final class DownloadIntroCard {
     private static final int[] ACTIONS_READY = {ACT_ENTER, ACT_FAVORITE, ACT_CLOSE};
     private static final int[] ACTIONS_FAILED = {ACT_RETRY, ACT_FAVORITE, ACT_CLOSE};
 
-    private int gameId = -1;
+    private String gameId;
     private int state = HallCardText.MISSING;
     private int percent;
     private int index;
     private String error = "";
 
-    void open(int id, int nextState) {
+    void open(String id, int nextState) {
         gameId = id;
         state = normalize(nextState);
         percent = 0;
@@ -38,16 +38,16 @@ public final class DownloadIntroCard {
     }
 
     void close() {
-        gameId = -1;
+        gameId = null;
         state = HallCardText.MISSING;
         percent = 0;
         error = "";
         index = 0;
     }
 
-    boolean visible() { return gameId > 0; }
+    boolean visible() { return gameId != null && !gameId.isEmpty(); }
 
-    int gameId() { return gameId; }
+    String gameId() { return gameId; }
 
     int state() { return state; }
 

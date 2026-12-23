@@ -6,6 +6,7 @@ import static org.junit.Assert.*;
 import tv.wanban.core.hall.GameCatalog;
 import tv.wanban.core.input.ArcadeInput;
 import tv.wanban.core.ui.GameViewport;
+import tv.wanban.sdk.InputSpec;
 import tv.wanban.service.web.WebGameModule;
 
 /**
@@ -17,20 +18,22 @@ import tv.wanban.service.web.WebGameModule;
  */
 public class InputAndPointerTest {
 
+    private static final String DINO = WebGameModule.DINO_ID;
+
     @Test public void mappingsPreservePerGameShortcutsAndControllerFaceButtons() {
-        /* 小恐龙（9，网页封装）仍在册：方向键上是确认（跳跃），其余走通用键位 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_DPAD_UP, false));
-        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ArcadeInput.map(9, KeyEvent.KEYCODE_A, false));
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_A, true));
-        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(9, KeyEvent.KEYCODE_ESCAPE, false));
-        assertEquals(ArcadeInput.NONE, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_L1, true));
-        assertFalse(ArcadeInput.repeats(9, KeyEvent.KEYCODE_DPAD_UP));
-        assertFalse(ArcadeInput.repeats(9, KeyEvent.KEYCODE_DPAD_CENTER));
-        assertTrue(ArcadeInput.repeats(0, KeyEvent.KEYCODE_DPAD_RIGHT));
-        assertFalse(ArcadeInput.repeats(0, KeyEvent.KEYCODE_DPAD_CENTER));
-        /* v0.4.2：移出的 Java 小游戏不再有专属键位覆盖，空格回到默认确认 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(3, KeyEvent.KEYCODE_SPACE, false));
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(12, KeyEvent.KEYCODE_SPACE, false));
+        /* 小恐龙（网页封装）仍在册：方向键上是确认（跳跃），其余走通用键位。v0.5.0：id 为字符串。 */
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(DINO, KeyEvent.KEYCODE_DPAD_UP, false));
+        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ArcadeInput.map(DINO, KeyEvent.KEYCODE_A, false));
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(DINO, KeyEvent.KEYCODE_BUTTON_A, true));
+        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(DINO, KeyEvent.KEYCODE_ESCAPE, false));
+        assertEquals(ArcadeInput.NONE, ArcadeInput.map(DINO, KeyEvent.KEYCODE_BUTTON_L1, true));
+        assertFalse(ArcadeInput.repeats(DINO, KeyEvent.KEYCODE_DPAD_UP));
+        assertFalse(ArcadeInput.repeats(DINO, KeyEvent.KEYCODE_DPAD_CENTER));
+        assertTrue(ArcadeInput.repeats(InputSpec.HALL, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertFalse(ArcadeInput.repeats(InputSpec.HALL, KeyEvent.KEYCODE_DPAD_CENTER));
+        /* v0.4.2：移出的 Java 小游戏不再有专属键位覆盖，未注册 id 的空格走默认确认 */
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map("retired.tetris", KeyEvent.KEYCODE_SPACE, false));
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map("retired.plane", KeyEvent.KEYCODE_SPACE, false));
     }
 
     @Test public void aliasKeysAndMultipleDevicesReleaseIndependently() {
@@ -69,19 +72,19 @@ public class InputAndPointerTest {
         /* 在册的网页应用：鼠标可点；已移出的 Java 小游戏 8 / 12 / 13 不再有卡片与设备能力。 */
         assertTrue(GameCatalog.mouse(WebGameModule.DINO_ID));
         assertTrue(GameCatalog.mouse(WebGameModule.GAMES_ON_TV_ID));
-        assertEquals(0, GameCatalog.devices(13) & GameCatalog.REMOTE);
-        assertEquals(0, GameCatalog.devices(2) & GameCatalog.REMOTE);
-        assertFalse(GameCatalog.immersive(13));
-        assertFalse(GameCatalog.mouse(12));
-        assertEquals(-1, GameCatalog.slotOfGame(8));
-        assertEquals(-1, GameCatalog.slotOfGame(13));
+        assertEquals(0, GameCatalog.devices("retired.gomoku") & GameCatalog.REMOTE);
+        assertEquals(0, GameCatalog.devices("retired.tank") & GameCatalog.REMOTE);
+        assertFalse(GameCatalog.immersive("retired.gomoku"));
+        assertFalse(GameCatalog.mouse("retired.plane"));
+        assertEquals(-1, GameCatalog.slotOfGame("retired.snake"));
+        assertEquals(-1, GameCatalog.slotOfGame("retired.gomoku"));
     }
 
     @Test public void dinosaurIsTheWebGameInsteadOfANativeOne() {
         /* v0.2.5.1: 原生恐龙删除，改成内嵌网页 https://dinosaur.game/zh/dinosaur-game */
-        assertTrue(WebGameModule.isWeb(9));
-        assertEquals("https://dinosaur.game/zh/dinosaur-game", WebGameModule.url(9));
-        assertFalse(WebGameModule.isWeb(8));
-        assertEquals(-1, GameCatalog.slotOfGame(8));
+        assertTrue(WebGameModule.isWeb(DINO));
+        assertEquals("https://dinosaur.game/zh/dinosaur-game", WebGameModule.url(DINO));
+        assertFalse(WebGameModule.isWeb("retired.snake"));
+        assertEquals(-1, GameCatalog.slotOfGame("retired.snake"));
     }
 }

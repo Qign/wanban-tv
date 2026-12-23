@@ -18,22 +18,24 @@ public final class GameCatalog {
 
     private GameCatalog() { }
 
-    /** Metadata for a game id; 0 is the hall, which has no metadata of its own. */
-    public static GameMetadata meta(int game) { return GameRegistry.get().find(game); }
+    /** Metadata for a game id; null / empty is the hall, which has no metadata of its own. */
+    public static GameMetadata meta(String game) {
+        return game == null || game.isEmpty() ? null : GameRegistry.get().find(game);
+    }
 
-    public static boolean immersive(int game) {
+    public static boolean immersive(String game) {
         GameMetadata metadata = meta(game);
         return metadata != null && metadata.immersive();
     }
 
-    public static boolean mouse(int game) {
-        if (game == 0) return true;  // the hall is pointer driven
+    public static boolean mouse(String game) {
+        if (game == null || game.isEmpty()) return true;  // the hall is pointer driven
         GameMetadata metadata = meta(game);
         return metadata != null && metadata.mouse();
     }
 
-    public static int devices(int game) {
-        if (game == 0) return REMOTE | KEYBOARD | GAMEPAD | MOUSE;
+    public static int devices(String game) {
+        if (game == null || game.isEmpty()) return REMOTE | KEYBOARD | GAMEPAD | MOUSE;
         GameMetadata metadata = meta(game);
         return metadata == null ? 0 : metadata.devices;
     }
@@ -135,7 +137,7 @@ public final class GameCatalog {
     }
 
     /** Game id shown at a hall slot. */
-    public static int gameOfSlot(int slot) { return metaOfSlot(slot).id; }
+    public static String gameOfSlot(int slot) { return metaOfSlot(slot).id; }
 
     /** Card title shown at a hall slot. */
     public static String titleOfSlot(int slot) { return metaOfSlot(slot).name; }
@@ -147,9 +149,10 @@ public final class GameCatalog {
     public static int devicesOfSlot(int slot) { return metaOfSlot(slot).devices; }
 
     /** Reverse lookup used by self-check and tests; -1 when the game is not in the hall. */
-    public static int slotOfGame(int game) {
+    public static int slotOfGame(String game) {
+        if (game == null) return -1;
         for (int slot = 0; slot < orderCache().length; slot++)
-            if (gameOfSlot(slot) == game) return slot;
+            if (game.equals(gameOfSlot(slot))) return slot;
         return -1;
     }
 

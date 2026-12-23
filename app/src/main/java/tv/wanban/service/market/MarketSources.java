@@ -15,8 +15,9 @@ import java.util.Map;
  * C-01 §5.2: built-in registry of trusted market sources ({@code assets/market/sources.json}).
  *
  * <p>The hall only ever reads sources listed here; a user can never type a URL. Each entry
- * names the manifest (bundled asset or remote https {@code index.json}) and the id slot
- * range it owns, so the source's entries can be addressed without collisions.
+ * names the manifest (bundled asset or remote https {@code index.json}) and the schema that
+ * tells the parser how to read it. C-01：条目身份是清单内的字符串 id，不再分配槽位区间
+ * （{@code slotRange} 已删除）。
  */
 public final class MarketSources {
     public static final String SCHEMA_FC = "fc-rom-v1";
@@ -30,20 +31,16 @@ public final class MarketSources {
         public final String name;
         public final String schema;
         public final String manifest;
-        public final int slotMin;
-        public final int slotMax;
         public final boolean isDefault;
         public final boolean enabled;
         public final boolean devOnly;
 
-        Source(String id, String name, String schema, String manifest, int slotMin, int slotMax,
+        Source(String id, String name, String schema, String manifest,
                boolean isDefault, boolean enabled, boolean devOnly) {
             this.id = id;
             this.name = name;
             this.schema = schema;
             this.manifest = manifest;
-            this.slotMin = slotMin;
-            this.slotMax = slotMax;
             this.isDefault = isDefault;
             this.enabled = enabled;
             this.devOnly = devOnly;
@@ -61,8 +58,6 @@ public final class MarketSources {
         }
 
         public boolean isRemote() { return manifest.startsWith("https://"); }
-
-        public boolean owns(int slot) { return slot >= slotMin && slot <= slotMax; }
     }
 
     private final List<Source> sources;
@@ -132,29 +127,21 @@ public final class MarketSources {
             String name = MiniJson.str(row, "name", "");
             String schema = MiniJson.str(row, "schema", "");
             String manifest = MiniJson.str(row, "manifest", "");
-            List<Object> range = MiniJson.list(row, "slotRange");
-            if (id.isEmpty() || name.isEmpty() || manifest.isEmpty() || range == null || range.size() != 2
-                    || !(range.get(0) instanceof Number) || !(range.get(1) instanceof Number)
+            if (id.isEmpty() || name.isEmpty() || manifest.isEmpty()
                     || !(SCHEMA_FC.equals(schema) || SCHEMA_APPS.equals(schema))
                     || !(manifest.startsWith("asset:") || manifest.startsWith("https://"))) {
                 warnings.add("source row skipped: " + id);
                 continue;
             }
-            int min = ((Number) range.get(0)).intValue();
-            int max = ((Number) range.get(1)).intValue();
-            if (min < 0 || max < min || max > 999) {
-                warnings.add("source range invalid: " + id);
-                continue;
-            }
-            boolean overlap = false;
+            boolean duplicate = false;
             for (Source other : out) {
-                if (min <= other.slotMax && max >= other.slotMin) { overlap = true; break; }
+                if (other.id.equals(id)) { duplicate = true; break; }
             }
-            if (overlap) {
-                warnings.add("source range overlaps: " + id);
+            if (duplicate) {
+                warnings.add("duplicate source id: " + id);
                 continue;
             }
-            out.add(new Source(id, name, schema, manifest, min, max,
+            out.add(new Source(id, name, schema, manifest,
                     MiniJson.bool(row, "default", false),
                     MiniJson.bool(row, "enabled", true),
                     MiniJson.bool(row, "devOnly", false)));

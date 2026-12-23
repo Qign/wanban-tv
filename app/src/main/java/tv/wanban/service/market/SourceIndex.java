@@ -259,7 +259,7 @@ public final class SourceIndex {
     private static InputSpec buildInput(Map<String, Object> raw, List<String> warnings) {
         if (raw == null) return null;
         try {
-            InputSpec.Builder builder = InputSpec.builder(0);
+            InputSpec.Builder builder = InputSpec.builder(InputSpec.HALL);
             List<String> actions = MiniJson.strings(MiniJson.list(raw, "actions"));
             if (!actions.isEmpty()) builder.actions(actions.toArray(new String[0]));
             Map<String, Object> labels = MiniJson.obj(raw, "labels");

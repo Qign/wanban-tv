@@ -14,13 +14,13 @@ public final class HallActionCard {
     static final int ACT_CLOSE = 4;
     static final int ACT_NONE = -1;
 
-    private int gameId = -1;
+    private String gameId;
     private int[] actions = new int[0];
     private int index;
     private boolean favorite;
     private boolean confirmRemove;
 
-    void open(int id, boolean isFavorite, boolean removable, boolean browserEntry) {
+    void open(String id, boolean isFavorite, boolean removable, boolean browserEntry) {
         gameId = id;
         favorite = isFavorite;
         int count = 3 + (removable ? 1 : 0) + (browserEntry ? 1 : 0);
@@ -37,14 +37,14 @@ public final class HallActionCard {
     }
 
     void close() {
-        gameId = -1;
+        gameId = null;
         actions = new int[0];
         confirmRemove = false;
     }
 
-    boolean visible() { return gameId > 0; }
+    boolean visible() { return gameId != null && !gameId.isEmpty(); }
 
-    int gameId() { return gameId; }
+    String gameId() { return gameId; }
 
     boolean favorite() { return favorite; }
 

@@ -60,7 +60,7 @@ public class V0268ChangesTest {
         throw new IllegalStateException("方法没有闭合：" + signature);
     }
 
-    private static HallModel hall(String favorites, int[] mineIds) {
+    private static HallModel hall(String favorites, String[] mineIds) {
         HallModel model = new HallModel(favorites);
         model.setTab(HallModel.TAB_MINE);
         model.setMineIds(mineIds);
@@ -79,7 +79,9 @@ public class V0268ChangesTest {
 
     @Test public void focusFirstRowKeepsTheColumn() {
         /* 收藏 9/16 占满第一行两格，其余 13 张排下面。 */
-        HallModel model = hall("9,16", new int[] {9, 16, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14});
+        HallModel model = hall("tv.wanban.web.dino,tv.wanban.web.gamesontv",
+                new String[] {"tv.wanban.web.dino", "tv.wanban.web.gamesontv",
+                        "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12", "a13"});
         model.setCardIndex(13);
         int column = model.displayColumn(model.cardIndex());
         assertTrue("前置条件：焦点原本在第 3 行", model.displayRow(model.cardIndex()) > 0);
@@ -92,7 +94,9 @@ public class V0268ChangesTest {
 
     @Test public void focusFirstRowFallsBackWhenTheColumnIsEmpty() {
         /* 收藏只有 1 张 → 第一行只有第 0 列，其余列是空位。 */
-        HallModel model = hall("9", new int[] {9, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12});
+        HallModel model = hall("tv.wanban.web.dino",
+                new String[] {"tv.wanban.web.dino",
+                        "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11"});
         model.setCardIndex(5);
         assertTrue("前置条件：焦点在第 2 行之后的某一列", model.displayColumn(model.cardIndex()) > 0);
 

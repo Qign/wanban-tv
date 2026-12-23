@@ -42,14 +42,14 @@ public final class GameCardMenu {
 
     private boolean visible;
     private boolean confirming;
-    private int gameId;
+    private String gameId;
     public int index = ACT_ENTER;
 
     public boolean visible() { return visible; }
 
     public boolean confirming() { return confirming; }
 
-    public int gameId() { return gameId; }
+    public String gameId() { return gameId; }
 
     public int index() { return index; }
 
@@ -59,7 +59,7 @@ public final class GameCardMenu {
         if (next >= 0 && next < count()) index = next;
     }
 
-    public void open(int id) {
+    public void open(String id) {
         visible = true;
         confirming = false;
         gameId = id;
@@ -69,7 +69,7 @@ public final class GameCardMenu {
     public void close() {
         visible = false;
         confirming = false;
-        gameId = 0;
+        gameId = null;
         index = ACT_ENTER;
     }
 

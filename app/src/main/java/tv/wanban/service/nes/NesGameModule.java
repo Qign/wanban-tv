@@ -32,10 +32,6 @@ import tv.wanban.service.rom.RomEntry;
  * provided by {@link NesCore} plus the native bridge.
  */
 public final class NesGameModule implements GameModule {
-    /** Hall card ids owned by this module; the range comes from {@link NesRom}. */
-    public static final int FIRST_ID = NesRom.FIRST_ID;
-    static final int LAST_ID = NesRom.LAST_ID;
-
     /* libretro joypad bit ids, they double as the masks sent to the core */
     public static final int BIT_B = 1;
     static final int BIT_Y = 1 << 1;
@@ -114,12 +110,14 @@ public final class NesGameModule implements GameModule {
     }
 
     /**
-     * A5.2: the emulator now serves two sources - the ROMs bundled in the APK and
-     * the curated online whitelist - so "is this screen a FC game" covers both id
-     * ranges. Nothing else about the routing changes.
+     * A5.2 / C-01：FC 类内容（随包资产 ROM 与 fc-rom 在线清单）统一按注册元数据的 kind 判定，
+     * 不再看数字号段。
      */
-    public static boolean isNes(int screen) {
-        return (screen >= FIRST_ID && screen <= LAST_ID) || RomLibrary.isOnlineId(screen);
+    public static boolean isNes(String screen) {
+        if (screen == null || screen.isEmpty()) return false;
+        tv.wanban.sdk.GameMetadata meta = tv.wanban.sdk.GameRegistry.get().find(screen);
+        return meta != null && (tv.wanban.sdk.GameMetadata.KIND_FC.equals(meta.kind)
+                || tv.wanban.sdk.GameMetadata.KIND_NES.equals(meta.kind));
     }
 
     /**
@@ -170,7 +168,7 @@ public final class NesGameModule implements GameModule {
      * Binds this module to a hall card. Built-in ids keep using the asset ROM;
      * whitelist ids point at the downloaded file under files/nes/rom/dl.
      */
-    public void setRom(int screen) {
+    public void setRom(String screen) {
         rom = NesRom.byId(screen);
         if (rom != null) {
             external = null;

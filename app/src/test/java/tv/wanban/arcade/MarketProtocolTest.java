@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
 
-import tv.wanban.service.market.AppIdRegistry;
 import tv.wanban.service.market.MarketSources;
 import tv.wanban.service.market.MiniJson;
 import tv.wanban.service.market.SourceIndex;
@@ -89,10 +88,11 @@ public class MarketProtocolTest {
         assertFalse(SourceIndex.validId("tv..maze"));
     }
 
-    @Test public void sourcesRegistryKeepsRangesDisjoint() throws Exception {
+    @Test public void sourcesRegistryResolvesByIdOnly() throws Exception {
+        /* C-01 §5.2：源身份是字符串 id，不再有 slotRange 号段。 */
         String json = "{\"schemaVersion\":1,\"sources\":["
-                + "{\"id\":\"fc-rom\",\"name\":\"FC 游戏\",\"schema\":\"fc-rom-v1\",\"manifest\":\"asset:market/fc-rom.json\",\"slotRange\":[100,299],\"default\":true},"
-                + "{\"id\":\"wanban-apps\",\"name\":\"玩伴小应用\",\"schema\":\"wanban-v2\",\"manifest\":\"https://x/index.json\",\"slotRange\":[300,499]}"
+                + "{\"id\":\"fc-rom\",\"name\":\"FC 游戏\",\"schema\":\"fc-rom-v1\",\"manifest\":\"asset:market/fc-rom.json\",\"default\":true},"
+                + "{\"id\":\"wanban-apps\",\"name\":\"玩伴小应用\",\"schema\":\"wanban-v2\",\"manifest\":\"https://x/index.json\"}"
                 + "]}";
         List<String> warnings = new ArrayList<String>();
         MarketSources sources = MarketSources.parse(json, warnings);
@@ -101,46 +101,18 @@ public class MarketProtocolTest {
         assertNotNull(sources.fcSource());
         assertNotNull(sources.appSource());
         assertEquals("fc-rom", sources.defaultSource().id);
+        assertEquals("wanban-apps", sources.byId("wanban-apps").id);
+        assertNull(sources.byId("300"));
         assertTrue(sources.appSource().isRemote());
         assertTrue(sources.fcSource().isAsset());
         assertEquals("market/fc-rom.json", sources.fcSource().assetPath());
 
-        String overlap = json.replace("[300,499]", "[299,499]");
-        List<String> overlapWarnings = new ArrayList<String>();
-        MarketSources parsed = MarketSources.parse(overlap, overlapWarnings);
+        /* 重复 id 的第二条被丢弃并告警。 */
+        String duplicate = json.replace("\"id\":\"wanban-apps\"", "\"id\":\"fc-rom\"");
+        List<String> duplicateWarnings = new ArrayList<String>();
+        MarketSources parsed = MarketSources.parse(duplicate, duplicateWarnings);
         assertEquals(1, parsed.all().size());
-        assertEquals(1, overlapWarnings.size());
-    }
-
-    @Test public void registryFreezesFcSlotsAndAllocatesAppsAbove() {
-        java.io.File dir = new java.io.File(System.getProperty("java.io.tmpdir"), "wanban-reg-" + System.nanoTime());
-        java.io.File file = new java.io.File(dir, "registry.json");
-        AppIdRegistry registry = AppIdRegistry.forFile(file);
-        assertEquals(100, registry.slotOfFc("contra", 0));
-        assertEquals(101, registry.slotOfFc("smb3", 1));
-        assertEquals(100, registry.slotOfFc("contra", 0)); // frozen
-        assertEquals(300, registry.slotOfApp("tv.wanban.maze"));
-        assertEquals(301, registry.slotOfApp("tv.wanban.reader"));
-        assertEquals(300, registry.slotOfApp("tv.wanban.maze"));
-
-        // A row inserted at the front later keeps old slots and takes the lowest free FC slot.
-        assertEquals(102, registry.slotOfFc("newgame", 0));
-        assertEquals(100, registry.slotOf("contra"));
-        assertEquals("tv.wanban.maze", registry.idOf(300));
-
-        // Reload from disk keeps every decision.
-        AppIdRegistry again = AppIdRegistry.forFile(file);
-        assertEquals(100, again.slotOf("contra"));
-        assertEquals(102, again.slotOf("newgame"));
-        assertEquals(300, again.slotOf("tv.wanban.maze"));
-        assertEquals(302, again.slotOfApp("tv.wanban.clock"));
-        assertTrue(AppIdRegistry.isAppSlot(300));
-        assertFalse(AppIdRegistry.isAppSlot(299));
-        assertTrue(AppIdRegistry.isFcSlot(299));
-        java.io.File[] children = dir.listFiles();
-        if (children != null) for (java.io.File child : children) //noinspection ResultOfMethodCallIgnored
-            child.delete();
-        //noinspection ResultOfMethodCallIgnored
-        dir.delete();
+        assertEquals(1, duplicateWarnings.size());
+        assertTrue(duplicateWarnings.get(0).contains("duplicate source id: fc-rom"));
     }
 }

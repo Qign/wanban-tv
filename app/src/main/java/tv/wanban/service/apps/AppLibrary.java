@@ -30,7 +30,6 @@ import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.GameRegistry;
 import tv.wanban.sdk.InputActions;
 import tv.wanban.sdk.InputSpec;
-import tv.wanban.service.market.AppIdRegistry;
 import tv.wanban.service.market.MarketSources;
 import tv.wanban.service.market.SourceIndex;
 
@@ -38,7 +37,7 @@ import tv.wanban.service.market.SourceIndex;
  * C-01 §五 / E-07 §4: the mini-app market source.
  *
  * <p>Remote channel index ({@code index.json}) first, cached copy as fallback; each item
- * gets a persistent slot from {@link AppIdRegistry} and is registered as a hall
+ * is keyed by its canonical string id (C-01) and registered as a hall
  * {@link GameMetadata} so it shows up in the market grid exactly like a ROM card.
  * Installing downloads the {@code .wba} (accelerated URL first, direct raw second),
  * hands it to {@link DexInstaller}, and {@link DexRuntime} loads what is on disk.
@@ -63,14 +62,13 @@ public final class AppLibrary {
     private final File marketDir;
     private final File cacheFile;
     private final MarketSources.Source source;
-    private final AppIdRegistry registry;
     private final Handler main;
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
-    /** slot → index item. Written on the main thread only. */
-    private final Map<Integer, SourceIndex.Item> entries = new LinkedHashMap<Integer, SourceIndex.Item>();
-    private final Map<Integer, String> errors = new ConcurrentHashMap<Integer, String>();
-    private final Map<Integer, Job> jobs = new ConcurrentHashMap<Integer, Job>();
+    /** canonical id → index item. Written on the main thread only. */
+    private final Map<String, SourceIndex.Item> entries = new LinkedHashMap<String, SourceIndex.Item>();
+    private final Map<String, String> errors = new ConcurrentHashMap<String, String>();
+    private final Map<String, Job> jobs = new ConcurrentHashMap<String, Job>();
     private volatile View target;
     private volatile String lastIndexText = "";
 
@@ -85,7 +83,6 @@ public final class AppLibrary {
         this.context = app == null ? context : app;
         this.filesDir = this.context.getFilesDir();
         this.marketDir = new File(filesDir, "market");
-        this.registry = AppIdRegistry.load(this.context);
         this.main = new Handler(Looper.getMainLooper());
         MarketSources sources = MarketSources.load(this.context);
         this.source = sources.appSource();
@@ -103,45 +100,46 @@ public final class AppLibrary {
 
     public void setTarget(View view) { this.target = view; }
 
-    public boolean isApp(int slot) { return AppIdRegistry.isAppSlot(slot); }
-
-    public SourceIndex.Item item(int slot) { return entries.get(slot); }
-
-    /** Slots of every item currently in the app source, in registry order. */
-    public int[] entryIds() {
-        int[] out = new int[entries.size()];
-        int i = 0;
-        for (Integer slot : entries.keySet()) out[i++] = slot;
-        return out;
+    /** C-01：按注册元数据的 kind 判定，不再看槽位号段。 */
+    public boolean isApp(String id) {
+        GameMetadata meta = id == null ? null : GameRegistry.get().find(id);
+        return meta != null && GameMetadata.KIND_APP.equals(meta.kind);
     }
 
-    public int state(int slot) {
-        SourceIndex.Item item = item(slot);
+    public SourceIndex.Item item(String id) { return id == null ? null : entries.get(id); }
+
+    /** Canonical ids of every item currently in the app source, in manifest order. */
+    public String[] entryIds() {
+        return entries.keySet().toArray(new String[0]);
+    }
+
+    public int state(String id) {
+        SourceIndex.Item item = item(id);
         if (item == null) return HallCardText.MISSING;
-        if (jobs.containsKey(slot)) return HallCardText.DOWNLOADING;
+        if (jobs.containsKey(id)) return HallCardText.DOWNLOADING;
         if (DexInstaller.isInstalled(filesDir, item.id, item.version)) return HallCardText.READY;
-        return errors.containsKey(slot) ? HallCardText.FAILED : HallCardText.MISSING;
+        return errors.containsKey(id) ? HallCardText.FAILED : HallCardText.MISSING;
     }
 
-    public int percent(int slot) {
-        Job job = jobs.get(slot);
+    public int percent(String id) {
+        Job job = jobs.get(id);
         return job == null ? 0 : job.percent;
     }
 
-    public String error(int slot) {
-        String text = errors.get(slot);
+    public String error(String id) {
+        String text = errors.get(id);
         return text == null ? "" : text;
     }
 
-    public String cardText(int slot) {
-        SourceIndex.Item item = item(slot);
+    public String cardText(String id) {
+        SourceIndex.Item item = item(id);
         if (item == null) return "";
-        int st = state(slot);
+        int st = state(id);
         if (st == HallCardText.DOWNLOADING) {
-            return "安装中 " + Math.max(0, Math.min(99, percent(slot))) + "% · 返回键取消";
+            return "安装中 " + Math.max(0, Math.min(99, percent(id))) + "% · 返回键取消";
         }
         if (st == HallCardText.FAILED) {
-            String message = error(slot);
+            String message = error(id);
             return HallCardText.trim(message.isEmpty() ? "安装失败" : message, 14) + " · OK 重试";
         }
         if (st == HallCardText.READY) {
@@ -151,35 +149,36 @@ public final class AppLibrary {
     }
 
     /** true = ready to launch; false = install started (or already running / unavailable). */
-    public boolean prepare(int slot) {
-        SourceIndex.Item item = item(slot);
+    public boolean prepare(String id) {
+        SourceIndex.Item item = item(id);
         if (item == null) return false;
-        if (state(slot) == HallCardText.READY) return true;
-        if (jobs.containsKey(slot)) return false;
-        errors.remove(slot);
-        Job job = new Job();
-        jobs.put(slot, job);
+        if (state(id) == HallCardText.READY) return true;
+        if (jobs.containsKey(id)) return false;
+        errors.remove(id);
+        final Job job = new Job();
+        final String key = item.id;
+        jobs.put(key, job);
         pool.execute(new Runnable() {
-            @Override public void run() { runInstall(slot, item, job); }
+            @Override public void run() { runInstall(key, item, job); }
         });
         refresh();
         return false;
     }
 
-    public boolean cancel(int slot) {
-        Job job = jobs.get(slot);
+    public boolean cancel(String id) {
+        Job job = jobs.get(id);
         if (job == null) return false;
         job.cancelled = true;
         refresh();
         return true;
     }
 
-    public boolean remove(int slot) {
-        SourceIndex.Item item = item(slot);
+    public boolean remove(String id) {
+        SourceIndex.Item item = item(id);
         if (item == null) return false;
-        Job job = jobs.get(slot);
+        Job job = jobs.get(id);
         if (job != null) job.cancelled = true;
-        errors.remove(slot);
+        errors.remove(id);
         boolean deleted = DexInstaller.deleteApp(filesDir, item.id);
         refresh();
         return deleted;
@@ -187,7 +186,7 @@ public final class AppLibrary {
 
     /* ---------------- install job (background thread) ---------------- */
 
-    private void runInstall(final int slot, final SourceIndex.Item item, final Job job) {
+    private void runInstall(final String slot, final SourceIndex.Item item, final Job job) {
         String error = null;
         File part = DexInstaller.partFile(filesDir, item.id);
         try {
@@ -331,15 +330,13 @@ public final class AppLibrary {
         }
         for (String warning : index.warnings) Log.w(TAG, "index: " + warning);
         lastIndexText = text;
-        Map<Integer, SourceIndex.Item> next = new LinkedHashMap<Integer, SourceIndex.Item>();
+        Map<String, SourceIndex.Item> next = new LinkedHashMap<String, SourceIndex.Item>();
         for (SourceIndex.Item item : index.items) {
             if (item.apiVersion > SourceIndex.HOST_SDK_VERSION) continue;
-            int slot = registry.slotOfApp(item.id);
-            if (slot < 0) { Log.w(TAG, "no free slot for " + item.id); continue; }
-            SourceIndex.Item old = entries.get(slot);
+            SourceIndex.Item old = entries.get(item.id);
             if (old != null && compareVersion(old.version, item.version) > 0) continue;
-            next.put(Integer.valueOf(slot), item);
-            ensureMetadata(slot, item);
+            next.put(item.id, item);
+            ensureMetadata(item.id, item);
         }
         entries.clear();
         entries.putAll(next);
@@ -347,8 +344,8 @@ public final class AppLibrary {
         refresh();
     }
 
-    private void ensureMetadata(int slot, SourceIndex.Item item) {
-        if (GameRegistry.get().find(slot) != null) return;
+    private void ensureMetadata(String id, SourceIndex.Item item) {
+        if (GameRegistry.get().find(id) != null) return;
         int devices = GameMetadata.DEV_REMOTE | GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD;
         int required = GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM;
         int padButtons = GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM;
@@ -377,11 +374,11 @@ public final class AppLibrary {
         int layout = item.immersive() ? GameMetadata.LAYOUT_IMMERSIVE : GameMetadata.LAYOUT_CENTERED;
         GameMetadata.Pad pad = GameMetadata.pad(padButtons, confirmLabel, secondLabel,
                 GameMetadata.SECOND_KEY_NONE, "");
-        GameMetadata meta = new GameMetadata(slot, item.name, glyph(item.name), devices, layout,
-                required, null, pad);
+        GameMetadata meta = new GameMetadata(id, GameMetadata.KIND_APP, item.name, glyph(item.name),
+                devices, layout, required, null, pad);
         InputSpec spec = input != null ? input : InputSpec.fromMetadata(meta);
         GameRegistry.get().register(meta, spec);
-        Log.i(TAG, "registered app " + item.id + " at slot " + slot + " (" + item.version + ")");
+        Log.i(TAG, "registered app " + item.id + " (" + item.version + ")");
     }
 
     private static String glyph(String name) {

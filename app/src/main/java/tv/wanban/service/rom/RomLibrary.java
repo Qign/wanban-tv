@@ -14,6 +14,7 @@ import java.io.File;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.GameRegistry;
@@ -21,13 +22,12 @@ import tv.wanban.core.hall.GameCatalog;
 import tv.wanban.core.hall.HallCardText;
 import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.nes.NesHeader;
-import tv.wanban.service.market.AppIdRegistry;
 
 /**
  * A5.1 / A5.2: the white-listed FC library and the state machine behind each card.
  *
- * <p>Rows from {@code index.json} are registered into {@link GameRegistry} at ids
- * {@code 100+} so the two built-in ROMs (14 / 15) can never be shadowed. Nothing here
+ * <p>C-01：条目身份直接用清单里的字符串 slug（如 {@code contra}），不再有数字槽位与
+ * {@code 100+} 映射表；行顺序即 {@code fc-rom.json} 的 {@code items[]} 顺序。Nothing here
  * invents a capability: a card is either 未下载 / 下载中 / 就绪 / 失败, and 就绪 is only
  * reported when the file on disk matches the byte count the index promised.
  */
@@ -36,19 +36,14 @@ public final class RomLibrary {
     private static final String INDEX_ASSET = "market/fc-rom.json";
     private static final String KEY_ACCELERATOR = "rom_accelerator";
 
-    /** ids 100..299 keep the built-ins (14/15) untouched. */
-    public static final int BASE_ID = 100;
-    public static final int CAPACITY = 200;
-
     private static RomLibrary instance;
 
     private final Context context;
     private final SharedPreferences prefs;
     private final File dir;
-    private final Map<Integer, RomEntry> entries = new HashMap<Integer, RomEntry>();
-    private final Map<Integer, String> errors = new HashMap<Integer, String>();
+    private final Map<String, RomEntry> entries = new LinkedHashMap<String, RomEntry>();
+    private final Map<String, String> errors = new HashMap<String, String>();
     private final RomDownloader downloader = new RomDownloader();
-    private final AppIdRegistry slots;
     private View target;
     private String repo = "";
     private String base = "";
@@ -60,7 +55,6 @@ public final class RomLibrary {
         this.context = app == null ? context : app;
         this.prefs = this.context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
         this.dir = RomStore.dir(this.context.getFilesDir());
-        this.slots = AppIdRegistry.load(this.context);
         this.accelerator = prefs.getBoolean(KEY_ACCELERATOR, true);
         readIndex();
     }
@@ -72,10 +66,18 @@ public final class RomLibrary {
 
     public static RomLibrary get() { return instance; }
 
-    public static boolean isOnlineId(int gameId) { return gameId >= BASE_ID && gameId < BASE_ID + CAPACITY; }
+    /** C-01：是否 fc-rom 源条目（按 slug 查表，不再看号段）。 */
+    public static boolean isFc(String gameId) {
+        return instance != null && gameId != null && instance.entries.containsKey(gameId);
+    }
 
-    public static RomEntry entry(int gameId) {
-        return instance == null ? null : instance.entries.get(gameId);
+    public static RomEntry entry(String gameId) {
+        return instance == null || gameId == null ? null : instance.entries.get(gameId);
+    }
+
+    /** 全部 FC 条目 id，按清单 {@code items[]} 顺序。 */
+    public String[] ids() {
+        return entries.keySet().toArray(new String[0]);
     }
 
     public void setTarget(View view) { this.target = view; }
@@ -83,13 +85,13 @@ public final class RomLibrary {
     int count() { return entries.size(); }
 
     /** v0.2.5.9: 精选 ROM 的按键说明；不是本库条目的返回空串。 */
-    public String controls(int gameId) {
+    public String controls(String gameId) {
         RomEntry item = entries.get(gameId);
         return item == null ? "" : item.controls;
     }
 
     /** v0.2.5.9: 该条目是否人工确认过「方向键 + A 就能玩」。 */
-    boolean remotePlayable(int gameId) {
+    boolean remotePlayable(String gameId) {
         RomEntry item = entries.get(gameId);
         return item != null && item.remote;
     }
@@ -118,7 +120,7 @@ public final class RomLibrary {
             proxy = root.optString("proxy", "");
             JSONArray items = root.optJSONArray("items");
             int total = items == null ? 0 : items.length();
-            for (int i = 0; i < total && i < CAPACITY; i++) {
+            for (int i = 0; i < total; i++) {
                 JSONObject row = items.optJSONObject(i);
                 if (row == null) continue;
                 /* v0.2.5.9: controls / remote 跟着 index.json 走，遥控器可玩只在人工确认过的条目上标。 */
@@ -127,11 +129,10 @@ public final class RomLibrary {
                         row.optString("name", ""), row.optString("file", ""),
                         row.optLong("size", 0), row.optString("type", ""), row.optInt("year", 0),
                         row.optString("controls", ""), remote);
-                /* C-01 §4.4: 槽位由持久映射表给出（首启按顺序冻结 100+i），后补条目不再按下标漂移。 */
-                int id = slots.slotOfFc(item.slug, i);
-                if (id < 0) continue;
-                entries.put(id, item);
-                GameRegistry.get().register(new GameMetadata(id, item.name, item.glyph(),
+                /* C-01：身份就是清单 slug，重复 slug 只认第一条。 */
+                if (entries.containsKey(item.slug)) continue;
+                entries.put(item.slug, item);
+                GameRegistry.get().register(new GameMetadata(item.slug, GameMetadata.KIND_FC, item.name, item.glyph(),
                         GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD
                                 | (remote ? GameMetadata.DEV_REMOTE : 0),
                         GameMetadata.LAYOUT_IMMERSIVE,
@@ -151,15 +152,14 @@ public final class RomLibrary {
         }
     }
 
-    public File file(int gameId) {
+    public File file(String gameId) {
         RomEntry item = entries.get(gameId);
         return item == null ? null : RomStore.target(dir, item.file);
     }
 
-    public int state(int gameId) {
-        if (!isOnlineId(gameId)) return HallCardText.READY;
+    public int state(String gameId) {
         RomEntry item = entries.get(gameId);
-        if (item == null) return HallCardText.MISSING;
+        if (item == null) return HallCardText.READY;
         if (downloader.isRunning(gameId)) return HallCardText.DOWNLOADING;
         File file = file(gameId);
         if (RomStore.ready(file, item.bytes)) {
@@ -174,9 +174,9 @@ public final class RomLibrary {
         return errors.containsKey(gameId) ? HallCardText.FAILED : HallCardText.MISSING;
     }
 
-    public int percent(int gameId) { return downloader.percent(gameId); }
+    public int percent(String gameId) { return downloader.percent(gameId); }
 
-    public String error(int gameId) {
+    public String error(String gameId) {
         String text = errors.get(gameId);
         return text == null ? "" : text;
     }
@@ -184,7 +184,7 @@ public final class RomLibrary {
     public boolean downloading() { return downloader.busy(); }
 
     /** Second line of the card, or "" when the id is not a ROM at all. */
-    public String cardText(int gameId) {
+    public String cardText(String gameId) {
         RomEntry item = entries.get(gameId);
         if (item != null) return HallCardText.online(item, state(gameId), percent(gameId), error(gameId));
         /* v0.4.0.3: 内置 FC 已下线（NesRom.ALL 为空），没有资产内 ROM 可再生成卡片文案。 */
@@ -194,10 +194,9 @@ public final class RomLibrary {
     /**
      * true = 可以立即启动；false = 已发起下载（或正在下载 / 失败待重试），界面只刷新卡片。
      */
-    public boolean prepare(int gameId) {
-        if (!isOnlineId(gameId)) return true;
+    public boolean prepare(String gameId) {
         RomEntry item = entries.get(gameId);
-        if (item == null) return false;
+        if (item == null) return true;
         int state = state(gameId);
         if (state == HallCardText.READY) return true;
         if (downloader.isRunning(gameId)) return false;
@@ -205,7 +204,7 @@ public final class RomLibrary {
         return false;
     }
 
-    private void start(int gameId, RomEntry item) {
+    private void start(String gameId, RomEntry item) {
         File out = file(gameId);
         if (out == null) return;
         errors.remove(gameId);
@@ -216,7 +215,7 @@ public final class RomLibrary {
         refresh();
     }
 
-    public boolean cancel(int gameId) {
+    public boolean cancel(String gameId) {
         if (!downloader.isRunning(gameId)) return false;
         downloader.cancel(gameId);
         errors.remove(gameId);
@@ -229,8 +228,7 @@ public final class RomLibrary {
      * assets 里的预置 ROM 不碰；删完之后 state() 回到 MISSING，市场里那张卡仍是
      * 「未下载」，随时能重新下载，所以不需要额外的隐藏名单。
      */
-    public boolean remove(int gameId) {
-        if (!isOnlineId(gameId)) return false;
+    public boolean remove(String gameId) {
         RomEntry item = entries.get(gameId);
         if (item == null) return false;
         if (downloader.isRunning(gameId)) downloader.cancel(gameId);
@@ -249,7 +247,7 @@ public final class RomLibrary {
     /** 返回键在大厅会先走这里：只要有下载在飞，就先取消，而不是弹退出确认。 */
     public boolean cancelAll() {
         boolean any = false;
-        for (Integer id : new ArrayList<Integer>(entries.keySet())) {
+        for (String id : new ArrayList<String>(entries.keySet())) {
             if (cancel(id)) any = true;
         }
         return any;
@@ -282,7 +280,7 @@ public final class RomLibrary {
         if (!downloader.busy()) return "";
         int active = 0;
         int shown = 0;
-        for (Map.Entry<Integer, RomEntry> row : entries.entrySet()) {
+        for (Map.Entry<String, RomEntry> row : entries.entrySet()) {
             if (!downloader.isRunning(row.getKey())) continue;
             active++;
             shown = Math.max(shown, downloader.percent(row.getKey()));
@@ -294,7 +292,7 @@ public final class RomLibrary {
     private final RomDownloader.Watch watch = new RomDownloader.Watch() {
         @Override public void changed() { refresh(); }
 
-        @Override public void failed(int gameId, String error) {
+        @Override public void failed(String gameId, String error) {
             if (error != null && !error.isEmpty() && !"已取消".equals(error)) errors.put(gameId, error);
             refresh();
         }

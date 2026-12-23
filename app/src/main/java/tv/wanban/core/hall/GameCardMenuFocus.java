@@ -12,7 +12,7 @@ public final class GameCardMenuFocus implements FocusModel {
     /** 宿主回调：结果处理、关闭、重绘都交回 ArcadeView，适配器本身不碰大厅业务。 */
     public interface Host {
         /** 激活后的结果（{@link GameCardMenu#RESULT_*}）与目标游戏 id。 */
-        void activateResult(int result, int gameId);
+        void activateResult(int result, String gameId);
 
         /** 请求关闭该层（返回键 / 点面板外）。 */
         void dismiss();
@@ -54,7 +54,7 @@ public final class GameCardMenuFocus implements FocusModel {
     @Override public boolean activate(int index) {
         if (!menu.visible()) return false;
         if (index >= 0 && index < menu.count()) menu.select(index);
-        int id = menu.gameId();
+        String id = menu.gameId();
         int result = menu.activate();
         host.activateResult(result, id);
         host.changed();

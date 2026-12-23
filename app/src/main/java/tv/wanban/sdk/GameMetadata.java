@@ -65,7 +65,18 @@ public final class GameMetadata {
         return new Pad(buttons, confirm, second, secondKey, start);
     }
 
-    public final int id;
+    /** C-01：全局唯一的字符串 id（内置 Web 应用 tv.wanban.web.*、FC ROM slug、分发小应用 canonical id）。 */
+    public final String id;
+    /** 来源/类型：web（内置网页应用）/ fc（FC ROM 源）/ nes（资产内 ROM）/ app（分发小应用）。 */
+    public final String kind;
+    /** 内容类型：内置网页应用。 */
+    public static final String KIND_WEB = "web";
+    /** 内容类型：FC ROM 源（fc-rom 清单，NES 核心）。 */
+    public static final String KIND_FC = "fc";
+    /** 内容类型：随包资产内 ROM（NesRom.ALL，当前为空）。 */
+    public static final String KIND_NES = "nes";
+    /** 内容类型：wanban-apps 渠道分发的小应用（DEX/WEB/SCRIPT）。 */
+    public static final String KIND_APP = "app";
     public final String name;
     public final String icon;
     public final int devices;
@@ -80,16 +91,17 @@ public final class GameMetadata {
     /** Module slot for the L2 engine; null while the game still lives in ArcadeView. */
     public final Class<? extends GameModule> module;
 
-    /** v0.2.5.9: 内置游戏的调用点保持 8 参，说明留空、不标遥控器可玩。 */
-    public GameMetadata(int id, String name, String icon, int devices, int layout,
+    /** v0.2.5.9: 内置游戏的调用点保持 9 参，说明留空、不标遥控器可玩。 */
+    public GameMetadata(String id, String kind, String name, String icon, int devices, int layout,
                  int requiredActions, Class<? extends GameModule> module, Pad pad) {
-        this(id, name, icon, devices, layout, requiredActions, module, pad, "", false);
+        this(id, kind, name, icon, devices, layout, requiredActions, module, pad, "", false);
     }
 
-    public GameMetadata(int id, String name, String icon, int devices, int layout,
+    public GameMetadata(String id, String kind, String name, String icon, int devices, int layout,
                  int requiredActions, Class<? extends GameModule> module, Pad pad,
                  String controls, boolean remotePlayable) {
-        this.id = id;
+        this.id = id == null ? "" : id;
+        this.kind = kind == null ? "" : kind;
         this.name = name;
         this.icon = icon;
         this.devices = devices;

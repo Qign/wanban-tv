@@ -20,6 +20,7 @@ import tv.wanban.sdk.GameRegistry;
 import tv.wanban.sdk.InputActions;
 import tv.wanban.sdk.InputEvent;
 import tv.wanban.sdk.InputSpec;
+import tv.wanban.service.web.WebGameModule;
 
 /**
  * 交互协议步骤 0/1 的表驱动回归锁：
@@ -30,6 +31,9 @@ import tv.wanban.sdk.InputSpec;
  * 5) 5.1/5.2 InputRouter + FocusModel 五个界面动词。
  */
 public class InputProtocolTest {
+
+    private static final String DINO = WebGameModule.DINO_ID;
+    private static final String DEMO = "tv.wanban.demo";
 
     /* ---------------- 4.1 语义动作词表 ---------------- */
 
@@ -58,7 +62,7 @@ public class InputProtocolTest {
     /* ---------------- 4.2 设备默认表 ---------------- */
 
     @Test public void defaultDeviceTableMapsEverySourceToTheSameToken() {
-        InputSpec plain = InputSpec.fallback(1);
+        InputSpec plain = InputSpec.fallback(DINO);
         /* 键盘 */
         for (String[] row : new String[][]{
                 {"w", InputActions.MOVE_UP}, {"s", InputActions.MOVE_DOWN},
@@ -96,35 +100,31 @@ public class InputProtocolTest {
     @Test public void legacyMapTablePreservesPerGameSpecialCases() {
         /* v0.4.2：内置 Java 小游戏（3 俄罗斯方块 / 12 飞机大战 / 2 坦克大战 / 8 斗地主等）已移出主包，
            它们的专属键位覆盖（空格直落、J 开火、B 过牌）一并作废，空位走标准兜底表。 */
-        /* 俄罗斯方块：空位下空格回到默认的「确认」，不再是第二动作 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(3, KeyEvent.KEYCODE_SPACE, false));
-        assertEquals(InputActions.CONFIRM, Keymap.tokenFor(InputSpec.of(3), KeyEvent.KEYCODE_SPACE, false));
-        /* 飞机大战：空位下空格同样是默认确认 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(12, KeyEvent.KEYCODE_SPACE, false));
-        /* 坦克大战：空位下 J 不再映射为确认 */
-        assertEquals(ArcadeInput.NONE, ArcadeInput.map(2, KeyEvent.KEYCODE_J, false));
-        /* 小恐龙（9，网页封装，仍在册）：遥控器方向键上 / 键盘 W 都是确认（跳跃），其他方向不变 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_DPAD_UP, false));
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_DPAD_UP, true));
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_W, false));
-        assertEquals(KeyEvent.KEYCODE_DPAD_DOWN, ArcadeInput.map(9, KeyEvent.KEYCODE_DPAD_DOWN, false));
-        assertEquals(InputActions.CONFIRM, Keymap.tokenFor(InputSpec.of(9), KeyEvent.KEYCODE_W, false));
+        /* v0.5.0：id 改为字符串。未注册的字符串 id 一律走标准兜底表。 */
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map("retired.tetris", KeyEvent.KEYCODE_SPACE, false));
+        assertEquals(InputActions.CONFIRM, Keymap.tokenFor(InputSpec.of("retired.tetris"), KeyEvent.KEYCODE_SPACE, false));
+        /* 小恐龙（网页封装，仍在册）：遥控器方向键上 / 键盘 W 都是确认（跳跃），其他方向不变 */
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(DINO, KeyEvent.KEYCODE_DPAD_UP, false));
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(DINO, KeyEvent.KEYCODE_DPAD_UP, true));
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(DINO, KeyEvent.KEYCODE_W, false));
+        assertEquals(KeyEvent.KEYCODE_DPAD_DOWN, ArcadeInput.map(DINO, KeyEvent.KEYCODE_DPAD_DOWN, false));
+        assertEquals(InputActions.CONFIRM, Keymap.tokenFor(InputSpec.of(DINO), KeyEvent.KEYCODE_W, false));
         /* 通用键位不变 */
-        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ArcadeInput.map(9, KeyEvent.KEYCODE_A, false));
-        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_A, true));
-        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(9, KeyEvent.KEYCODE_ESCAPE, false));
-        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(9, KeyEvent.KEYCODE_P, false));
-        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_START, true));
-        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_SELECT, false));
-        assertEquals(ArcadeInput.NONE, ArcadeInput.map(9, KeyEvent.KEYCODE_BUTTON_L1, true));
+        assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ArcadeInput.map(DINO, KeyEvent.KEYCODE_A, false));
+        assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(DINO, KeyEvent.KEYCODE_BUTTON_A, true));
+        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(DINO, KeyEvent.KEYCODE_ESCAPE, false));
+        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(DINO, KeyEvent.KEYCODE_P, false));
+        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(DINO, KeyEvent.KEYCODE_BUTTON_START, true));
+        assertEquals(KeyEvent.KEYCODE_BACK, ArcadeInput.map(DINO, KeyEvent.KEYCODE_BUTTON_SELECT, false));
+        assertEquals(ArcadeInput.NONE, ArcadeInput.map(DINO, KeyEvent.KEYCODE_BUTTON_L1, true));
         /* 交互协议步骤 3：键盘 M 默认映射为 menu（旧兼容壳翻回 KEYCODE_MENU） */
-        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(9), KeyEvent.KEYCODE_M, false));
-        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(9, KeyEvent.KEYCODE_M, false));
-        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(9), KeyEvent.KEYCODE_BUTTON_X, true));
+        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(DINO), KeyEvent.KEYCODE_M, false));
+        assertEquals(KeyEvent.KEYCODE_MENU, ArcadeInput.map(DINO, KeyEvent.KEYCODE_M, false));
+        assertEquals(InputActions.MENU, Keymap.tokenFor(InputSpec.of(DINO), KeyEvent.KEYCODE_BUTTON_X, true));
     }
 
-    @Test public void nesIdRangeKeepsStandardDpadMapping() {
-        int nesId = 14;
+    @Test public void fcSlugKeepsStandardDpadMapping() {
+        String nesId = "contra";
         assertEquals(KeyEvent.KEYCODE_DPAD_UP, ArcadeInput.map(nesId, KeyEvent.KEYCODE_DPAD_UP, true));
         assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ArcadeInput.map(nesId, KeyEvent.KEYCODE_DPAD_LEFT, true));
         assertEquals(KeyEvent.KEYCODE_DPAD_CENTER, ArcadeInput.map(nesId, KeyEvent.KEYCODE_BUTTON_A, true));
@@ -135,8 +135,8 @@ public class InputProtocolTest {
     /* ---------------- 4.3 repeat 只对声明动作生效 ---------------- */
 
     @Test public void repeatOnlyAppliesToDeclaredMoves() {
-        /* v0.4.2：只有大厅（0）声明方向连发；内置 Java 小游戏移出后，它们的连发声明不再存在。 */
-        for (int game : new int[]{0}) {
+        /* v0.4.2：只有大厅（InputSpec.HALL）声明方向连发；内置 Java 小游戏移出后，它们的连发声明不再存在。 */
+        for (String game : new String[]{InputSpec.HALL}) {
             for (int key : new int[]{KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT}) {
                 assertTrue("game " + game + " should repeat direction " + key,
@@ -145,14 +145,13 @@ public class InputProtocolTest {
             assertFalse("game " + game + " confirm never repeats",
                     ArcadeInput.repeats(game, KeyEvent.KEYCODE_DPAD_CENTER));
         }
-        for (int game : new int[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 21, 22}) {
-            assertFalse("game " + game + " does not declare repeat",
-                    ArcadeInput.repeats(game, KeyEvent.KEYCODE_DPAD_UP));
+        for (GameMetadata meta : GameRegistry.get().all()) {
+            assertFalse("game " + meta.id + " does not declare repeat",
+                    ArcadeInput.repeats(meta.id, KeyEvent.KEYCODE_DPAD_UP));
         }
-        assertFalse(ArcadeInput.repeats(11, KeyEvent.KEYCODE_DPAD_UP));
-        assertFalse(ArcadeInput.repeats(6, KeyEvent.KEYCODE_DPAD_RIGHT));
+        assertFalse(ArcadeInput.repeats(DEMO, KeyEvent.KEYCODE_DPAD_UP));
 
-        InputSpec filtered = InputSpec.builder(99)
+        InputSpec filtered = InputSpec.builder(DEMO)
                 .actions(InputActions.CONFIRM, InputActions.SECONDARY, InputActions.MOVE_LEFT)
                 .repeat(InputActions.CONFIRM, InputActions.SECONDARY, InputActions.MOVE_LEFT)
                 .build();
@@ -165,7 +164,7 @@ public class InputProtocolTest {
     /* ---------------- 4.3 字段与 4.4 遥控器可玩自动派生 ---------------- */
 
     @Test public void inputSpecCarriesDeclaredFields() {
-        InputSpec spec = InputSpec.builder(700)
+        InputSpec spec = InputSpec.builder(DEMO)
                 .actions(InputActions.MOVE_LEFT, InputActions.MOVE_RIGHT, InputActions.CONFIRM)
                 .label(InputActions.CONFIRM, "发球")
                 .repeat(InputActions.MOVE_LEFT)
@@ -176,7 +175,7 @@ public class InputProtocolTest {
                 .web("pointer", "Space", "Enter")
                 .raw("nes", "A", "B")
                 .build();
-        assertEquals(700, spec.gameId());
+        assertEquals(DEMO, spec.gameId());
         assertTrue(spec.hasAction(InputActions.CONFIRM));
         assertFalse(spec.hasAction(InputActions.SECONDARY));
         assertEquals("发球", spec.label(InputActions.CONFIRM, "确认"));
@@ -195,33 +194,33 @@ public class InputProtocolTest {
     }
 
     @Test public void remotePlayableIsDerivedFromDeclaration() {
-        assertTrue(InputSpec.builder(1)
+        assertTrue(InputSpec.builder(DEMO)
                 .actions(InputActions.MOVE_LEFT, InputActions.MOVE_RIGHT, InputActions.CONFIRM, InputActions.CANCEL)
                 .build().remotePlayable());
         assertFalse("secondary 未用 keymap 显式给出遥控器键位时不判遥控器可玩",
-                InputSpec.builder(1)
+                InputSpec.builder(DEMO)
                         .actions(InputActions.MOVE_LEFT, InputActions.CONFIRM, InputActions.SECONDARY)
                         .build().remotePlayable());
         assertTrue("keymap 显式给出遥控器键位后可判可玩",
-                InputSpec.builder(1)
+                InputSpec.builder(DEMO)
                         .actions(InputActions.CONFIRM, InputActions.SECONDARY)
                         .keymap(InputActions.SECONDARY, "remote:button_x")
                         .build().remotePlayable());
         assertFalse("纯指针玩法不判遥控器可玩",
-                InputSpec.builder(1).actions(InputActions.POINTER_MOVE, InputActions.POINTER_DOWN)
+                InputSpec.builder(DEMO).actions(InputActions.POINTER_MOVE, InputActions.POINTER_DOWN)
                         .pointer("drag").build().remotePlayable());
         assertTrue("指针只是增强、仍有按键路径时可判可玩",
-                InputSpec.builder(1)
+                InputSpec.builder(DEMO)
                         .actions(InputActions.MOVE_LEFT, InputActions.MOVE_RIGHT, InputActions.CONFIRM)
                         .pointer("drag").build().remotePlayable());
         assertFalse("指针模式且没有任何按键路径时不可玩",
-                InputSpec.builder(1).actions(InputActions.CANCEL).pointer("tap").build().remotePlayable());
+                InputSpec.builder(DEMO).actions(InputActions.CANCEL).pointer("tap").build().remotePlayable());
         assertFalse("没有声明动作不可玩",
-                InputSpec.builder(1).build().remotePlayable());
+                InputSpec.builder(DEMO).build().remotePlayable());
     }
 
     @Test public void metadataDerivationAndRegistryDeclarationsLineUp() {
-        GameMetadata handheld = new GameMetadata(700, "示例", "E",
+        GameMetadata handheld = new GameMetadata(DEMO, GameMetadata.KIND_WEB, "示例", "E",
                 GameMetadata.DEV_REMOTE | GameMetadata.DEV_GAMEPAD, GameMetadata.LAYOUT_CENTERED,
                 GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM, null,
                 GameMetadata.pad(GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM, "旋转"));
@@ -235,7 +234,7 @@ public class InputProtocolTest {
         assertTrue(derived.repeat().isEmpty());
         assertTrue(derived.remotePlayable());
 
-        GameMetadata withSecond = new GameMetadata(701, "双键示例", "E",
+        GameMetadata withSecond = new GameMetadata("tv.wanban.demo2", GameMetadata.KIND_WEB, "双键示例", "E",
                 GameMetadata.DEV_REMOTE | GameMetadata.DEV_GAMEPAD, GameMetadata.LAYOUT_IMMERSIVE,
                 GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM | GameMetadata.NEED_SECOND_ACTION, null,
                 GameMetadata.pad(GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM | GameMetadata.PAD_SECOND
@@ -253,9 +252,9 @@ public class InputProtocolTest {
             assertEquals(meta.id, spec.gameId());
             assertFalse("empty actions for " + meta.name, spec.actions().isEmpty());
         }
-        assertEquals("确认", InputSpec.of(16).label(InputActions.CONFIRM, ""));
-        /* v0.4.2：移出主包的 Java 小游戏不再注册，id 永久作废 */
-        for (int retired : new int[]{1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13}) {
+        assertEquals("确认", InputSpec.of(WebGameModule.GAMES_ON_TV_ID).label(InputActions.CONFIRM, ""));
+        /* v0.4.2/v0.5.0：移出主包的内容不再注册，其字符串 id 也不应复活 */
+        for (String retired : new String[]{"tv.wanban.maze", "tv.wanban.web.tetris", "tv.wanban.java.tetris"}) {
             assertNull("已移出的 id " + retired + " 不应再注册", GameRegistry.get().find(retired));
             assertNull("已移出的 id " + retired + " 不应再有输入声明", GameRegistry.get().spec(retired));
         }
@@ -313,7 +312,7 @@ public class InputProtocolTest {
         GameCardMenu menu = new GameCardMenu();
         RecordingHost host = new RecordingHost();
         GameCardMenuFocus focus = new GameCardMenuFocus(menu, host);
-        menu.open(12);
+        menu.open(DEMO);
         assertEquals(3, focus.count());
         assertEquals(GameCardMenu.ACT_ENTER, focus.focus());
 
@@ -331,7 +330,7 @@ public class InputProtocolTest {
         focus.focus(GameCardMenu.ACT_ENTER);
         assertTrue(focus.activate(focus.focus()));
         assertEquals(GameCardMenu.RESULT_ENTER, host.result);
-        assertEquals(12, host.gameId);
+        assertEquals(DEMO, host.gameId);
 
         /* 指针命中原有几何 */
         float x = GameCardMenu.buttonLeft(2, 3) + GameCardMenu.BTN_W / 2f;
@@ -340,7 +339,7 @@ public class InputProtocolTest {
         assertEquals(-1, focus.hit(10f, 10f));
 
         /* 退出确认态只有两个按钮，命中与数量跟着变 */
-        menu.open(12);
+        menu.open(DEMO);
         menu.move(1);
         menu.activate();
         assertEquals(2, focus.count());
@@ -351,7 +350,7 @@ public class InputProtocolTest {
         assertTrue(host.dismissed);
 
         /* 与 InputRouter 联通：方向 → NAV，确认 → ACTIVATE */
-        menu.open(12);
+        menu.open(DEMO);
         InputRouter router = new InputRouter();
         assertTrue(router.route(InputEvent.key(InputActions.MOVE_LEFT, InputEvent.DOWN, "remote", 1), focus));
         assertEquals(GameCardMenu.ACT_FAVORITE, menu.index());
@@ -363,10 +362,11 @@ public class InputProtocolTest {
     }
 
     private static final class RecordingHost implements GameCardMenuFocus.Host {
-        int result = -1, gameId = -1, changed;
+        int result = -1, changed;
+        String gameId = "";
         boolean dismissed;
 
-        @Override public void activateResult(int result, int gameId) {
+        @Override public void activateResult(int result, String gameId) {
             this.result = result;
             this.gameId = gameId;
         }

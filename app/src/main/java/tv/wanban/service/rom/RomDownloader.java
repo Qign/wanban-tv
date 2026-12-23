@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
 final class RomDownloader {
     interface Watch {
         void changed();
-        void failed(int gameId, String error);
+        void failed(String gameId, String error);
     }
 
     private static final int CONNECT_TIMEOUT = 12000;
@@ -34,14 +34,14 @@ final class RomDownloader {
     private static final long MIN_BYTES = 1024L;
 
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
-    private final Set<Integer> running = Collections.synchronizedSet(new HashSet<Integer>());
-    private final Set<Integer> cancelled = Collections.synchronizedSet(new HashSet<Integer>());
-    private final Map<Integer, Integer> percent = Collections.synchronizedMap(new HashMap<Integer, Integer>());
+    private final Set<String> running = Collections.synchronizedSet(new HashSet<String>());
+    private final Set<String> cancelled = Collections.synchronizedSet(new HashSet<String>());
+    private final Map<String, Integer> percent = Collections.synchronizedMap(new HashMap<String, Integer>());
     private volatile String lastError = "";
 
-    boolean isRunning(int gameId) { return running.contains(gameId); }
+    boolean isRunning(String gameId) { return running.contains(gameId); }
 
-    int percent(int gameId) {
+    int percent(String gameId) {
         Integer value = percent.get(gameId);
         return value == null ? 0 : value;
     }
@@ -50,13 +50,13 @@ final class RomDownloader {
 
     String lastError() { return lastError; }
 
-    void cancel(int gameId) {
+    void cancel(String gameId) {
         if (!running.contains(gameId)) return;
         cancelled.add(gameId);
     }
 
     /** Starts {@code gameId}; a second call while it is in flight is ignored. */
-    void start(final int gameId, final String primary, final String fallback, final File target,
+    void start(final String gameId, final String primary, final String fallback, final File target,
                final long expected, final Watch watch) {
         if (running.contains(gameId)) return;
         running.add(gameId);
@@ -96,7 +96,7 @@ final class RomDownloader {
         });
     }
 
-    private void transfer(int gameId, String url, File target, long expected) throws IOException {
+    private void transfer(String gameId, String url, File target, long expected) throws IOException {
         File dir = target.getParentFile();
         if (dir != null && !dir.exists()) dir.mkdirs();
         File part = RomStore.part(target);

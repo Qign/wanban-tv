@@ -25,21 +25,21 @@ import tv.wanban.service.web.WebGameModule;
 public class V0254ChangesTest {
 
     @Test public void flappyBirdIsRetiredAndNeverReused() {
-        assertEquals("17 号永久作废", 17, WebGameModule.RETIRED_ID);
-        assertTrue(WebGameModule.isRetired(17));
-        assertArrayEquals("网页栏目为小恐龙 / GamesOnTV / Surf / 快手（v0.4.0 已下线快手web、抖音web；"
-                        + "v0.4.0.1 新增 21 快手 PC 版；v0.4.0.3 新增 22 节奏接物 · TV 离线内置 H5）",
-                new int[]{9, 16, 18, 21, 22}, WebGameModule.ids());
-        assertFalse("17 不能再被当成网页游戏打开", WebGameModule.isWeb(17));
-        assertFalse("17 不能再走 NES 路由", NesGameModule.isNes(17));
-        assertNull("大厅里不该再有 Flappy Bird 的卡片", GameRegistry.get().find(17));
+        /* v0.5.0：id 改为字符串，旧数字号段与 isRetired 一起删除；下线的 id 只是不在册。 */
+        assertArrayEquals("网页栏目为小恐龙 / GamesOnTV / Surf / 快手 / 节奏接物",
+                new String[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
+                        WebGameModule.SURF_ID, WebGameModule.KUAISHOU_ID, WebGameModule.RHYTHM_TV_ID},
+                WebGameModule.ids());
+        assertFalse("下线的 Flappy 不能再被当成网页游戏打开", WebGameModule.isWeb("tv.wanban.web.flappy"));
+        assertFalse("下线的 Flappy 不能再走 NES 路由", NesGameModule.isNes("tv.wanban.web.flappy"));
+        assertNull("大厅里不该再有 Flappy Bird 的卡片", GameRegistry.get().find("tv.wanban.web.flappy"));
     }
 
     @Test public void hallLostExactlyOneSlot() {
         /* v0.4.0.3：上界到 22（节奏接物），作废 17 / 19 / 20，加上下线的内置 FC 14 / 15，实际 17 行。
            v0.4.0.5：10 迷宫追逐移出宿主（改为 wanban-apps 渠道 DEX 小应用），实际 16 行。
            v0.4.2：内置 Java 小游戏 1-8 / 11-13 整体移出主包，只剩 5 款网页应用（9 / 16 / 18 / 21 / 22）。 */
-        assertEquals(22, HallConsistencyCheck.EXPECTED_COUNT);
+        assertEquals(HallConsistencyCheck.EXPECTED_ROWS, 5);
         assertEquals(5, GameCatalog.slots());
         assertEquals(5, GameRegistry.get().all().size());
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
@@ -49,28 +49,30 @@ public class V0254ChangesTest {
         HallModel hall = new HallModel(null);
         assertEquals("v0.4.0.3 默认收藏 3 款在线网页应用 + 1 款离线内置游戏", 4,
                 hall.favorites().size());
-        for (int id : new int[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
+        for (String id : new String[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
                 WebGameModule.SURF_ID, WebGameModule.RHYTHM_TV_ID}) {
             assertTrue("收藏里缺少 " + id, hall.isFavorite(id));
         }
-        assertFalse(hall.isFavorite(17));
-        assertFalse("已移出的五子棋当然不是默认收藏", hall.isFavorite(6));
-        assertEquals("9,16,18,22", hall.persist());
+        assertFalse(hall.isFavorite("tv.wanban.web.flappy"));
+        assertFalse("已移出的五子棋当然不是默认收藏", hall.isFavorite("tv.wanban.java.gomoku"));
+        assertEquals("tv.wanban.web.dino,tv.wanban.web.gamesontv,tv.wanban.web.surf,tv.wanban.web.rhythm-tv",
+                hall.persist());
     }
 
-    @Test public void upgradeFromTheFourTitleDefaultDropsTheRetiredId() {
-        HallModel hall = new HallModel("9,16,17,18");
-        assertTrue("0.2.5.3 的默认收藏算用户没动过",
-                HallModel.isLegacyDefault("9,16,17,18"));
-        assertEquals("升级按当前默认重写：9 / 16 / 18 / 22", 4, hall.favorites().size());
-        assertFalse("升级后 17 必须消失", hall.isFavorite(17));
-    }
-
-    @Test public void aShelfThatStillHolds17IsCleanedOnRead() {
-        HallModel hall = new HallModel("17,18");
-        assertEquals("用户自己勾过的收藏保留，但作废的 17 要被剔掉", 1, hall.favorites().size());
+    @Test public void favoritesRoundTripAsStringIds() {
+        /* C-01：收藏存字符串 id 逗号串；内测期不做旧 int 串迁移。 */
+        HallModel hall = new HallModel("tv.wanban.web.surf,tv.wanban.maze");
+        assertEquals(2, hall.favorites().size());
         assertTrue(hall.isFavorite(WebGameModule.SURF_ID));
-        assertFalse(hall.isFavorite(17));
+        assertTrue("尚未安装/注册的小应用 id 也照存，由展示层过滤", hall.isFavorite("tv.wanban.maze"));
+        assertFalse(hall.isFavorite(WebGameModule.DINO_ID));
+        assertEquals("tv.wanban.web.surf,tv.wanban.maze", hall.persist());
+    }
+
+    @Test public void emptyStoredFavoritesStayEmpty() {
+        HallModel hall = new HallModel("");
+        assertTrue("用户清空过收藏要尊重为空", hall.favorites().isEmpty());
+        assertFalse(hall.isFavorite(WebGameModule.SURF_ID));
     }
 
     @Test public void threeWebGamesKeepTheirOwnConfirmKeys() {

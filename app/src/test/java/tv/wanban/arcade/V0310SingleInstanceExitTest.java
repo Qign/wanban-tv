@@ -32,40 +32,44 @@ import tv.wanban.core.lifecycle.SingleInstanceGuard;
  */
 public class V0310SingleInstanceExitTest {
 
+    /** 任意网页应用的字符串 id（v0.5.0：id 为字符串）。 */
+    private static final String APP_A = "tv.wanban.web.surf";
+    private static final String APP_B = "tv.wanban.web.gamesontv";
+
     @After public void tearDown() {
         SingleInstanceGuard.reset();
     }
 
     @Test public void theSameWebAppIsNeverOpenedTwice() {
         SingleInstanceGuard.reset();
-        assertFalse("冷启动时没有任何网页容器", SingleInstanceGuard.webAlreadyOpen(19));
+        assertFalse("冷启动时没有任何网页容器", SingleInstanceGuard.webAlreadyOpen(APP_A));
 
-        SingleInstanceGuard.openWeb(19);
-        assertTrue("已经开着就必须被拦下", SingleInstanceGuard.webAlreadyOpen(19));
-        assertFalse("不同的网页应用仍允许打开", SingleInstanceGuard.webAlreadyOpen(16));
-        assertEquals(19, SingleInstanceGuard.openWebGame());
+        SingleInstanceGuard.openWeb(APP_A);
+        assertTrue("已经开着就必须被拦下", SingleInstanceGuard.webAlreadyOpen(APP_A));
+        assertFalse("不同的网页应用仍允许打开", SingleInstanceGuard.webAlreadyOpen(APP_B));
+        assertEquals(APP_A, SingleInstanceGuard.openWebGame());
     }
 
     @Test public void closingTheContainerLetsItOpenAgain() {
         SingleInstanceGuard.reset();
-        SingleInstanceGuard.openWeb(19);
-        SingleInstanceGuard.closeWeb(19);
-        assertFalse("关掉之后必须能再次进入", SingleInstanceGuard.webAlreadyOpen(19));
-        assertEquals(0, SingleInstanceGuard.openWebGame());
+        SingleInstanceGuard.openWeb(APP_A);
+        SingleInstanceGuard.closeWeb(APP_A);
+        assertFalse("关掉之后必须能再次进入", SingleInstanceGuard.webAlreadyOpen(APP_A));
+        assertEquals("", SingleInstanceGuard.openWebGame());
 
-        SingleInstanceGuard.closeWeb(19); // 重复注销不能把计数压成负数
-        SingleInstanceGuard.openWeb(16);
-        SingleInstanceGuard.closeWeb(19); // gameId 对不上时不误伤
-        assertTrue("错配的注销不能抹掉别的网页应用", SingleInstanceGuard.webAlreadyOpen(16));
+        SingleInstanceGuard.closeWeb(APP_A); // 重复注销不能把计数压成负数
+        SingleInstanceGuard.openWeb(APP_B);
+        SingleInstanceGuard.closeWeb(APP_A); // gameId 对不上时不误伤
+        assertTrue("错配的注销不能抹掉别的网页应用", SingleInstanceGuard.webAlreadyOpen(APP_B));
     }
 
     @Test public void repeatedOpenNeverStacksMoreThanOneContainer() {
         SingleInstanceGuard.reset();
-        SingleInstanceGuard.openWeb(19);
-        SingleInstanceGuard.openWeb(19);
-        SingleInstanceGuard.closeWeb(19);
+        SingleInstanceGuard.openWeb(APP_A);
+        SingleInstanceGuard.openWeb(APP_A);
+        SingleInstanceGuard.closeWeb(APP_A);
         assertFalse("重复登记后一次关闭就要彻底清空，否则大厅会发现卡片点不开",
-                SingleInstanceGuard.webAlreadyOpen(19));
+                SingleInstanceGuard.webAlreadyOpen(APP_A));
     }
 
     @Test public void exitChainClosesEverythingInTheRightOrder() {

@@ -58,14 +58,14 @@ public class PadAndPauseTest {
     }
 
     @Test public void gamesThatDeclareNothingStayPointerOnly() {
-        GameMetadata noKeys = new GameMetadata(99, "鼠标示例", "M",
+        GameMetadata noKeys = new GameMetadata("test.pointer", GameMetadata.KIND_WEB, "鼠标示例", "M",
                 GameMetadata.DEV_REMOTE | GameMetadata.DEV_MOUSE, GameMetadata.LAYOUT_CENTERED,
                 GameMetadata.NEED_CONFIRM, null, null);
         assertTrue(noKeys.pad.empty());
         assertTrue(noKeys.touchOnly());
         assertFalse(noKeys.declares(GameMetadata.PAD_DPAD));
 
-        GameMetadata dpadOnly = new GameMetadata(98, "只吃方向", "D",
+        GameMetadata dpadOnly = new GameMetadata("test.dpad", GameMetadata.KIND_WEB, "只吃方向", "D",
                 GameMetadata.DEV_REMOTE, GameMetadata.LAYOUT_CENTERED,
                 GameMetadata.NEED_DPAD, null, GameMetadata.pad(GameMetadata.PAD_DPAD, ""));
         assertFalse(dpadOnly.touchOnly());

@@ -185,7 +185,7 @@ public class V0267ChangesTest {
 
     @Test public void tabFocusDoesNotLeakIntoCardFocus() {
         String view = read(ARCADE_VIEW);
-        String card = methodBody(view, "private void drawHallCard(Canvas c, int index, int gameId)");
+        String card = methodBody(view, "private void drawHallCard(Canvas c, int index, String gameId)");
         assertTrue("tab 有焦点时卡片不再画焦点，避免双重焦点", card.contains("!hall.tabFocused()"));
     }
 

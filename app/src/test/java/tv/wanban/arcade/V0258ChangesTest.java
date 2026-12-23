@@ -20,9 +20,13 @@ import tv.wanban.service.nes.NesGameModule;
  */
 public class V0258ChangesTest {
 
+    private static final String ID = "tv.wanban.web.dino";
+    /** FC 清单里的字符串 id（v0.5.0 起不再有 FIRST_ID 号段）。 */
+    private static final String FC_ID = "contra";
+
     @Test public void removeNeedsExplicitSecondConfirm() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(1);
+        menu.open(ID);
         menu.move(1); // 进入游戏 -> 移除游戏
         assertEquals("第一次按 OK 只切确认态，不许直接删",
                 GameCardMenu.RESULT_NONE, menu.activate());
@@ -31,7 +35,7 @@ public class V0258ChangesTest {
 
     @Test public void confirmFocusLandsOnRemoveButton() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(1);
+        menu.open(ID);
         menu.move(1);
         menu.activate();
         assertEquals("确认态默认焦点必须在「确定移除」，再按一次 OK 就该真删",
@@ -40,7 +44,7 @@ public class V0258ChangesTest {
 
     @Test public void cancelLeavesConfirmStateButKeepsMenu() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(1);
+        menu.open(ID);
         menu.move(1);
         menu.activate();
         menu.move(1); // 焦点右移到「取消」
@@ -52,7 +56,7 @@ public class V0258ChangesTest {
 
     @Test public void confirmRemovalAlsoResetsState() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(1);
+        menu.open(ID);
         menu.move(1);
         menu.activate();
         assertEquals(GameCardMenu.RESULT_CONFIRM_REMOVE, menu.activate());
@@ -61,17 +65,17 @@ public class V0258ChangesTest {
 
     @Test public void padMenuStartsWithEnterFocused() {
         GameCardMenu menu = new GameCardMenu();
-        menu.open(1);
+        menu.open(ID);
         assertEquals("开场焦点在「进入游戏」，误触不会删档", "进入游戏", menu.label(1, false));
     }
 
     @Test public void nesDpadStillMapsToDpadForPanel() {
         assertEquals("NES 屏的手柄十字键必须原样给 DPAD_UP，暂停面板靠它移动",
                 KeyEvent.KEYCODE_DPAD_UP,
-                ArcadeInput.map(NesGameModule.FIRST_ID, KeyEvent.KEYCODE_DPAD_UP, true));
+                ArcadeInput.map(FC_ID, KeyEvent.KEYCODE_DPAD_UP, true));
         assertEquals(KeyEvent.KEYCODE_DPAD_LEFT,
-                ArcadeInput.map(NesGameModule.FIRST_ID, KeyEvent.KEYCODE_DPAD_LEFT, true));
+                ArcadeInput.map(FC_ID, KeyEvent.KEYCODE_DPAD_LEFT, true));
         assertEquals("A 键在面板上等同 OK", KeyEvent.KEYCODE_DPAD_CENTER,
-                ArcadeInput.map(NesGameModule.FIRST_ID, KeyEvent.KEYCODE_BUTTON_A, true));
+                ArcadeInput.map(FC_ID, KeyEvent.KEYCODE_BUTTON_A, true));
     }
 }

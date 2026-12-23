@@ -11,34 +11,39 @@ import android.graphics.Typeface;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import tv.wanban.sdk.GameMetadata;
 import tv.wanban.core.hall.GameCatalog;
-import tv.wanban.core.ui.UiTokens;
-import tv.wanban.core.ui.GameViewport;
+import tv.wanban.sdk.GameMetadata;
 
 /**
  * Platform level virtual buttons for a phone that runs the APK standalone.
  *
- * <p>B1: active only when there is no television feature and the UI mode is not
- * television, i.e. exactly the phone install that has no remote or gamepad.
- * B2: the rendered keys come from {@link GameMetadata.Pad} — the per-game
- * capability declaration — so an NES game shows the cross pad plus A/B/START/
- * SELECT and never an X or a Y, a mouse game shows nothing, and no code path
- * switches on the game id any more. B4: the cross pad is laid out and
- * hit-tested before the action buttons, every button is labelled with the
- * action it performs, several pointers can hold a direction and an action at
- * once, and each press is injected into {@link ArcadeInput} through the same
- * key path the hardware buttons use.
+ * <p>v0.4: 虚拟按键浮层不再受游戏 viewport 约束，直接铺满屏幕。所有坐标用
+ * {@link #updateLayout} 按短边基准 + 系统安全区推导出来，避免黑边 + 旧设计空间
+ * 双倍缩进导致按键靠里。
  *
- * <p>v0.2.5.1: 方向键区域整体放大（手指更容易按中），并且多了一种"摇杆"样式：
- * 一个圆盘 + 可拖动的摇杆头，按角度同时给出上下左右里的 1~2 个方向，即八向。
- * 样式存在 wanban_local 里，暂停面板的"虚拟按键"项负责切换。
+ * <p>短边基准：{@code unit = min(w, h) / 720}。旧 1280×720 设计空间里的像素值
+ * 直接当成"基准值"，乘 unit 就是新屏幕上的长度。位置全部由 inset 推导——左右
+ * 上下四边 inset = max(6% 短边, 系统安全区 + 8dp)，横屏挖孔不对称也能跟着走。
+ *
+ * <p>v0.4 修正（横屏真机几何）：
+ * <ul>
+ *   <li>十字键纵向按<b>屏高</b>取比例（{@code DPAD_BOTTOM_RATIO = 0.24}）。App 锁横屏时
+ *       shortSide 就是屏高，旧值 0.36 会把十字键顶到屏幕中线附近。</li>
+ *   <li>A/B 之间留显式间隙 {@code SECOND_GAP}（16 基准单位 ≈ 6dp）。旧公式
+ *       {@code 2*confirmR + secondR} 让两圆水平方向正好相切，只靠 18u 的 Y 差拉开，
+ *       实测间隙不到 1px，描边直接叠在一起。</li>
+ *   <li>摇杆只保留 {@code joyDead} 一个死区，去掉 35% 半径的二次门槛；回死区时杆头回中。</li>
+ * </ul>
+ *
+ * <p>坐标系：{@link #handleTouch} 与 {@link #draw} 都吃<b>屏幕物理像素</b>，宿主必须在
+ * viewport 变换之外（还原之后）绘制，否则会被二次缩放/平移。
+ *
+ * <p>A/B 底边保护：{@code A_CY = max(18% 短边, insetBottom + R_A + 8dp)}，
+ * B 同理。防全面屏手势条压到按键下边缘。
  */
 public final class VirtualPadInput {
     /** Injects a virtual press back into the view's key path. */
@@ -52,39 +57,78 @@ public final class VirtualPadInput {
 
     private static final int NONE = 0;
 
-    // 1280 x 720 design space. v0.2.5.1: 十字键再放大一档（键 72 -> 96，臂 78 -> 100），
-    // 左边缘 52px、下边缘 608px，仍在安全边距内。
-    public static final float DPAD_CX = 200, DPAD_CY = 460, ARM = 100, KEY = 96;
-    static final float JOY_R = 132, JOY_THUMB = 56, JOY_DEAD = 16;
-    /**
-     * v0.2.5.5: 摇杆只在底盘这一片区域里生效。以前 stickKeys 对全屏任何坐标都算方向，
-     * 手指按右侧 A 键时离心距被判成"右下方 + 满偏"，于是 A 永远按不到、只剩拖摇杆。
-     */
-    static final float JOY_SLOP = 28;
-    /** 八向扇区的切换滞回角，手指在分界线上抖动时方向不会来回跳。 */
-    static final float JOY_HYST_DEG = 8;
-    /* v0.3.0（I 板）：按 UI-v4 黄金区原则重排——A/B 往右贴到拇指自然落点，
-       START/SELECT 上移到右上低频位，不再占拇指高频区。 */
-    public static final float CONFIRM_X = 1168, CONFIRM_Y = 596, CONFIRM_R = 62;
-    public static final float START_X = 1156, START_Y = 356, START_R = 40;
-    public static final float SELECT_X = 1024, SELECT_Y = 358, SELECT_R = 38;
-    public static final float SECOND_X = 1042, SECOND_Y = 648, SECOND_R = 50;
+    /* ---- 布局常量（短边比例 / dp） ---- */
 
-    /* v0.3.0（I 板）：按键底色/描边/文字全部走 UiTokens，旧绿灰字面量清零。 */
+    /** 基础美学边距：短边 6%。 */
+    private static final float BASE_INSET_RATIO = 0.06f;
+    /** inset 与系统安全区之间的余量。 */
+    private static final float INSET_GAP_DP = 8f;
+    /** A/B 与底部手势区之间的余量。 */
+    private static final float AB_PAD_DP = 8f;
+
+    /** 十字键单键（720 基准值）。 */
+    private static final float DPAD_KEY = 96f;
+    /** 十字键臂长（中心到单键中心）。 */
+    private static final float DPAD_ARM = 100f;
+    /** 十字键中心距底：屏高 24%（横屏 shortSide==屏高；按屏高算竖屏也不会贴中线）。 */
+    private static final float DPAD_BOTTOM_RATIO = 0.24f;
+
+    /** A 键（confirm）半径。 */
+    private static final float CONFIRM_RADIUS = 62f;
+    /** B 键（second）半径。 */
+    private static final float SECOND_RADIUS = 50f;
+    /** A/B 两圆之间的显式间隙（基准值），避免描边相切、误触。 */
+    private static final float SECOND_GAP = 16f;
+    /** START 半径。 */
+    private static final float START_RADIUS = 40f;
+    /** SELECT 半径。 */
+    private static final float SELECT_RADIUS = 38f;
+
+    /** A 键中心距底：短边 18%。受底边保护公式修正。 */
+    private static final float CONFIRM_BOTTOM_RATIO = 0.18f;
+    /** B 键中心距底：短边 13%。受底边保护公式修正。 */
+    private static final float SECOND_BOTTOM_RATIO = 0.13f;
+    /** START/SELECT 中心距顶：短边 20%。 */
+    private static final float START_TOP_RATIO = 0.20f;
+    /** SELECT 与 START 之间的间隙。 */
+    private static final float SELECT_GAP_RATIO = 0.035f;
+
+    /** 摇杆底盘半径。 */
+    private static final float JOY_RADIUS = 132f;
+    /** 摇杆杆头半径。 */
+    private static final float JOY_THUMB_RADIUS = 56f;
+    /** 摇杆死区半径。 */
+    private static final float JOY_DEAD_RADIUS = 16f;
+    /** 摇杆底盘容差（手指落在底盘外这个距离内仍算摇杆）。 */
+    private static final float JOY_SLOP = 28f;
+
+    /* ---- 视觉 tokens ---- */
     private static final int FILL = PAD_FILL, FILL_DOWN = PAD_FILL_ON, EDGE = PAD_EDGE;
     private static final int LABEL = TEXT_PRIMARY, LABEL_DIM = TEXT_SECONDARY;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Map<Integer, int[]> pointers = new HashMap<>();
 
-    /** v0.2.5.5: 摇杆当前扇区（-1 为居中），用于八向滞回；以及摇杆头实际跟手坐标。 */
+    /** 摇杆当前扇区（-1 为居中），用于八向滞回；以及摇杆头实际跟手坐标。 */
     private int stickSector = -1;
     private final float[] stickPoint = {-1f, -1f};
 
     private boolean enabled;
-    private int gameId;
+    private String gameId = "";
     public int mode = MODE_DPAD;
     private GameMetadata.Pad pad = GameMetadata.pad(0, "");
+
+    /* ---- 布局缓存，由 updateLayout 填充 ---- */
+    private boolean layoutReady;
+    private int screenW, screenH;
+    private float shortSide, unit;
+    private float insetLeft, insetRight, insetTop, insetBottom;
+    private float dpadCx, dpadCy, keySize, arm;
+    private float confirmX, confirmY, confirmR;
+    private float secondX, secondY, secondR;
+    private float startX, startY, startR;
+    private float selectX, selectY, selectR;
+    private float joyR, joyThumb, joyDead, joySlop;
 
     /** True only for a standalone phone install: phone UI mode, touch screen, no television. */
     public static boolean shouldActivate(Context context) {
@@ -96,6 +140,81 @@ public final class VirtualPadInput {
         boolean televisionUi = uiMode == Configuration.UI_MODE_TYPE_TELEVISION;
         boolean touch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
         return touch && !television && !televisionUi;
+    }
+
+    /**
+     * v0.4: 宿主 View（ArcadeView）在 onSizeChanged / onApplyWindowInsets 时调用。
+     * 所有坐标在这里一次性算好，后续 handleTouch / draw 都读缓存字段。
+     *
+     * <p>布局变化会清掉按住的指针，调用方拿不到 sink 时应在调用前自行
+     * {@link #releaseAll}，或者直接用带 sink 的重载，避免按键卡住。
+     *
+     * @param width/height 屏幕物理像素（View.onSizeChanged 直接给的）
+     * @param density      display density（用于 dp→px）
+     * @param safeLeft/Right/Top/Bottom 系统安全区像素值，来自
+     *                     {@code WindowInsets.getInsets(Type.systemGestures() | Type.displayCutout())}，
+     *                     调用方自己取，本类不依赖 WindowInsets API
+     */
+    public void updateLayout(int width, int height, float density,
+                             int safeLeft, int safeRight, int safeTop, int safeBottom) {
+        updateLayout(width, height, density, safeLeft, safeRight, safeTop, safeBottom, null);
+    }
+
+    /**
+     * 带 sink 的重载：布局变化前先把仍按住的虚拟键全部抬起，再清指针。
+     * 用于 onSizeChanged / onApplyWindowInsets（inset 可能异步到达，刷新时手指还按在键上）。
+     */
+    public void updateLayout(int width, int height, float density,
+                             int safeLeft, int safeRight, int safeTop, int safeBottom, Sink sink) {
+        if (width <= 0 || height <= 0) return;
+        screenW = width;
+        screenH = height;
+        shortSide = Math.min(width, height);
+        unit = shortSide / 720f;
+        float gap = INSET_GAP_DP * density;
+        float abPad = AB_PAD_DP * density;
+
+        float base = BASE_INSET_RATIO * shortSide;
+        insetLeft = Math.max(base, safeLeft + gap);
+        insetRight = Math.max(base, safeRight + gap);
+        insetTop = Math.max(base, safeTop + gap);
+        insetBottom = Math.max(base, safeBottom + gap);
+
+        keySize = DPAD_KEY * unit;
+        arm = DPAD_ARM * unit;
+        confirmR = CONFIRM_RADIUS * unit;
+        secondR = SECOND_RADIUS * unit;
+        startR = START_RADIUS * unit;
+        selectR = SELECT_RADIUS * unit;
+        joyR = JOY_RADIUS * unit;
+        joyThumb = JOY_THUMB_RADIUS * unit;
+        joyDead = JOY_DEAD_RADIUS * unit;
+        joySlop = JOY_SLOP * unit;
+
+        /* 十字键：贴左 inset + 臂长 + 半键宽；纵向按屏高取比例（横屏 shortSide==屏高） */
+        dpadCx = insetLeft + arm + keySize / 2f;
+        dpadCy = screenH - insetBottom - DPAD_BOTTOM_RATIO * screenH;
+
+        /* A 键：贴右 inset + 半径；Y 位置取"18% 短边"与"手势区保护"的较大者 */
+        confirmX = screenW - insetRight - confirmR;
+        confirmY = screenH - Math.max(CONFIRM_BOTTOM_RATIO * shortSide,
+                insetBottom + confirmR + abPad);
+
+        /* B 键：A 键左侧，两圆之间留 SECOND_GAP；同样受底边保护 */
+        secondX = confirmX - confirmR - secondR - SECOND_GAP * unit;
+        secondY = screenH - Math.max(SECOND_BOTTOM_RATIO * shortSide,
+                insetBottom + secondR + abPad);
+
+        /* START/SELECT：右上角低频位 */
+        startX = screenW - insetRight - startR;
+        startY = insetTop + START_TOP_RATIO * shortSide;
+        selectX = startX - startR - selectR - SELECT_GAP_RATIO * shortSide;
+        selectY = startY;
+
+        layoutReady = true;
+        if (sink != null) releaseAll(sink);
+        else pointers.clear();
+        resetStick();
     }
 
     public void setEnabled(boolean enabled) {
@@ -118,19 +237,19 @@ public final class VirtualPadInput {
 
     public void toggleMode() { setMode(mode == MODE_JOYSTICK ? MODE_DPAD : MODE_JOYSTICK); }
 
-    /** Takes the declared pad of a game; the hall (0) and pointer games keep touch only. */
-    public void configure(int gameId) {
-        this.gameId = gameId;
+    /** Takes the declared pad of a game; the hall (empty id) and pointer games keep touch only. */
+    public void configure(String gameId) {
+        this.gameId = gameId == null ? "" : gameId;
         pointers.clear();
-        GameMetadata metadata = GameCatalog.meta(gameId);
-        pad = (gameId <= 0 || metadata == null || metadata.touchOnly())
+        GameMetadata metadata = GameCatalog.meta(this.gameId);
+        pad = (this.gameId.isEmpty() || metadata == null || metadata.touchOnly())
                 ? GameMetadata.pad(0, "")
                 : metadata.pad;
     }
 
     boolean isVisible() {
-        if (!enabled || gameId <= 0 || pad.empty()) return false;
-        return true;   // B3: pointer games declare no keys, so they never draw a pad
+        if (!enabled || !layoutReady || gameId == null || gameId.isEmpty() || pad.empty()) return false;
+        return true;
     }
 
     /** Declared key bits, for the self check and the unit tests. */
@@ -157,68 +276,66 @@ public final class VirtualPadInput {
         if (!isVisible()) return new int[0];
         if (declares(GameMetadata.PAD_DPAD)) {
             if (mode == MODE_JOYSTICK) {
-                /* v0.2.5.5: 只有落在底盘范围内的手指才当摇杆，右侧动作键不再被误判成拖摇杆。 */
                 if (stickArea(x, y)) {
                     int[] stick = stickKeys(x, y);
                     if (stick.length > 0) return stick;
-                    /* 底盘里的死区：消费掉但不注入方向，也不再往下落到别的按钮。 */
+                    /* 底盘里的死区：消费掉但不注入方向。 */
                     return new int[0];
                 }
             } else {
-                if (box(x, y, DPAD_CX, DPAD_CY - ARM, KEY, KEY)) return new int[]{KeyEvent.KEYCODE_DPAD_UP};
-                if (box(x, y, DPAD_CX, DPAD_CY + ARM, KEY, KEY)) return new int[]{KeyEvent.KEYCODE_DPAD_DOWN};
-                if (box(x, y, DPAD_CX - ARM, DPAD_CY, KEY, KEY)) return new int[]{KeyEvent.KEYCODE_DPAD_LEFT};
-                if (box(x, y, DPAD_CX + ARM, DPAD_CY, KEY, KEY)) return new int[]{KeyEvent.KEYCODE_DPAD_RIGHT};
+                if (box(x, y, dpadCx, dpadCy - arm, keySize, keySize)) return new int[]{KeyEvent.KEYCODE_DPAD_UP};
+                if (box(x, y, dpadCx, dpadCy + arm, keySize, keySize)) return new int[]{KeyEvent.KEYCODE_DPAD_DOWN};
+                if (box(x, y, dpadCx - arm, dpadCy, keySize, keySize)) return new int[]{KeyEvent.KEYCODE_DPAD_LEFT};
+                if (box(x, y, dpadCx + arm, dpadCy, keySize, keySize)) return new int[]{KeyEvent.KEYCODE_DPAD_RIGHT};
             }
         }
-        if (declares(GameMetadata.PAD_CONFIRM) && circle(x, y, CONFIRM_X, CONFIRM_Y, CONFIRM_R)) {
+        if (declares(GameMetadata.PAD_CONFIRM) && circle(x, y, confirmX, confirmY, confirmR)) {
             return new int[]{KeyEvent.KEYCODE_DPAD_CENTER};
         }
-        if (declares(GameMetadata.PAD_START) && circle(x, y, START_X, START_Y, START_R)) {
+        if (declares(GameMetadata.PAD_START) && circle(x, y, startX, startY, startR)) {
             return new int[]{KeyEvent.KEYCODE_MENU};
         }
-        if (declares(GameMetadata.PAD_SELECT) && circle(x, y, SELECT_X, SELECT_Y, SELECT_R)) {
+        if (declares(GameMetadata.PAD_SELECT) && circle(x, y, selectX, selectY, selectR)) {
             return new int[]{KeyEvent.KEYCODE_BUTTON_SELECT};
         }
-        if (declares(GameMetadata.PAD_SECOND) && circle(x, y, SECOND_X, SECOND_Y, SECOND_R)) {
+        if (declares(GameMetadata.PAD_SECOND) && circle(x, y, secondX, secondY, secondR)) {
             return new int[]{secondKeyCode()};
         }
         return new int[0];
     }
 
-    /** v0.2.5.5: 手指是否落在摇杆底盘（含少量容差）内。 */
+    /** 手指是否落在摇杆底盘（含容差）内。 */
     public boolean stickArea(float x, float y) {
         if (mode != MODE_JOYSTICK) return false;
-        float dx = x - DPAD_CX;
-        float dy = y - DPAD_CY;
-        float r = JOY_R + JOY_SLOP;
+        float dx = x - dpadCx;
+        float dy = y - dpadCy;
+        float r = joyR + joySlop;
         return dx * dx + dy * dy <= r * r;
     }
 
     /**
      * 摇杆八向：按手指相对底盘中心的角度切 8 个 45° 扇区，斜向走 45° 扇区而不是
-     * "横竖各过阈值"。扇区边界加 {@link #JOY_HYST_DEG} 滞回，手指压在分界线上不会来回跳。
+     * "横竖各过阈值"。扇区边界加 8° 滞回，手指压在分界线上不会来回跳。
      */
     public int[] stickKeys(float x, float y) {
-        float dx = x - DPAD_CX;
-        float dy = y - DPAD_CY;
+        float dx = x - dpadCx;
+        float dy = y - dpadCy;
         float length = (float) Math.sqrt(dx * dx + dy * dy);
-        if (length <= JOY_DEAD) {
+        if (length <= joyDead) {
+            /* 死区：不出方向，杆头回到居中。 */
             stickSector = -1;
+            stickPoint[0] = -1f;
+            stickPoint[1] = -1f;
             return new int[0];
         }
         /* 摇杆头跟手，但视觉上限制在底盘内。 */
-        float k = length > JOY_R ? JOY_R / length : 1f;
-        stickPoint[0] = DPAD_CX + dx * k;
-        stickPoint[1] = DPAD_CY + dy * k;
-        if (length < JOY_R * 0.35f) {
-            stickSector = -1;
-            return new int[0];
-        }
+        float k = length > joyR ? joyR / length : 1f;
+        stickPoint[0] = dpadCx + dx * k;
+        stickPoint[1] = dpadCy + dy * k;
         double deg = Math.toDegrees(Math.atan2(dy, dx));
         int sector = stickSector;
         if (sector < 0
-                || Math.abs(normalizeDeg(deg - sectorCenterDeg(sector))) > 22.5 + JOY_HYST_DEG) {
+                || Math.abs(normalizeDeg(deg - sectorCenterDeg(sector))) > 22.5 + 8) {
             sector = sectorAt(deg);
         }
         stickSector = sector;
@@ -231,9 +348,7 @@ public final class VirtualPadInput {
         return ((s % 8) + 8) % 8;
     }
 
-    private static double sectorCenterDeg(int sector) {
-        return sector * 45.0;
-    }
+    private static double sectorCenterDeg(int sector) { return sector * 45.0; }
 
     private static double normalizeDeg(double deg) {
         double d = deg % 360.0;
@@ -257,18 +372,23 @@ public final class VirtualPadInput {
         }
     }
 
-    /** Pointer routing; returns true when the pad consumed the event. */
-    public boolean handleTouch(MotionEvent event, GameViewport viewport, Sink sink) {
+    /**
+     * v0.4: 直接吃屏幕坐标（overlay View 全屏）。不再需要 GameViewport——
+     * 虚拟按键浮层是独立于游戏画布的。
+     */
+    public boolean handleTouch(MotionEvent event, Sink sink) {
         if (!isVisible()) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int index = event.getActionIndex();
-                float px = viewport.x(event.getX(index));
-                float py = viewport.y(event.getY(index));
+                float px = event.getX(index);
+                float py = event.getY(index);
                 int[] keys = keysAt(px, py);
-                /* v0.2.5.5: 落在摇杆底盘里就算本层消费（哪怕正处在死区）。 */
-                if (keys.length == 0 && !stickArea(px, py)) return false;
+                /* 摇杆区只在游戏声明了方向键时才成立；否则左侧底盘是个看不见的触摸黑洞。 */
+                boolean onStick = declares(GameMetadata.PAD_DPAD) && stickArea(px, py);
+                /* 落在摇杆底盘里就算本层消费（哪怕正处在死区）。 */
+                if (keys.length == 0 && !onStick) return false;
                 bind(event.getPointerId(index), keys, sink);
                 return true;
             }
@@ -276,10 +396,10 @@ public final class VirtualPadInput {
                 boolean consumed = false;
                 for (int i = 0; i < event.getPointerCount(); i++) {
                     int pointerId = event.getPointerId(i);
-                    float px = viewport.x(event.getX(i));
-                    float py = viewport.y(event.getY(i));
+                    float px = event.getX(i);
+                    float py = event.getY(i);
                     int[] keys = keysAt(px, py);
-                    boolean onStick = stickArea(px, py);
+                    boolean onStick = declares(GameMetadata.PAD_DPAD) && stickArea(px, py);
                     int[] bound = pointers.get(pointerId);
                     if (keys.length == 0) {
                         if (bound != null) {
@@ -329,7 +449,6 @@ public final class VirtualPadInput {
         pointers.clear();
     }
 
-    /** v0.2.5.5: 摇杆回到居中（扇区与跟手坐标一起清），避免下一局开局方向还按着。 */
     private void resetStick() {
         stickSector = -1;
         stickPoint[0] = -1f;
@@ -352,25 +471,25 @@ public final class VirtualPadInput {
             if (mode == MODE_JOYSTICK) {
                 drawStick(c, fill);
             } else {
-                pad(c, DPAD_CX, DPAD_CY - ARM, fill, KeyEvent.KEYCODE_DPAD_UP, "↑");
-                pad(c, DPAD_CX, DPAD_CY + ARM, fill, KeyEvent.KEYCODE_DPAD_DOWN, "↓");
-                pad(c, DPAD_CX - ARM, DPAD_CY, fill, KeyEvent.KEYCODE_DPAD_LEFT, "←");
-                pad(c, DPAD_CX + ARM, DPAD_CY, fill, KeyEvent.KEYCODE_DPAD_RIGHT, "→");
+                pad(c, dpadCx, dpadCy - arm, fill, KeyEvent.KEYCODE_DPAD_UP, "↑");
+                pad(c, dpadCx, dpadCy + arm, fill, KeyEvent.KEYCODE_DPAD_DOWN, "↓");
+                pad(c, dpadCx - arm, dpadCy, fill, KeyEvent.KEYCODE_DPAD_LEFT, "←");
+                pad(c, dpadCx + arm, dpadCy, fill, KeyEvent.KEYCODE_DPAD_RIGHT, "→");
             }
         }
         if (declares(GameMetadata.PAD_CONFIRM)) {
-            button(c, CONFIRM_X, CONFIRM_Y, CONFIRM_R, pad.confirm, fill,
+            button(c, confirmX, confirmY, confirmR, pad.confirm, fill,
                     KeyEvent.KEYCODE_DPAD_CENTER, 22);
         }
         if (declares(GameMetadata.PAD_START)) {
-            button(c, START_X, START_Y, START_R, pad.start, fill, KeyEvent.KEYCODE_MENU, 18);
+            button(c, startX, startY, startR, pad.start, fill, KeyEvent.KEYCODE_MENU, 18);
         }
         if (declares(GameMetadata.PAD_SELECT)) {
-            button(c, SELECT_X, SELECT_Y, SELECT_R, "SELECT", fill,
+            button(c, selectX, selectY, selectR, "SELECT", fill,
                     KeyEvent.KEYCODE_BUTTON_SELECT, 16);
         }
         if (declares(GameMetadata.PAD_SECOND)) {
-            button(c, SECOND_X, SECOND_Y, SECOND_R, pad.second, fill, secondKeyCode(), 18);
+            button(c, secondX, secondY, secondR, pad.second, fill, secondKeyCode(), 18);
         }
     }
 
@@ -378,29 +497,28 @@ public final class VirtualPadInput {
     private void drawStick(Canvas c, int fill) {
         p.setStyle(Paint.Style.FILL);
         p.setColor(fill);
-        c.drawCircle(DPAD_CX, DPAD_CY, JOY_R, p);
+        c.drawCircle(dpadCx, dpadCy, joyR, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
         p.setColor(EDGE);
-        c.drawCircle(DPAD_CX, DPAD_CY, JOY_R, p);
-        c.drawCircle(DPAD_CX, DPAD_CY, JOY_R * 0.55f, p);
+        c.drawCircle(dpadCx, dpadCy, joyR, p);
+        c.drawCircle(dpadCx, dpadCy, joyR * 0.55f, p);
         p.setStyle(Paint.Style.FILL);
 
-        float thumbX = DPAD_CX;
-        float thumbY = DPAD_CY;
-        /* v0.2.5.5: 摇杆头直接跟手（已在 stickKeys 里限制在底盘内），斜向不再显示偏一边。 */
+        float thumbX = dpadCx;
+        float thumbY = dpadCy;
         if (stickPoint[0] >= 0 && stickPoint[1] >= 0) {
             thumbX = stickPoint[0];
             thumbY = stickPoint[1];
         }
         p.setColor(isStickDown() ? FILL_DOWN : PAD_FILL_SOFT);
-        c.drawCircle(thumbX, thumbY, JOY_THUMB, p);
+        c.drawCircle(thumbX, thumbY, joyThumb, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
         p.setColor(EDGE);
-        c.drawCircle(thumbX, thumbY, JOY_THUMB, p);
+        c.drawCircle(thumbX, thumbY, joyThumb, p);
         p.setStyle(Paint.Style.FILL);
-        label(c, "摇杆", DPAD_CX, DPAD_CY + JOY_R + 26, 20, LABEL_DIM);
+        label(c, "摇杆", dpadCx, dpadCy + joyR + 26 * unit, 20 * unit, LABEL_DIM);
     }
 
     private boolean isStickDown() {
@@ -420,17 +538,20 @@ public final class VirtualPadInput {
         boolean down = isDown(key);
         p.setStyle(Paint.Style.FILL);
         p.setColor(down ? FILL_DOWN : fill);
-        c.drawRoundRect(cx - KEY / 2f, cy - KEY / 2f, cx + KEY / 2f, cy + KEY / 2f, 16, 16, p);
+        c.drawRoundRect(cx - keySize / 2f, cy - keySize / 2f,
+                cx + keySize / 2f, cy + keySize / 2f, 16, 16, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
         p.setColor(EDGE);
-        c.drawRoundRect(cx - KEY / 2f, cy - KEY / 2f, cx + KEY / 2f, cy + KEY / 2f, 16, 16, p);
+        c.drawRoundRect(cx - keySize / 2f, cy - keySize / 2f,
+                cx + keySize / 2f, cy + keySize / 2f, 16, 16, p);
         p.setStyle(Paint.Style.FILL);
-        label(c, label, cx, cy + 12, 32, down ? LABEL : LABEL_DIM);
+        label(c, label, cx, cy + 12 * unit, 32 * unit, down ? LABEL : LABEL_DIM);
     }
 
-    private void button(Canvas c, float cx, float cy, float r, String label, int fill, int key, float size) {
+    private void button(Canvas c, float cx, float cy, float r, String label, int fill, int key, float sizeDp) {
         boolean down = isDown(key);
+        float size = sizeDp * unit;
         p.setStyle(Paint.Style.FILL);
         p.setColor(down ? FILL_DOWN : fill);
         c.drawCircle(cx, cy, r, p);

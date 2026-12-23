@@ -131,11 +131,11 @@ public class V030ChangesTest {
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         /* 传 null 表示首次使用，回落到默认收藏 9(小恐龙)/16(GamesOnTV)/18(Surf)。 */
         Object model = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {9, 16, 14, 6});
+        c.getDeclaredMethod("setMineIds", String[].class).invoke(model, (Object) new String[] {"tv.wanban.web.dino", "tv.wanban.web.gamesontv", "a1", "a2"});
 
         Method ids = c.getDeclaredMethod("ids");
         ids.setAccessible(true);
-        int[] all = (int[]) ids.invoke(model);
+        String[] all = (String[]) ids.invoke(model);
         assertEquals(4, all.length);
 
         Method fav = c.getDeclaredMethod("favoriteCount");
@@ -157,7 +157,7 @@ public class V030ChangesTest {
                 (Integer) sectionCount.invoke(model, 0) + (Integer) sectionCount.invoke(model, 1));
 
         /* 收藏没有置顶时不算收藏区，避免把夹在中间的收藏误算成前缀 */
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(model, (Object) new int[] {14, 9, 16, 6});
+        c.getDeclaredMethod("setMineIds", String[].class).invoke(model, (Object) new String[] {"a1", "tv.wanban.web.dino", "tv.wanban.web.gamesontv", "a2"});
         assertEquals("收藏必须前置才算收藏区", 0, fav.invoke(model));
     }
 
@@ -169,7 +169,7 @@ public class V030ChangesTest {
 
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         Object hall = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
-        c.getDeclaredMethod("setMineIds", int[].class).invoke(hall, (Object) new int[] {9, 16, 14, 6});
+        c.getDeclaredMethod("setMineIds", String[].class).invoke(hall, (Object) new String[] {"tv.wanban.web.dino", "tv.wanban.web.gamesontv", "a1", "a2"});
 
         Method headerY = c.getDeclaredMethod("sectionHeaderY", int.class);
         headerY.setAccessible(true);
@@ -220,7 +220,7 @@ public class V030ChangesTest {
     }
 
     @Test public void cardDrawsBadgeCoverNameAndSupportIcons() {
-        String card = methodBody(read(ARCADE_VIEW), "private void drawHallCard(Canvas c, int index, int gameId)");
+        String card = methodBody(read(ARCADE_VIEW), "private void drawHallCard(Canvas c, int index, String gameId)");
         assertTrue("卡片必须画分类角标", card.contains("drawBadge("));
         assertTrue("无封面要写完整游戏名水印", card.contains("drawCoverName("));
         assertTrue("右下角叠支持方式图标组", card.contains("drawSupportIcons("));
@@ -260,16 +260,24 @@ public class V030ChangesTest {
     /* ---------- I 板：手机虚拟按键黄金区 ---------- */
 
     @Test public void phonePadKeepsActionKeysRightAndSystemKeysUp() throws Exception {
-        Class<?> pad = Class.forName("tv.wanban.core.input.VirtualPadInput");
-        float startY = pad.getDeclaredField("START_Y").getFloat(null);
-        float selectY = pad.getDeclaredField("SELECT_Y").getFloat(null);
-        float confirmY = pad.getDeclaredField("CONFIRM_Y").getFloat(null);
-        float startX = pad.getDeclaredField("START_X").getFloat(null);
-        float confirmX = pad.getDeclaredField("CONFIRM_X").getFloat(null);
-        float selectX = pad.getDeclaredField("SELECT_X").getFloat(null);
+        /* v0.4：坐标不再是静态常量，先按 1280x720 横屏布局再读实例字段。 */
+        VirtualPadInput pad = new VirtualPadInput();
+        pad.updateLayout(1280, 720, 2f, 0, 0, 0, 0);
+        float startY = readFloat(pad, "startY");
+        float selectY = readFloat(pad, "selectY");
+        float confirmY = readFloat(pad, "confirmY");
+        float startX = readFloat(pad, "startX");
+        float confirmX = readFloat(pad, "confirmX");
+        float selectX = readFloat(pad, "selectX");
         assertTrue("START 必须上移到低频位", startY < confirmY);
         assertTrue("SELECT 必须上移到低频位", selectY < confirmY);
         assertTrue("A 键要比 START/SELECT 更靠右", confirmX > startX && confirmX > selectX);
+    }
+
+    private static float readFloat(Object target, String name) throws Exception {
+        Field f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.getFloat(target);
     }
 
     @Test public void phonePadUsesTokensOnly() {

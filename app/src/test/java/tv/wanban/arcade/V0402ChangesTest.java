@@ -51,7 +51,7 @@ public class V0402ChangesTest {
 
     @Test public void desktopUaLeavesViewportToTheSite() {
         String body = methodBody(read(ACTIVITY),
-                "private static void applyUserAgent(WebSettings settings, int gameId)");
+                "private static void applyUserAgent(WebSettings settings, String gameId)");
         assertTrue("桌面 UA 分支按 gameId 判定", body.contains("WebGameModule.isDesktopUa(gameId)"));
         assertTrue("桌面 UA 下关掉宽视口", body.contains("settings.setUseWideViewPort(false)"));
         assertTrue("桌面 UA 下关掉总览模式", body.contains("settings.setLoadWithOverviewMode(false)"));
@@ -105,7 +105,7 @@ public class V0402ChangesTest {
     @Test public void volumeKeysArePinnedToMediaStream() {
         String source = read(ACTIVITY);
         assertTrue("需要 AudioManager", source.contains("import android.media.AudioManager;"));
-        String pin = methodBody(source, "private void applyVolumeStream(int id)");
+        String pin = methodBody(source, "private void applyVolumeStream(String id)");
         assertTrue("遥控器音量键钉到媒体流，页面才会有声",
                 pin.contains("setVolumeControlStream(AudioManager.STREAM_MUSIC)"));
         assertTrue("按 gameId 判定，只对桌面 UA 的网页应用生效",
@@ -146,13 +146,14 @@ public class V0402ChangesTest {
 
     @Test public void versionBumpedTo0405() {
         String gradle = read("build.gradle.kts");
-        /* 0.4.0.1..0.4.0.8 按第 4 位递增规则逐版升号；本轮转正式版收口到 0.5.0 / 54（0.4.0.8 / 53 已占用）。 */
+        /* 0.4.0.1..0.4.0.8 按第 4 位递增规则逐版升号；0.5.0 / 54 转正式版收口；
+         * 0.5.0.1 / 55 是去数字槽位重构的 Beta 测试包（0.5.0 已占用 54）。 */
         assertFalse("0.4.0.8 已由 0.5.0 接续", gradle.contains("appVersionName = \"0.4.0.8\""));
-        assertTrue("versionName 升到 0.5.0", gradle.contains("appVersionName = \"0.5.0\""));
+        assertTrue("versionName 升到 0.5.0.1", gradle.contains("appVersionName = \"0.5.0.1\""));
         Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 54", 54, Integer.parseInt(matcher.group(1)));
-        assertFalse("不能残留 53 的 versionCode", gradle.contains("appVersionCode = 53"));
+        assertEquals("versionCode 升到 55", 55, Integer.parseInt(matcher.group(1)));
+        assertFalse("不能残留 54 的 versionCode", gradle.contains("appVersionCode = 54"));
     }
 
     /* ---------------- 工具 ---------------- */
