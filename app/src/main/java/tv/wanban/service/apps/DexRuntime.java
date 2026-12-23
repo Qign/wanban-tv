@@ -57,6 +57,8 @@ public final class DexRuntime {
     private final Map<String, Loaded> loaded = new HashMap<String, Loaded>();
     private final Set<String> blocked = new HashSet<String>();
     private final Map<String, String> messages = new HashMap<String, String>();
+    /** 一次性提示（例如自动回滚成功后告知已回退到哪一版），由大厅取走后显示。 */
+    private final Map<String, String> notices = new HashMap<String, String>();
     private Listener listener;
 
     public DexRuntime(Context context) {
@@ -88,7 +90,14 @@ public final class DexRuntime {
         messages.remove(slot);
     }
 
-    /** 卸载 / 重装前丢掉类与实例缓存，关闭旧 loader。 */
+    /** 取走并清空一次性提示（自动回滚等）；没有返回空串。 */
+    public String takeNotice(String slot) {
+        if (slot == null) return "";
+        String text = notices.remove(slot);
+        return text == null ? "" : text;
+    }
+
+    /** 卸载 / 重装 / 更新前丢掉类与实例缓存，关闭旧 loader。 */
     public void evict(String slot) {
         Loaded entry = loaded.remove(slot);
         if (entry != null) {
@@ -96,6 +105,7 @@ public final class DexRuntime {
             close(entry.loader);
         }
         unblock(slot);
+        notices.remove(slot);
     }
 
     /** Starts (or resumes from the cached instance) the app on {@code slot}. */
@@ -111,9 +121,32 @@ public final class DexRuntime {
             target.app.start(now);
             return true;
         } catch (Throwable error) {
+            /* 首次启动就抛异常也算新版不可用：切回上一版再试一次，成功则提示已回退。 */
+            Loaded recovered = recoverOnStartFailure(slot, now);
+            if (recovered != null) return true;
             fail(slot, "start", error);
             return false;
         }
+    }
+
+    private Loaded recoverOnStartFailure(String slot, long now) {
+        AppLibrary library = AppLibrary.get();
+        if (library == null || library.previousVersion(slot) == null) return null;
+        SourceIndex.Item item = library.item(slot);
+        evict(slot);
+        String fallback = library.rollback(slot);
+        if (fallback == null) return null;
+        Loaded retried = load(slot);
+        if (retried == null) return null;
+        try {
+            retried.app.start(now);
+        } catch (Throwable again) {
+            evict(slot);
+            return null;
+        }
+        notices.put(slot, "小应用「" + (item == null ? slot : item.name) + "」启动失败，已回退到 v"
+                + fallback);
+        return retried;
     }
 
     public void draw(Canvas canvas, String slot, long now) {
@@ -190,40 +223,93 @@ public final class DexRuntime {
             failOnly(slot, "小应用清单缺失");
             return null;
         }
-        File dir = DexInstaller.appDir(filesDir, item.id, item.version);
-        File dex = new File(dir, "app.dex");
-        if (!dex.isFile()) {
-            failOnly(slot, "小应用「" + item.name + "」尚未安装");
+        String active = library.installedVersion(slot);
+        String[] error = new String[1];
+        Loaded result = loadVersion(slot, item, active, error);
+        if (result == null && library.previousVersion(slot) != null) {
+            /* 自动回滚：新版首次加载失败，把 active 切回上一版再试一次（A-02 §5.1）。 */
+            String fallback = library.rollback(slot);
+            if (fallback != null) {
+                Log.w(TAG, "rollback " + item.id + " to " + fallback);
+                error[0] = null;
+                result = loadVersion(slot, item, fallback, error);
+                if (result != null) {
+                    notices.put(slot, "小应用「" + item.name + "」加载失败，已回退到 v" + fallback);
+                    return result;
+                }
+            }
+        }
+        if (result == null) {
+            failOnly(slot, error[0] == null ? "小应用「" + item.name + "」尚未安装" : error[0]);
+        }
+        return result;
+    }
+
+    /**
+     * 按指定版本目录加载；入口类与能力声明优先读包内 manifest.json（自动回滚时新版索引的
+     * entry 与旧版包不一致，必须用旧包自己的声明）。
+     */
+    private Loaded loadVersion(String slot, SourceIndex.Item item, String version, String[] error) {
+        if (version == null || version.isEmpty()) {
+            error[0] = "小应用「" + item.name + "」尚未安装";
             return null;
         }
+        File dir = DexInstaller.appDir(filesDir, item.id, version);
+        File dex = new File(dir, "app.dex");
+        if (!dex.isFile()) {
+            error[0] = "小应用「" + item.name + "」尚未安装";
+            return null;
+        }
+        SourceIndex.Item packaged = packagedItem(dir, item);
         File opt = new File(new File(filesDir, "apps"), "dexopt/" + item.id);
         if (!opt.exists() && !opt.mkdirs()) {
-            failOnly(slot, "小应用「" + item.name + "」优化目录不可写");
+            error[0] = "小应用「" + item.name + "」优化目录不可写";
             return null;
         }
         DexClassLoader loader = null;
         try {
             SdkOnlyClassLoader parent = new SdkOnlyClassLoader(DexRuntime.class.getClassLoader());
             loader = new DexClassLoader(dex.getAbsolutePath(), opt.getAbsolutePath(), null, parent);
-            Class<?> raw = loader.loadClass(item.entry);
+            Class<?> raw = loader.loadClass(packaged.entry);
             int modifiers = raw.getModifiers();
             boolean usable = Modifier.isPublic(modifiers) && !Modifier.isAbstract(modifiers)
                     && !raw.isInterface() && GameApp.class.isAssignableFrom(raw);
             if (!usable) {
-                Log.e(TAG, "bad entry " + item.entry + " for " + item.id);
+                Log.e(TAG, "bad entry " + packaged.entry + " for " + item.id);
                 close(loader);
-                failOnly(slot, "小应用「" + item.name + "」入口无效");
+                error[0] = "小应用「" + item.name + "」入口无效";
                 return null;
             }
-            GameApp app = construct(raw, new DexAppContext(context, item, dir));
+            GameApp app = construct(raw, new DexAppContext(context, packaged, dir));
             Loaded result = new Loaded(loader, app);
             loaded.put(slot, result);
             return result;
-        } catch (Throwable error) {
-            Log.e(TAG, "load " + item.id + " failed: " + brief(error));
+        } catch (Throwable failure) {
+            Log.e(TAG, "load " + item.id + " failed: " + brief(failure));
             close(loader);
-            failOnly(slot, "小应用「" + item.name + "」加载失败");
+            error[0] = "小应用「" + item.name + "」加载失败";
             return null;
+        }
+    }
+
+    /** 包内 manifest 解析失败时退回索引条目，保证老包（manifest 字段相同）照常可加载。 */
+    private static SourceIndex.Item packagedItem(File dir, SourceIndex.Item fallback) {
+        File manifest = new File(dir, "manifest.json");
+        if (!manifest.isFile()) return fallback;
+        java.io.InputStream in = null;
+        try {
+            in = new java.io.FileInputStream(manifest);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int got;
+            while ((got = in.read(buffer)) > 0) out.write(buffer, 0, got);
+            SourceIndex.Item parsed = SourceIndex.parsePackageItem(
+                    new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            return parsed != null ? parsed : fallback;
+        } catch (Throwable bad) {
+            return fallback;
+        } finally {
+            if (in != null) try { in.close(); } catch (Throwable ignored) { }
         }
     }
 

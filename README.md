@@ -2,7 +2,7 @@
 
 面向安卓电视的轻量单人小游戏大厅：纯 Java 自绘界面、无游戏引擎，内容以「网页应用 + 游戏市场」分发。
 
-> 当前版本 **v0.4.0.7**（versionCode 52，Beta 测试包）。大版本沿革见文末「版本沿革」。
+> 当前版本 **v0.5.0.3**（versionCode 57，Beta 测试包）。大版本沿革见文末「版本沿革」。
 
 ## 当前形态
 
@@ -30,7 +30,7 @@
 
 - Java 17，纯自绘 Canvas UI；外部依赖仅 `junit:junit:4.13.2`（test）与 `androidx.webkit:webkit:1.11.0`（离线 H5）
 - AGP 8.7.3，Gradle Wrapper 9.7.1；`packaging.jniLibs.useLegacyPackaging = true`（核心 so 必须真实落盘）
-- 单测 291 项（32 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
+- 单测 303 项（33 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
 
 ```
 app/src/main/java/tv/wanban/
@@ -93,3 +93,4 @@ $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
 | 0.5.0 | 数值槽位改为字符串 id 持久化；内置应用分发迁到 `wanban-apps`；在线更新分正式/Beta 通道 |
 | 0.5.0.1 | 删除数字槽位映射与 `slotRange`，`GameMetadata.id` 全面改字符串；市场源按 id 去重 |
 | 0.5.0.2 | 在线网页应用迁出宿主：4 款站点改由 `wanban-apps/webapps.json` 在线拉取缓存，宿主只内置离线 22 号节奏接物 |
+| 0.5.0.3 | 小应用在线更新：`installed.json` 五态（含可更新）· 设置 › 版本与更新 可检查 · 更新保留存档/分数 · 保留上一版自动回滚 · 卡片「可更新」提示与详情卡选择直接进或更新 |

@@ -11,6 +11,7 @@ import android.view.KeyEvent;
 import java.io.File;
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.ui.UiTokens;
+import tv.wanban.service.apps.AppLibrary;
 import tv.wanban.service.update.ReleaseInfo;
 import tv.wanban.service.update.UpdateCenter;
 import tv.wanban.service.update.UpdateChannel;
@@ -447,6 +448,10 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         }
         int row = SettingsPage.rowOfFocus(focus);
         if (category == SettingsPage.CATEGORY_UPDATE) {
+            if (row == SettingsPage.UPDATE_ROW_MINI) {
+                checkMiniUpdate();
+                return;
+            }
             enterUpdate();
             return;
         }
@@ -467,6 +472,33 @@ public final class SettingsScreen implements UpdateCenter.Listener {
                 break;
         }
         view.invalidate();
+    }
+
+    /** 过渡入口（方案 B）：显式触发小应用清单检查；只比对不下载，结果值由 AppLibrary 刷新。 */
+    private void checkMiniUpdate() {
+        AppLibrary library = AppLibrary.get();
+        if (library == null) {
+            toast("小应用更新不可用");
+            return;
+        }
+        if (library.checking()) {
+            toast("正在检查小应用更新…");
+            return;
+        }
+        if (!library.checkForUpdates()) {
+            toast("上一次检查还没结束");
+            return;
+        }
+        toast("正在检查小应用更新…");
+    }
+
+    private String miniUpdateValue() {
+        AppLibrary library = AppLibrary.get();
+        if (library == null) {
+            return SettingsPage.miniUpdateValue(false, false, false, 0);
+        }
+        return SettingsPage.miniUpdateValue(library.checking(), library.lastCheckAt() > 0L,
+                !library.lastCheckError().isEmpty(), library.updateCount());
     }
 
     private void activateUpdate() {
@@ -627,7 +659,19 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         }
         float textX = px(ROW_X + ROW_PAD_X);
         if (category == SettingsPage.CATEGORY_UPDATE) {
-            /* 版本与更新分类下右栏唯一入口，OK 进入更新子页。 */
+            if (row == SettingsPage.UPDATE_ROW_MINI) {
+                textInBox(c, SettingsPage.UPDATE_MINI_TITLE, textX, px(top + ROW_TITLE_TOP),
+                        px(ROW_TITLE_H), px(TEXT_ITEM), UiTokens.SPEC_TEXT_PRIMARY, true);
+                textInBox(c, SettingsPage.UPDATE_MINI_DESC, textX, px(top + ROW_DESC_TOP),
+                        px(ROW_DESC_H), px(TEXT_BODY), UiTokens.SPEC_TEXT_SECONDARY, false);
+                textRightInBox(c, miniUpdateValue(), px(ROW_VALUE_RIGHT),
+                        px(top), px(ROW_H), px(TEXT_BODY),
+                        focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
+                textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+                        px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
+                return;
+            }
+            /* 版本与更新分类下第一行：OK 进入更新子页。 */
             textInBox(c, SettingsPage.CATEGORY_UPDATE_TITLE, textX, px(top + ROW_TITLE_TOP),
                     px(ROW_TITLE_H), px(TEXT_ITEM), UiTokens.SPEC_TEXT_PRIMARY, true);
             textInBox(c, SettingsPage.CATEGORY_UPDATE_DESC, textX, px(top + ROW_DESC_TOP),

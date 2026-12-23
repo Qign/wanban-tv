@@ -65,11 +65,18 @@ public class V0404SettingsNavTest {
                 rows - 1, SettingsPage.movedRow(rows - 1, 1, rows));
         assertEquals("中间正常下移", 2, SettingsPage.movedRow(1, 1, rows));
         assertEquals("中间正常上移", 1, SettingsPage.movedRow(2, -1, rows));
-        assertEquals("版本与更新分类只有一行", 1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
+        assertEquals("版本与更新分类两行（子页入口 + 小应用更新）", 2,
+                SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
         assertEquals("通用与操作分类四行", 4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
-        assertEquals("唯一一行上下都停住",
+        assertEquals("版本与更新第一行按上停住",
                 0, SettingsPage.movedRow(0, -1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
-        assertEquals(0, SettingsPage.movedRow(0, 1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
+        assertEquals("版本与更新第一行按下到小应用更新",
+                SettingsPage.UPDATE_ROW_MINI,
+                SettingsPage.movedRow(0, 1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
+        assertEquals("小应用更新行按下停住",
+                SettingsPage.UPDATE_ROW_MINI,
+                SettingsPage.movedRow(SettingsPage.UPDATE_ROW_MINI, 1,
+                        SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
     }
 
     @Test public void focusIdsStillMapToCategoriesAndRows() {

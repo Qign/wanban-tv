@@ -109,6 +109,38 @@ public final class DexInstaller {
         return deleteTree(root);
     }
 
+    /** 安装事实记录文件：{@code files/apps/<id>/installed.json}。 */
+    public static File recordFile(File filesDir, String id) {
+        return new File(new File(new File(filesDir, "apps"), id), "installed.json");
+    }
+
+    /** Deletes one installed version directory only (keeps installed.json and other versions). */
+    public static boolean deleteVersion(File filesDir, String id, String version) {
+        if (version == null || version.isEmpty()) return false;
+        return deleteTree(appDir(filesDir, id, version));
+    }
+
+    /**
+     * 更新成功后只保留 {@code keep} 里的版本目录：其余版本号目录、残留 staging 一并清掉；
+     * installed.json 以及 {@code files/appdata/<id>/}（若有）不在此目录下，绝不触碰。
+     */
+    public static void pruneVersions(File filesDir, String id, Set<String> keep) {
+        File root = new File(new File(filesDir, "apps"), id);
+        File[] children = root.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (!child.isDirectory()) continue;
+            String name = child.getName();
+            if (name.startsWith(".staging-")) {
+                deleteTree(child);
+                continue;
+            }
+            if (!name.matches("\\d+\\.\\d+\\.\\d+")) continue;
+            if (keep != null && keep.contains(name)) continue;
+            deleteTree(child);
+        }
+    }
+
     /* ---------------- unzip with zip-slip / zip-bomb / content gates ---------------- */
 
     private static void unpack(File part, File staging, SourceIndex.Item expected)

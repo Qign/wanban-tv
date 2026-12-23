@@ -17,9 +17,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,6 +34,7 @@ import tv.wanban.sdk.GameRegistry;
 import tv.wanban.sdk.InputActions;
 import tv.wanban.sdk.InputSpec;
 import tv.wanban.service.market.MarketSources;
+import tv.wanban.service.market.MiniJson;
 import tv.wanban.service.market.SourceIndex;
 
 /**
@@ -41,12 +45,22 @@ import tv.wanban.service.market.SourceIndex;
  * {@link GameMetadata} so it shows up in the market grid exactly like a ROM card.
  * Installing downloads the {@code .wba} (accelerated URL first, direct raw second),
  * hands it to {@link DexInstaller}, and {@link DexRuntime} loads what is on disk.
+ *
+ * <p>在线更新（E-08 / A-02）：已安装版本记在 {@code files/apps/<id>/installed.json}
+ * （active / previous），索引版本更高时卡片进入「可更新」态；更新只换版本目录、保留上一版
+ * 用于自动回滚，{@link AppDataStore} 里的存档与分数与版本无关所以原样保留。
+ * {@link #checkForUpdates()} 只比对不下载，并把结果落到 {@code files/market/check-result.json}。
  */
 public final class AppLibrary {
     private static final String TAG = "WanbanApps";
     private static final String UA = "WanbanTV/0.4.0.5";
     private static final long MAX_INDEX_BYTES = 1024 * 1024;
     private static final long MAX_DOWNLOAD_BYTES = 32L * 1024 * 1024;
+
+    /** 安装 / 更新成功后的回调（主线程），由大厅用来丢掉旧版本的已加载实例。 */
+    public interface InstallHook {
+        void onInstalled(String id);
+    }
 
     private static AppLibrary instance;
 
@@ -61,21 +75,32 @@ public final class AppLibrary {
     private final File filesDir;
     private final File marketDir;
     private final File cacheFile;
+    private final File checkFile;
     private final MarketSources.Source source;
     private final Handler main;
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
     /** canonical id → index item. Written on the main thread only. */
     private final Map<String, SourceIndex.Item> entries = new LinkedHashMap<String, SourceIndex.Item>();
+    /** canonical id → installed.json 事实源（active / previous）。主线程读写。 */
+    private final Map<String, AppInstallRecord> records = new HashMap<String, AppInstallRecord>();
     private final Map<String, String> errors = new ConcurrentHashMap<String, String>();
     private final Map<String, Job> jobs = new ConcurrentHashMap<String, Job>();
     private volatile View target;
     private volatile String lastIndexText = "";
+    private volatile InstallHook installHook;
+    private volatile boolean checking;
+    private volatile String lastCheckError = "";
+    private volatile long lastCheckAt;
+    private volatile int lastUpdateCount;
 
     private static final class Job {
         volatile boolean cancelled;
         volatile int percent;
         volatile long lastPost;
+        /** true = 已装旧版后的更新（失败不能动 active 目录）；false = 首次安装。 */
+        volatile boolean updating;
+        volatile String previous;
     }
 
     private AppLibrary(Context context) {
@@ -83,7 +108,10 @@ public final class AppLibrary {
         this.context = app == null ? context : app;
         this.filesDir = this.context.getFilesDir();
         this.marketDir = new File(filesDir, "market");
+        this.checkFile = new File(marketDir, "check-result.json");
         this.main = new Handler(Looper.getMainLooper());
+        reconcileInstalled();
+        loadCheckResult();
         MarketSources sources = MarketSources.load(this.context);
         this.source = sources.appSource();
         this.cacheFile = source == null ? null : new File(marketDir, source.id + ".json");
@@ -113,11 +141,40 @@ public final class AppLibrary {
         return entries.keySet().toArray(new String[0]);
     }
 
+    public void setInstallHook(InstallHook hook) { this.installHook = hook; }
+
+    /** 当前生效版本（installed.json 的 active，未安装为 null）。 */
+    public String installedVersion(String id) {
+        AppInstallRecord rec = id == null ? null : records.get(id);
+        return rec == null || rec.active.isEmpty() ? null : rec.active;
+    }
+
+    /** 保留用于回滚的上一版；没有返回 null。 */
+    public String previousVersion(String id) {
+        AppInstallRecord rec = id == null ? null : records.get(id);
+        return rec == null || rec.previous.isEmpty() ? null : rec.previous;
+    }
+
+    /** 索引里的最新版本；条目不存在返回 null。 */
+    public String latestVersion(String id) {
+        SourceIndex.Item item = item(id);
+        return item == null ? null : item.version;
+    }
+
+    /**
+     * 五态：MISSING / DOWNLOADING / READY / UPDATABLE / FAILED。
+     *
+     * <p>已装版本目录有效时以 active 与索引比对：低于索引→UPDATABLE，相等或更高→READY
+     * （指数回退时不降级，旧版继续可玩）。更新失败但旧版仍在时保持 UPDATABLE，仅卡片文案提示失败。
+     */
     public int state(String id) {
         SourceIndex.Item item = item(id);
         if (item == null) return HallCardText.MISSING;
         if (jobs.containsKey(id)) return HallCardText.DOWNLOADING;
-        if (DexInstaller.isInstalled(filesDir, item.id, item.version)) return HallCardText.READY;
+        String active = installedVersion(id);
+        if (active != null && DexInstaller.isInstalled(filesDir, item.id, active)) {
+            return AppUpdatePolicy.state(active, item.version);
+        }
         return errors.containsKey(id) ? HallCardText.FAILED : HallCardText.MISSING;
     }
 
@@ -134,35 +191,50 @@ public final class AppLibrary {
     public String cardText(String id) {
         SourceIndex.Item item = item(id);
         if (item == null) return "";
-        int st = state(id);
-        if (st == HallCardText.DOWNLOADING) {
-            return "安装中 " + Math.max(0, Math.min(99, percent(id))) + "% · 返回键取消";
-        }
-        if (st == HallCardText.FAILED) {
-            String message = error(id);
-            return HallCardText.trim(message.isEmpty() ? "安装失败" : message, 14) + " · OK 重试";
-        }
-        if (st == HallCardText.READY) {
-            return "小应用 · v" + item.version + " · " + HallCardText.sizeHint(item.size) + " · 已安装";
-        }
-        return "小应用 · v" + item.version + " · " + HallCardText.sizeHint(item.size) + " · OK 安装";
+        Job job = jobs.get(id);
+        return HallCardText.app(state(id), installedVersion(id), item.version, item.size,
+                percent(id), job != null && job.updating, error(id));
     }
 
-    /** true = ready to launch; false = install started (or already running / unavailable). */
+    /**
+     * 启动前准备：READY 直接可玩；UPDATABLE 的旧版也可玩（返回 true，不自动下载）；
+     * 未安装 / 安装失败才真正开始首次安装（返回 false 表示开始下载了）。
+     */
     public boolean prepare(String id) {
         SourceIndex.Item item = item(id);
         if (item == null) return false;
-        if (state(id) == HallCardText.READY) return true;
+        int st = state(id);
+        if (st == HallCardText.READY || st == HallCardText.UPDATABLE) return true;
         if (jobs.containsKey(id)) return false;
-        errors.remove(id);
+        startInstall(item);
+        return false;
+    }
+
+    /**
+     * 显式更新（手动确认）：只对 UPDATABLE 起下载；已最新直接返回 true。
+     * 返回 false 表示已开始下载（或已有任务在跑）。
+     */
+    public boolean update(String id) {
+        SourceIndex.Item item = item(id);
+        if (item == null) return false;
+        int st = state(id);
+        if (st == HallCardText.READY) return true;
+        if (jobs.containsKey(id)) return false;
+        if (st != HallCardText.UPDATABLE) return prepare(id);
+        startInstall(item);
+        return false;
+    }
+
+    private void startInstall(final SourceIndex.Item item) {
+        errors.remove(item.id);
         final Job job = new Job();
-        final String key = item.id;
-        jobs.put(key, job);
+        job.previous = installedVersion(item.id);
+        job.updating = job.previous != null;
+        jobs.put(item.id, job);
         pool.execute(new Runnable() {
-            @Override public void run() { runInstall(key, item, job); }
+            @Override public void run() { runInstall(item.id, item, job); }
         });
         refresh();
-        return false;
     }
 
     public boolean cancel(String id) {
@@ -173,21 +245,169 @@ public final class AppLibrary {
         return true;
     }
 
+    /** 移除小应用：删包目录、所有版本、存档与数据目录（卸载才清存档，更新不走这里）。 */
     public boolean remove(String id) {
         SourceIndex.Item item = item(id);
         if (item == null) return false;
         Job job = jobs.get(id);
         if (job != null) job.cancelled = true;
         errors.remove(id);
+        records.remove(item.id);
         boolean deleted = DexInstaller.deleteApp(filesDir, item.id);
+        AppDataStore.clear(context, item.id);
         refresh();
         return deleted;
+    }
+
+    /* ---------------- online update (check / rollback) ---------------- */
+
+    /**
+     * 显式检查更新：重拉清单、只比对不下载，结果落盘到 check-result.json。
+     * 返回 false 表示正在检查或没有可用源。
+     */
+    public boolean checkForUpdates() {
+        if (checking) return false;
+        if (source == null) return false;
+        checking = true;
+        lastCheckError = "";
+        refresh();
+        if (!source.isRemote()) {
+            main.post(new Runnable() {
+                @Override public void run() { completeCheck(""); }
+            });
+            return true;
+        }
+        final String url = source.manifest;
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                final String text = httpGetText(url);
+                if (text != null) writeText(cacheFile, text);
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (text == null) {
+                            completeCheck("网络不可用");
+                        } else {
+                            applyIndex(text);
+                            completeCheck("");
+                        }
+                    }
+                });
+            }
+        });
+        return true;
+    }
+
+    private void completeCheck(String error) {
+        checking = false;
+        lastCheckAt = System.currentTimeMillis();
+        lastCheckError = error == null ? "" : error;
+        lastUpdateCount = countUpdatable();
+        saveCheckResult();
+        refresh();
+    }
+
+    private int countUpdatable() {
+        int count = 0;
+        for (String id : entries.keySet()) {
+            if (state(id) == HallCardText.UPDATABLE) count++;
+        }
+        return count;
+    }
+
+    public boolean checking() { return checking; }
+
+    public long lastCheckAt() { return lastCheckAt; }
+
+    public String lastCheckError() { return lastCheckError == null ? "" : lastCheckError; }
+
+    public int lastUpdateCount() { return lastUpdateCount; }
+
+    /** 当前索引下可更新的小应用数量（实时比对，供设置页行取值）。 */
+    public int updateCount() { return countUpdatable(); }
+
+    /**
+     * 自动回滚：把 active 切回保留的上一版并落盘，返回回滚到的版本（失败返回 null）。
+     * 只改 installed.json，不删任何目录、不碰存档；下一次更新成功后再按规则清理旧目录。
+     */
+    public String rollback(String id) {
+        AppInstallRecord rec = id == null ? null : records.get(id);
+        if (rec == null || rec.previous.isEmpty()) return null;
+        if (!DexInstaller.isInstalled(filesDir, id, rec.previous)) return null;
+        AppInstallRecord next = new AppInstallRecord(rec.previous, "", rec.sourceId, rec.installedAt);
+        records.put(id, next);
+        writeText(DexInstaller.recordFile(filesDir, id), next.toJson());
+        refresh();
+        return rec.previous;
+    }
+
+    /* ---------------- installed.json migration ---------------- */
+
+    /**
+     * 启动时对齐磁盘事实：有 installed.json 且 active 目录完好就用它；老用户只有版本目录时
+     * 选最高且完好的版本补写记录；记录里的 active 目录坏了则回退到前一版或其余完好版本。
+     */
+    private void reconcileInstalled() {
+        records.clear();
+        File apps = new File(filesDir, "apps");
+        File[] dirs = apps.listFiles();
+        if (dirs == null) return;
+        for (File dir : dirs) {
+            if (!dir.isDirectory()) continue;
+            String id = dir.getName();
+            if (id.startsWith(".") || "dexopt".equals(id)) continue;
+            AppInstallRecord rec = AppInstallRecord.parse(readText(DexInstaller.recordFile(filesDir, id)));
+            if (rec != null && DexInstaller.isInstalled(filesDir, id, rec.active)) {
+                records.put(id, rec);
+                continue;
+            }
+            String best = null;
+            if (rec != null && DexInstaller.isInstalled(filesDir, id, rec.previous)) {
+                best = rec.previous;
+            }
+            File[] versions = dir.listFiles();
+            if (versions != null) {
+                for (File v : versions) {
+                    if (!v.isDirectory()) continue;
+                    String version = v.getName();
+                    if (version.startsWith(".")) continue;
+                    if (!DexInstaller.isInstalled(filesDir, id, version)) continue;
+                    if (best == null || compareVersion(version, best) > 0) best = version;
+                }
+            }
+            if (best != null) {
+                AppInstallRecord healed = new AppInstallRecord(best, "",
+                        rec == null ? "" : rec.sourceId, rec == null ? 0L : rec.installedAt);
+                records.put(id, healed);
+                writeText(DexInstaller.recordFile(filesDir, id), healed.toJson());
+            }
+        }
+    }
+
+    private void loadCheckResult() {
+        String text = readText(checkFile);
+        if (text == null) return;
+        try {
+            Map<String, Object> root = MiniJson.parseObject(text);
+            lastCheckAt = MiniJson.number(root, "checkedAt", 0L);
+            lastUpdateCount = (int) MiniJson.number(root, "updates", 0L);
+            lastCheckError = MiniJson.str(root, "error", "");
+        } catch (Exception ignored) {
+            /* 结果文件坏了只当没检查过，不阻塞启动 */
+        }
+    }
+
+    private void saveCheckResult() {
+        String error = lastCheckError == null ? "" : lastCheckError;
+        error = error.replace("\\", "\\\\").replace("\"", "\\\"");
+        writeText(checkFile, "{\"checkedAt\":" + lastCheckAt + ",\"updates\":" + lastUpdateCount
+                + ",\"error\":\"" + error + "\"}");
     }
 
     /* ---------------- install job (background thread) ---------------- */
 
     private void runInstall(final String slot, final SourceIndex.Item item, final Job job) {
         String error = null;
+        boolean installed = false;
         File part = DexInstaller.partFile(filesDir, item.id);
         try {
             delete(part);
@@ -214,7 +434,18 @@ public final class AppLibrary {
                 error = last == null || last.getMessage() == null ? "下载失败" : last.getMessage();
             } else {
                 DexInstaller.install(part, item, filesDir);
-                if (job.cancelled) DexInstaller.deleteApp(filesDir, item.id);
+                if (job.cancelled) {
+                    /* 覆盖安装后才发现取消：只撤掉刚下的版本，旧版目录与存档不能动。 */
+                    if (job.updating) {
+                        if (!item.version.equals(job.previous)) {
+                            DexInstaller.deleteVersion(filesDir, item.id, item.version);
+                        }
+                    } else {
+                        DexInstaller.deleteApp(filesDir, item.id);
+                    }
+                } else {
+                    installed = true;
+                }
             }
         } catch (DexInstaller.InstallException failure) {
             error = describe(failure);
@@ -227,13 +458,42 @@ public final class AppLibrary {
         }
         final String finalError = error;
         final boolean cancelled = job.cancelled;
+        final boolean done = installed;
         main.post(new Runnable() {
             @Override public void run() {
                 jobs.remove(slot, job);
-                if (finalError != null && !cancelled) errors.put(slot, finalError);
+                if (done) {
+                    applyInstalled(item, job);
+                } else if (finalError != null && !cancelled) {
+                    errors.put(slot, finalError);
+                }
                 refresh();
             }
         });
+    }
+
+    /**
+     * 安装 / 更新成功后的落账（主线程）：刷盘存档 → 切 installed.json（previous=旧 active）
+     * → 清理旧版本（只留 active + previous）→ 通知大厅 evict 旧实例。
+     */
+    private void applyInstalled(SourceIndex.Item item, Job job) {
+        AppDataStore.commit(context, item.id);
+        String previous = null;
+        if (job.updating && job.previous != null && !item.version.equals(job.previous)) {
+            previous = job.previous;
+        }
+        AppInstallRecord rec = new AppInstallRecord(item.version, previous, item.sourceId,
+                System.currentTimeMillis());
+        records.put(item.id, rec);
+        writeText(DexInstaller.recordFile(filesDir, item.id), rec.toJson());
+        errors.remove(item.id);
+        Set<String> keep = new HashSet<String>();
+        keep.add(item.version);
+        if (previous != null) keep.add(previous);
+        DexInstaller.pruneVersions(filesDir, item.id, keep);
+        InstallHook hook = installHook;
+        if (hook != null) hook.onInstalled(item.id);
+        refresh();
     }
 
     private void download(String url, File part, long expected, Job job) throws IOException {
@@ -377,7 +637,8 @@ public final class AppLibrary {
         GameMetadata meta = new GameMetadata(id, GameMetadata.KIND_APP, item.name, glyph(item.name),
                 devices, layout, required, null, pad);
         InputSpec spec = input != null ? input : InputSpec.fromMetadata(meta);
-        GameRegistry.get().register(meta, spec);
+        /* 更新后新版可能改名 / 改输入声明 / 改能力列表：同 id 原地替换，不能跳过旧条目。 */
+        GameRegistry.get().upsert(meta, spec);
         Log.i(TAG, "registered app " + item.id + " (" + item.version + ")");
     }
 
@@ -388,22 +649,7 @@ public final class AppLibrary {
 
     /** a.b.c compare; non-numeric parts count as 0. */
     static int compareVersion(String a, String b) {
-        String[] left = (a == null ? "" : a).split("\\.");
-        String[] right = (b == null ? "" : b).split("\\.");
-        for (int i = 0; i < Math.max(left.length, right.length); i++) {
-            int l = part(left, i), r = part(right, i);
-            if (l != r) return l < r ? -1 : 1;
-        }
-        return 0;
-    }
-
-    private static int part(String[] parts, int index) {
-        if (index >= parts.length) return 0;
-        try {
-            return Integer.parseInt(parts[index].trim());
-        } catch (NumberFormatException bad) {
-            return 0;
-        }
+        return AppUpdatePolicy.compareVersion(a, b);
     }
 
     private String httpGetText(String url) {

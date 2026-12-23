@@ -3,18 +3,19 @@ package tv.wanban.core.hall;
 /**
  * v0.2.5.1: 市场卡片的「下载介绍卡」——四态状态机。
  *
- * <p>未下载 / 下载中 / 就绪 / 失败 各给一组动作，动作顺序即按钮顺序，焦点只在这组动作里走：
+ * <p>未下载 / 下载中 / 就绪 / 失败 / 可更新 各给一组动作，动作顺序即按钮顺序，焦点只在这组动作里走：
  * <ul>
  *   <li>未下载：下载 · 收藏 · 关闭</li>
  *   <li>下载中：取消下载 · 后台下载 · 关闭</li>
  *   <li>就绪：进入游戏 · 收藏 · 关闭</li>
  *   <li>失败：重试 · 收藏 · 关闭</li>
+ *   <li>可更新：立即更新 · 进入游戏 · 收藏 · 关闭（旧版仍可玩，更新保留存档）</li>
  * </ul>
  * 纯逻辑，不依赖 Android 类型，方便单测；绘制与按键由 {@link ArcadeView} 转发。
  */
 public final class DownloadIntroCard {
     static final int ACT_DOWNLOAD = 0, ACT_CANCEL = 1, ACT_BACKGROUND = 2, ACT_ENTER = 3,
-            ACT_RETRY = 4, ACT_FAVORITE = 5, ACT_CLOSE = 6, ACT_NONE = -1;
+            ACT_RETRY = 4, ACT_FAVORITE = 5, ACT_CLOSE = 6, ACT_UPDATE = 7, ACT_NONE = -1;
 
     static final float BUTTON_Y = 470f, BUTTON_H = 64f, BUTTON_SPAN = 560f, BUTTON_LEFT = 300f;
 
@@ -22,6 +23,7 @@ public final class DownloadIntroCard {
     private static final int[] ACTIONS_DOWNLOADING = {ACT_CANCEL, ACT_BACKGROUND, ACT_CLOSE};
     private static final int[] ACTIONS_READY = {ACT_ENTER, ACT_FAVORITE, ACT_CLOSE};
     private static final int[] ACTIONS_FAILED = {ACT_RETRY, ACT_FAVORITE, ACT_CLOSE};
+    private static final int[] ACTIONS_UPDATABLE = {ACT_UPDATE, ACT_ENTER, ACT_FAVORITE, ACT_CLOSE};
 
     private String gameId;
     private int state = HallCardText.MISSING;
@@ -70,6 +72,7 @@ public final class DownloadIntroCard {
             case HallCardText.DOWNLOADING: return ACTIONS_DOWNLOADING.clone();
             case HallCardText.READY: return ACTIONS_READY.clone();
             case HallCardText.FAILED: return ACTIONS_FAILED.clone();
+            case HallCardText.UPDATABLE: return ACTIONS_UPDATABLE.clone();
             default: return ACTIONS_MISSING.clone();
         }
     }
@@ -105,6 +108,7 @@ public final class DownloadIntroCard {
             case ACT_BACKGROUND: return "后台下载";
             case ACT_ENTER: return "进入游戏";
             case ACT_RETRY: return "重试";
+            case ACT_UPDATE: return "立即更新";
             case ACT_FAVORITE: return favorite ? "取消收藏" : "收藏游戏";
             case ACT_CLOSE: return "关闭";
             default: return "";
@@ -112,11 +116,25 @@ public final class DownloadIntroCard {
     }
 
     static String statusLine(int state, int percent, String error) {
+        return statusLine(state, percent, error, null, null);
+    }
+
+    /** 可更新态带版本号时写明「已安装 → 可更新」，让用户在「直接进旧版 / 立即更新」之间选得明白。 */
+    static String statusLine(int state, int percent, String error,
+                             String activeVersion, String latestVersion) {
         switch (normalize(state)) {
             case HallCardText.DOWNLOADING:
                 return "下载中 " + Math.max(0, Math.min(99, percent)) + "%";
             case HallCardText.READY:
                 return "已下载完成，可以进入游戏";
+            case HallCardText.UPDATABLE:
+                if (error != null && !error.isEmpty()) return "更新失败：" + error;
+                if (activeVersion != null && !activeVersion.isEmpty()
+                        && latestVersion != null && !latestVersion.isEmpty()) {
+                    return "已安装 v" + activeVersion + " → 可更新至 v" + latestVersion
+                            + " · 更新保留存档与分数";
+                }
+                return "发现新版本，更新后保留存档与分数";
             case HallCardText.FAILED:
                 return "下载失败" + (error == null || error.isEmpty() ? "" : "：" + error);
             default:
@@ -142,6 +160,7 @@ public final class DownloadIntroCard {
 
     private static int normalize(int state) {
         return state == HallCardText.DOWNLOADING || state == HallCardText.READY
-                || state == HallCardText.FAILED ? state : HallCardText.MISSING;
+                || state == HallCardText.FAILED || state == HallCardText.UPDATABLE
+                ? state : HallCardText.MISSING;
     }
 }

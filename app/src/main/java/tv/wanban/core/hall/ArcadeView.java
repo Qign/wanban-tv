@@ -334,6 +334,12 @@ public final class ArcadeView extends View {
         webAppLibrary = WebAppLibrary.load(context);
         webAppLibrary.setTarget(this);
         dexRuntime = new DexRuntime(context);
+        appLibrary.setInstallHook(new AppLibrary.InstallHook() {
+            @Override public void onInstalled(String id) {
+                /* 更新 / 重装成功后丢掉旧版本的类与实例缓存，下次启动按新的 active 加载。 */
+                dexRuntime.evict(id);
+            }
+        });
         dexRuntime.setListener(new DexRuntime.Listener() {
             @Override public void onAppFailure(String id, String message) {
                 hallWarning = message;
@@ -741,9 +747,12 @@ public final class ArcadeView extends View {
         text(c, fitText(name, GameCatalog.CARD_NAME_SIZE, textW),
                 x + GameCatalog.CARD_NAME_X, y + GameCatalog.CARD_NAME_Y,
                 GameCatalog.CARD_NAME_SIZE, TEXT_PRIMARY, focus);
+        /* 可更新时第二行文案以「可更新」开头并改用主色，避免被卡片宽度截断后看不出来。 */
+        int metaColor = dexRuntime.isApp(gameId)
+                && appLibrary.state(gameId) == HallCardText.UPDATABLE ? PRIMARY : TEXT_MUTED;
         text(c, fitText(cardSubtitle(gameId), GameCatalog.CARD_META_SIZE, textW),
                 x + GameCatalog.CARD_NAME_X, y + GameCatalog.CARD_META_Y,
-                GameCatalog.CARD_META_SIZE, TEXT_MUTED, false);
+                GameCatalog.CARD_META_SIZE, metaColor, false);
     }
 
     /**
@@ -995,8 +1004,12 @@ public final class ArcadeView extends View {
             text(c, line, 340f, lineY, TYPE_CAPTION, TEXT_PRIMARY, false);
             lineY += TYPE_CAPTION * 1.5f;
         }
-        text(c, DownloadIntroCard.statusLine(intro.state(), intro.percent(), intro.error()),
-                340f, 390f, TYPE_CAPTION, intro.state() == HallCardText.FAILED ? ERROR : TEXT_PRIMARY, false);
+        String statusText = intro.state() == HallCardText.UPDATABLE && dexRuntime.isApp(id)
+                ? DownloadIntroCard.statusLine(intro.state(), intro.percent(), intro.error(),
+                        appLibrary.installedVersion(id), appLibrary.latestVersion(id))
+                : DownloadIntroCard.statusLine(intro.state(), intro.percent(), intro.error());
+        text(c, statusText, 340f, 390f, TYPE_CAPTION,
+                intro.state() == HallCardText.FAILED ? ERROR : TEXT_PRIMARY, false);
         if (intro.state() == HallCardText.DOWNLOADING) {
             /* v0.3.0: 进度条圆角也走 token（UNIT × 3 = 8 设计像素），不再裸写 8f。 */
             p.setColor(SURFACE_ELEVATED);
@@ -1678,7 +1691,11 @@ public final class ArcadeView extends View {
         for(String id:registered){
             if(metaOf(id)==null)continue;
             if(RomLibrary.isFc(id)&&library.state(id)!=HallCardText.READY)continue;
-            if(dexRuntime.isApp(id)&&appLibrary.state(id)!=HallCardText.READY)continue;
+            if(dexRuntime.isApp(id)){
+                /* 已装旧版但可更新（UPDATABLE）仍算可玩，留在「我的游戏」里。 */
+                int appState=appLibrary.state(id);
+                if(appState!=HallCardText.READY&&appState!=HallCardText.UPDATABLE)continue;
+            }
             available.add(id);
         }
         return HallModel.order(registered,hall.favorites(),available);
@@ -1738,12 +1755,18 @@ public final class ArcadeView extends View {
             invalidate();
             return;
         }
-        if(dexRuntime.isApp(id)&&appLibrary.state(id)!=HallCardText.READY){
-            /* 小应用同理：未安装/安装中/失败先进介绍卡，就绪才直接进。 */
-            intro.open(id,appLibrary.state(id));
-            intro.sync(appLibrary.state(id),appLibrary.percent(id),appLibrary.error(id));
-            invalidate();
-            return;
+        if(dexRuntime.isApp(id)){
+            int appState=appLibrary.state(id);
+            if(appState!=HallCardText.READY){
+                /* 未安装/安装中/失败/可更新都先进介绍卡；可更新态（市场与「我的游戏」都一样）
+                   先弹详情卡，让用户选「立即更新」或「进入游戏」直接玩旧版。 */
+                intro.open(id,appState);
+                /* 从「我的游戏」点进来本意是玩：默认落在「进入游戏」；市场卡默认落在「立即更新」。 */
+                if(appState==HallCardText.UPDATABLE&&hall.tab()==HallModel.TAB_MINE)intro.focus(1);
+                intro.sync(appState,appLibrary.percent(id),appLibrary.error(id));
+                invalidate();
+                return;
+            }
         }
         startGame(id);
     }
@@ -1778,6 +1801,10 @@ public final class ArcadeView extends View {
             if(dexRuntime.blocked(screen)){
                 hallWarning=dexRuntime.message(screen);
                 screen=MENU;menuScroll=0f;hall.setTabFocused(false);
+            }else{
+                /* 新版首次加载失败会自动回滚到上一版并继续启动，这里把回滚结果提示出来。 */
+                String notice=dexRuntime.takeNotice(screen);
+                if(!notice.isEmpty())hallWarning=notice;
             }
         }
         invalidate();
@@ -1788,6 +1815,12 @@ public final class ArcadeView extends View {
     private void applyIntroAction(int action) {
         String id=intro.gameId();
         switch(action){
+            case DownloadIntroCard.ACT_UPDATE:
+                if(dexRuntime.isApp(id)){
+                    appLibrary.update(id);
+                    intro.sync(appLibrary.state(id),appLibrary.percent(id),appLibrary.error(id));
+                }
+                break;
             case DownloadIntroCard.ACT_DOWNLOAD:
             case DownloadIntroCard.ACT_RETRY:
                 if(dexRuntime.isApp(id)){
@@ -1812,7 +1845,7 @@ public final class ArcadeView extends View {
                 break;
             case DownloadIntroCard.ACT_FAVORITE:
                 hallToggleFavorite(id);
-                intro.sync(library.state(id),library.percent(id),library.error(id));
+                syncIntroCard();
                 break;
             default:break;
         }
@@ -2189,7 +2222,11 @@ public final class ArcadeView extends View {
         String id = hall.selectedId();
         if (id == null || id.isEmpty() || metaOf(id) == null) return;
         if (RomLibrary.isFc(id) && library.state(id) != HallCardText.READY) return;
-        if (dexRuntime.isApp(id) && appLibrary.state(id) != HallCardText.READY) return;
+        if (dexRuntime.isApp(id)){
+            /* 已装旧版但可更新也能呼出详情（收藏 / 进入 / 移除），只有未安装才不响应。 */
+            int appState=appLibrary.state(id);
+            if(appState!=HallCardText.READY&&appState!=HallCardText.UPDATABLE)return;
+        }
         cardMenu.open(id);
         /* v0.2.5.5: 记下呼出时刻，紧跟其后的那次抬手不算"点空白关闭"。 */
         cardMenuOpenedAt = SystemClock.uptimeMillis();
@@ -2261,7 +2298,7 @@ public final class ArcadeView extends View {
         if (dexRuntime.isApp(id)) {
             if (appLibrary.remove(id)) {
                 dexRuntime.evict(id);
-                hallWarning = "已移除 " + name + "（市场里可重新安装）";
+                hallWarning = "已移除 " + name + "（本机存档已清除，可重新安装）";
             } else hallWarning = "移除失败 " + name + "：本机小应用没有删掉";
             hallRefresh();
             invalidate();

@@ -48,6 +48,16 @@ public final class SettingsPage {
     public static final int HOME_ROW_PHONE_PAD = 3;
     public static final int HOME_ROW_COUNT = 4;
 
+    /** 版本与更新分类右栏两行：0 = 进入「版本与更新」子页，1 = 检查小应用更新。 */
+    public static final int UPDATE_ROW_MINI = 1;
+    public static final int UPDATE_ROW_COUNT = 2;
+    public static final String UPDATE_MINI_TITLE = "小应用更新";
+    public static final String UPDATE_MINI_DESC = "检查已安装的小应用是否有新版本";
+    public static final String UPDATE_MINI_CHECKING = "检查中…";
+    public static final String UPDATE_MINI_UNCHECKED = "尚未检查";
+    public static final String UPDATE_MINI_FAILED = "检查失败";
+    public static final String UPDATE_MINI_LATEST = "已是最新";
+
     /** 首页可聚焦项总数：两个分类导航 + 四行设置。 */
     public static final int HOME_FOCUS_COUNT = CATEGORY_COUNT + HOME_ROW_COUNT;
 
@@ -173,9 +183,17 @@ public final class SettingsPage {
         return next;
     }
 
-    /** 某分类下右栏的行数：通用四行，版本与更新只有一个子页入口。 */
+    /** 某分类下右栏的行数：通用四行，版本与更新两行（子页入口 + 小应用更新）。 */
     public static int homeRowCount(int category) {
-        return category == CATEGORY_UPDATE ? 1 : HOME_ROW_COUNT;
+        return category == CATEGORY_UPDATE ? UPDATE_ROW_COUNT : HOME_ROW_COUNT;
+    }
+
+    /** 「小应用更新」行右侧取值：检查中 / 尚未检查 / 检查失败 / 可更新 N / 已是最新。 */
+    public static String miniUpdateValue(boolean checking, boolean checked, boolean failed, int updates) {
+        if (checking) return UPDATE_MINI_CHECKING;
+        if (!checked) return UPDATE_MINI_UNCHECKED;
+        if (failed) return UPDATE_MINI_FAILED;
+        return updates > 0 ? "可更新 " + updates : UPDATE_MINI_LATEST;
     }
 
     /* ---------------- 更新页状态文案 ---------------- */

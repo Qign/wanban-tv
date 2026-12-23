@@ -5,18 +5,19 @@ import tv.wanban.service.rom.RomEntry;
 /**
  * A5.3: the one place that decides what the second line of a hall card says.
  *
- * <p>Formatting only — no Android types — so the four states (未下载 / 下载中 / 就绪 / 失败)
- * are unit-testable and cannot drift between the hall and the game screen.
+ * <p>Formatting only — no Android types — so the card states (未下载 / 下载中 / 就绪 / 失败，
+ * 小应用另有「可更新」) are unit-testable and cannot drift between the hall and the game screen.
  */
 public final class HallCardText {
     /**
-     * A5.3: four card states. Both spellings exist so callers read naturally
+     * 卡片状态。Both spellings exist so callers read naturally
      * ({@code ST_*} for the state machine, bare names inside this formatter) —
      * they are the same values, not a second truth.
      */
-    public static final int ST_MISSING = 0, ST_DOWNLOADING = 1, ST_READY = 2, ST_FAILED = 3;
+    public static final int ST_MISSING = 0, ST_DOWNLOADING = 1, ST_READY = 2, ST_FAILED = 3,
+            ST_UPDATABLE = 4;
     public static final int MISSING = ST_MISSING, DOWNLOADING = ST_DOWNLOADING,
-            READY = ST_READY, FAILED = ST_FAILED;
+            READY = ST_READY, FAILED = ST_FAILED, UPDATABLE = ST_UPDATABLE;
 
     private HallCardText() { }
 
@@ -42,6 +43,32 @@ public final class HallCardText {
             return out.toString();
         }
         return entry.label() + " · 未下载 " + sizeHint(entry.bytes) + " · OK 下载";
+    }
+
+    /**
+     * 分发小应用卡片第二行：五态文案统一在这里拼，AppLibrary 只负责给状态与版本号。
+     *
+     * @param updating 下载中是否为「更新已装旧版」（与首次安装的「安装中」区分）
+     * @param error    更新失败但旧版仍可玩时，状态保持可更新、文案退成「更新失败 · OK 重试」
+     */
+    public static String app(int state, String activeVersion, String latestVersion, long bytes,
+                             int percent, boolean updating, String error) {
+        if (state == DOWNLOADING) {
+            int shown = Math.max(0, Math.min(99, percent));
+            return (updating ? "更新中 " : "安装中 ") + shown + "% · 返回键取消";
+        }
+        if (state == FAILED) {
+            return trim(error == null || error.isEmpty() ? "安装失败" : error, 8) + " · OK 重试";
+        }
+        if (state == UPDATABLE) {
+            if (error != null && !error.isEmpty()) return "更新失败 · OK 重试";
+            /* 卡片第二行只有约 180px：状态必须放在最前，避免被 fitText 截断吃掉「可更新」。 */
+            return "可更新至 v" + latestVersion + " · " + sizeHint(bytes);
+        }
+        if (state == READY) {
+            return "v" + activeVersion + " · " + sizeHint(bytes) + " · 已安装";
+        }
+        return "v" + latestVersion + " · " + sizeHint(bytes) + " · OK 安装";
     }
 
     public static String builtIn(String name, long bytes, NesHeader head) {

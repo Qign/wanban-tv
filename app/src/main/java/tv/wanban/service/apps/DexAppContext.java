@@ -30,9 +30,8 @@ final class DexAppContext implements AppContext {
     DexAppContext(Context context, SourceIndex.Item item, File appDir) {
         this.item = item;
         this.assetsRoot = new File(appDir, "assets");
-        String name = "wanban_app_" + item.id.replace('.', '_').replace('-', '_');
-        this.prefs = context.getApplicationContext()
-                .getSharedPreferences(name, Context.MODE_PRIVATE);
+        /* 存档按 app id 命名、与版本目录无关：更新换版本时分数与键值原样保留。 */
+        this.prefs = AppDataStore.prefs(context, item.id);
     }
 
     @Override public int designWidth() { return DESIGN_WIDTH; }
