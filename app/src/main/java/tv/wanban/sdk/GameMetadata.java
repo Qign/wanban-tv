@@ -30,7 +30,7 @@ public final class GameMetadata {
     public static final int PAD_SECOND = 4;      // second action (hard drop / B)
     public static final int PAD_START = 8;       // start / pause key
     public static final int PAD_SELECT = 16;     // select key
-    /* v0.5.3：标准 Android 手柄协议扩展键（input.buttons 或旧 Pad 位声明，声明了才画）。 */
+    /* v0.5.2.2：标准 Android 手柄协议扩展键（input.buttons 或旧 Pad 位声明，声明了才画）。 */
     public static final int PAD_X = 32;          // button X
     public static final int PAD_Y = 64;          // button Y
     public static final int PAD_L1 = 128;        // LB
@@ -39,7 +39,7 @@ public final class GameMetadata {
     public static final int PAD_R2 = 1024;       // RT
     public static final int PAD_BACK = 2048;     // back / cancel
 
-    /** v0.5.3：所有 Pad 位（测试与派生用）。 */
+    /** v0.5.2.2：所有 Pad 位（测试与派生用）。 */
     public static final int PAD_ALL = PAD_DPAD | PAD_CONFIRM | PAD_SECOND | PAD_START | PAD_SELECT
             | PAD_X | PAD_Y | PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2 | PAD_BACK;
 

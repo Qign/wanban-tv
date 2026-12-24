@@ -39,7 +39,7 @@ import tv.wanban.sdk.GameMetadata;
  * <p>v0.5.2：摇杆指针锁定（手指滑出底盘仍按相对圆心的角度持续出方向）；A/B 激进档
  * （半径 120u / 108u），窄屏按可用宽度等比回缩，不压摇杆区。
  *
- * <p><b>v0.5.3：标准 Android 手柄协议 + 布局参数包 + M 键连发。</b>
+ * <p><b>v0.5.2.2：标准 Android 手柄协议 + 布局参数包 + M 键连发。</b>
  * <ul>
  *   <li>按键全部改发标准手柄键码：十字键 {@code DPAD_*}，A/B/X/Y = {@code BUTTON_A/B/X/Y}，
  *       肩键 LB/RB/LT/RT = {@code BUTTON_L1/R1/L2/R2}，START / SELECT = {@code BUTTON_START/SELECT}。
@@ -92,15 +92,15 @@ public final class VirtualPadInput {
     private static final float START_RADIUS = 50f;
     /** SELECT 半径。v0.4.1：38 → 48。 */
     private static final float SELECT_RADIUS = 48f;
-    /** X / Y 半径（v0.5.3 新增，默认摆在 B / A 上方）。 */
+    /** X / Y 半径（v0.5.2.2 新增，默认摆在 B / A 上方）。 */
     private static final float X_RADIUS = 84f;
-    /** 肩键 LB / RB 半径（v0.5.3）。 */
+    /** 肩键 LB / RB 半径（v0.5.2.2）。 */
     private static final float SHOULDER_RADIUS = 54f;
-    /** 扳机 LT / RT 半径（v0.5.3）。 */
+    /** 扳机 LT / RT 半径（v0.5.2.2）。 */
     private static final float TRIGGER_RADIUS = 50f;
-    /** BACK 键半径（v0.5.3）。 */
+    /** BACK 键半径（v0.5.2.2）。 */
     private static final float BACK_RADIUS = 48f;
-    /** 连发修饰键 M 的半径（v0.5.3）。 */
+    /** 连发修饰键 M 的半径（v0.5.2.2）。 */
     private static final float TURBO_RADIUS = 36f;
 
     /** 肩键中心距安全边（u）与同侧两肩键的中心间距（u，LB/RB 在 LT/RT 内侧）。 */
@@ -154,7 +154,7 @@ public final class VirtualPadInput {
      */
     private int stickPointerId = -1;
 
-    /* ---- v0.5.3：连发修饰键 M 与连发表 ---- */
+    /* ---- v0.5.2.2：连发修饰键 M 与连发表 ---- */
     /** 已开启连发的键码（A/B/X/Y/L1/R1/L2/R2）；configure 时 FC 默认塞入 B。 */
     private final Set<Integer> turboKeys = new HashSet<>();
     /** 正在脉冲输出的指针 → 本轮起始时刻。 */
@@ -265,7 +265,7 @@ public final class VirtualPadInput {
         dpadCx = insetLeft + arm + keySize / 2f;
         dpadCy = screenH - insetBottom - DPAD_BOTTOM_RATIO * screenH;
 
-        /* v0.5.3：布局包可覆盖十字键（同时是摇杆底盘中心）与摇杆底盘 / 杆头尺寸 */
+        /* v0.5.2.2：布局包可覆盖十字键（同时是摇杆底盘中心）与摇杆底盘 / 杆头尺寸 */
         PadLayout.Element e = element("dpad");
         if (e != null) {
             dpadCx = anchorX(e);
@@ -322,7 +322,7 @@ public final class VirtualPadInput {
             secondR = e.size * unit;
         }
 
-        /* v0.5.3：X 在 B 上方、Y 在 A 上方（默认），布局包可分别覆盖 */
+        /* v0.5.2.2：X 在 B 上方、Y 在 A 上方（默认），布局包可分别覆盖 */
         xBtnR = X_RADIUS * unit;
         yBtnR = X_RADIUS * unit;
         xBtnX = secondX;
@@ -342,7 +342,7 @@ public final class VirtualPadInput {
             yBtnR = e.size * unit;
         }
 
-        /* v0.5.3：肩键默认贴顶两角（外侧 LT/RT，内侧 LB/RB） */
+        /* v0.5.2.2：肩键默认贴顶两角（外侧 LT/RT，内侧 LB/RB） */
         l2X = insetLeft + SHOULDER_INSET * unit;
         l2Y = insetTop + SHOULDER_INSET * unit;
         l2R = TRIGGER_RADIUS * unit;
@@ -382,7 +382,7 @@ public final class VirtualPadInput {
         if (e != null) { startX = anchorX(e); startY = anchorY(e); startR = e.size * unit; }
         e = element("select");
         if (e != null) { selectX = anchorX(e); selectY = anchorY(e); selectR = e.size * unit; }
-        /* v0.5.3：BACK 默认在 SELECT 左侧，布局包可单独覆盖 */
+        /* v0.5.2.2：BACK 默认在 SELECT 左侧，布局包可单独覆盖 */
         backR = BACK_RADIUS * unit;
         backX = selectX - selectR - backR - SELECT_GAP_RATIO * shortSide;
         backY = selectY;
@@ -445,7 +445,7 @@ public final class VirtualPadInput {
         pad = (this.gameId.isEmpty() || metadata == null || metadata.touchOnly())
                 ? GameMetadata.pad(0, "")
                 : metadata.pad;
-        /* v0.5.3：FC 的 B 连发是历史默认（核心侧 4 帧按 / 4 帧松 ≈7.5Hz），这里只负责显示
+        /* v0.5.2.2：FC 的 B 连发是历史默认（核心侧 4 帧按 / 4 帧松 ≈7.5Hz），这里只负责显示
            「连」标记；B 的脉冲仍由 NesGameModule 做，避免双重连发改变占空比。 */
         console = !this.gameId.isEmpty() && metadata != null && !pad.empty() && isConsole(metadata);
         turboKeys.clear();
@@ -484,7 +484,7 @@ public final class VirtualPadInput {
     }
 
     /**
-     * 返回标准 Android 手柄键码数组（v0.5.3 起全部按标准手柄协议发键）。
+     * 返回标准 Android 手柄键码数组（v0.5.2.2 起全部按标准手柄协议发键）。
      */
     int[] keysAt(float x, float y) {
         if (!isVisible()) return new int[0];
@@ -726,7 +726,7 @@ public final class VirtualPadInput {
         return bound != null;
     }
 
-    /* ---------------- v0.5.3：M 键连发 ---------------- */
+    /* ---------------- v0.5.2.2：M 键连发 ---------------- */
 
     /** 有没有任何可连发的按键被声明（A/B/X/Y/LB/RB/LT/RT）；没有就不画 M 键。 */
     private boolean turboAvailable() {

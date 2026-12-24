@@ -32,13 +32,13 @@ public final class PluginIndex {
 
     /** 手机手柄 H5 页面插件。 */
     public static final String KIND_PAD_H5 = "pad-h5";
-    /** 虚拟手柄布局参数包插件（0.5.3 起启用；文件是 {@code PadLayout} 的 JSON）。 */
+    /** 虚拟手柄布局参数包插件（0.5.2.2 起启用；文件是 {@code PadLayout} 的 JSON）。 */
     public static final String KIND_PAD_LAYOUT = "pad-layout";
     /** 模拟器核心插件（仅保留 kind，宿主未实现）。 */
     public static final String KIND_CORE = "core";
     /** 宿主内置手机手柄页对应的版本号：与 v1.0.0 插件同一份内容，首装不会无意义地重下一份。 */
     public static final String BUILTIN_PAD_VERSION = "1.0.0";
-    /** v0.5.3：内置布局不按插件版本号管理；没装 pad-layout 时一律用宿主内置布局。 */
+    /** v0.5.2.2：内置布局不按插件版本号管理；没装 pad-layout 时一律用宿主内置布局。 */
     public static final String BUILTIN_LAYOUT_VERSION = "";
 
     private static final Pattern ID_PATTERN = Pattern.compile("^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$");

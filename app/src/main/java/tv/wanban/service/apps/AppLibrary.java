@@ -625,7 +625,7 @@ public final class AppLibrary {
             if (confirm) { actions |= GameMetadata.NEED_CONFIRM; pads |= GameMetadata.PAD_CONFIRM; }
             if (secondary) { actions |= GameMetadata.NEED_SECOND_ACTION; pads |= GameMetadata.PAD_SECOND; }
             if (pause) pads |= GameMetadata.PAD_START;
-            /* v0.5.3：标准手柄扩展键 / 显式 input.buttons 以声明为准。 */
+            /* v0.5.2.2：标准手柄扩展键 / 显式 input.buttons 以声明为准。 */
             int declared = input.padBits();
             if (declared != 0) pads = declared;
             if (actions != 0) required = actions;

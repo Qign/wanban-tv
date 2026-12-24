@@ -11,11 +11,11 @@ public final class InputActions {
             MOVE_LEFT = "move.left", MOVE_RIGHT = "move.right";
     public static final String CONFIRM = "confirm", SECONDARY = "secondary",
             CANCEL = "cancel", PAUSE = "pause", MENU = "menu";
-    /** v0.5.3：标准手柄扩展键（X / Y / LB / RB / LT / RT）；声明了才画对应虚拟键。 */
+    /** v0.5.2.2：标准手柄扩展键（X / Y / LB / RB / LT / RT）；声明了才画对应虚拟键。 */
     public static final String BUTTON_X = "button.x", BUTTON_Y = "button.y",
             BUTTON_L1 = "button.l1", BUTTON_R1 = "button.r1",
             BUTTON_L2 = "button.l2", BUTTON_R2 = "button.r2";
-    /** v0.5.3：虚拟手柄按键集合词表（与 {@code input.buttons} / pad-layout 元素 id 同名）。 */
+    /** v0.5.2.2：虚拟手柄按键集合词表（与 {@code input.buttons} / pad-layout 元素 id 同名）。 */
     public static final String[] PAD_KEYS = {
             "dpad", "a", "b", "x", "y", "l1", "r1", "l2", "r2", "start", "select", "back"
     };

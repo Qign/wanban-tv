@@ -31,11 +31,11 @@ import tv.wanban.service.market.SourceIndex;
 import tv.wanban.service.plugin.PadLayoutParser;
 
 /**
- * v0.5.3（Beta 0.5.3）：虚拟手柄改标准 Android 手柄协议（DPAD_* / BUTTON_A/B/X/Y /
+ * v0.5.2.2（Beta 测试包）：虚拟手柄改标准 Android 手柄协议（DPAD_* / BUTTON_A/B/X/Y /
  * L1/R1/L2/R2 / START/SELECT/BACK，显示按键由 input 声明决定）、pad-layout 布局参数包、
  * M 键连发修饰。
  */
-public class V053ChangesTest {
+public class V0522ChangesTest {
     private static final int W = 1280, H = 720;
 
     private static float f(VirtualPadInput pad, String name) throws Exception {

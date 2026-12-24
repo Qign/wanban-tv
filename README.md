@@ -2,7 +2,7 @@
 
 面向安卓电视的轻量单人小游戏大厅：纯 Java 自绘界面、无游戏引擎，内容以「网页应用 + 游戏市场」分发。
 
-> 当前版本 **v0.5.3**（versionCode 61，Beta 测试包；正式通道仍为 v0.5.1 / 59）。大版本沿革见文末「版本沿革」。
+> 当前版本 **v0.5.2.2**（versionCode 61，Beta 测试包；正式通道仍为 v0.5.1 / 59）。大版本沿革见文末「版本沿革」。
 
 ## 当前形态
 
@@ -24,7 +24,7 @@
 
 - **大厅**：顶部导航 + 收藏 / 其余分区 + 分类筛选 + 游戏市场；遥控器 / 键盘 / 手柄 / 鼠标统一走 `InputRouter` + 各层 `FocusModel` 的语义路由，返回键分层（`BackLayerStack`）
 - **手机手柄**：TV 端局域网 HTTP + WebSocket（端口 8765），手机浏览器扫码打开 H5 虚拟手柄即可操控（`service.pad`；页面优先取在线插件 `files/plugins/pad-h5/<ver>/handheld.html`，否则回退内置 `assets/www/handheld.html`）
-- **手机自绘虚拟手柄**（v0.5.3）：按标准 Android 手柄协议注入（`DPAD_*` / `BUTTON_A/B/X/Y` / `L1/R1/L2/R2` / `START/SELECT/BACK`），显示哪些键由内容 `input` 声明决定；`M` 键连发修饰（按住 M 点按开/关该键连发，双击 M 清空）；位置与尺寸可由 `pad-layout` 布局包在线更新
+- **手机自绘虚拟手柄**（v0.5.2.2）：按标准 Android 手柄协议注入（`DPAD_*` / `BUTTON_A/B/X/Y` / `L1/R1/L2/R2` / `START/SELECT/BACK`），显示哪些键由内容 `input` 声明决定；`M` 键连发修饰（按住 M 点按开/关该键连发，双击 M 清空）；位置与尺寸可由 `pad-layout` 布局包在线更新
 - **FC 模拟器**：预编译 FCEUmm 核心（`libfceumm_libretro_android.so`，GPL-2.0）+ 自研 JNI 桥（`libwanban_nes.so`，`app/src/main/jni/nes_bridge.c`）；ROM 从市场下载到应用私有目录，带存档 / 即时存档与原生崩溃守护
 - **设置**：左侧分类导航 + 右侧行列表；「通用与操作」（音效 / 按键调试 / 手机方向键 / 手机手柄）、「版本与更新」（检查更新 / 下载 / 安装更新 / 更新通道 / 自动检查更新 / 下载代理加速）与「扩展与插件」（手机手柄 H5 检查并更新 / 恢复内置手柄页 / 虚拟手柄布局检查并更新 / 恢复内置布局 / 模拟器核心占位）
 - **应用内在线更新**：从 GitHub Releases 检查与下载 APK；更新通道分「仅正式版」「正式版 + Beta」（可拉 Pre-release）；APK 下到私有目录后经只读 `content://` provider 交给系统安装器，不做静默安装；固定签名覆盖安装不丢本地 ROM / 最高分 / 收藏
@@ -101,4 +101,4 @@ $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
 | 0.5.0.4 | 默认收藏只留宿主内置离线 22 号节奏接物 · 在线网页应用不再默认收藏（不再内置其站点配置）；`webapps.json` 去掉未消费的 `defaultFavorite` |
 | 0.5.1 | 正式版收口 0.5.0.1~0.5.0.4 + `fc-rom.json` 在线拉取 + 手机虚拟按键（A/B 放大同高、摇杆四向带 10° 滞回） |
 | 0.5.2.1 | Beta：虚拟按键指针锁定（摇杆出圈不再松键）+ A/B 激进档 120u/108u（窄屏等比缩回）；插件通道落地——`wanban-apps/plugins.json` 在线拉取手机手柄 H5、校验/回退内置；设置新增「扩展与插件」分类（布局/核心占位） |
-| 0.5.3 | Beta：虚拟手柄改标准 Android 手柄协议（DPAD_* / A/B/X/Y / L1/R1/L2/R2 / START/SELECT/BACK，按键由 input 声明决定）+ M 键连发修饰（≈7.5Hz）+ `pad-layout` 布局参数包在线更新（设置 › 扩展与插件） |
+| 0.5.2.2 | Beta：虚拟手柄改标准 Android 手柄协议（DPAD_* / A/B/X/Y / L1/R1/L2/R2 / START/SELECT/BACK，按键由 input 声明决定）+ M 键连发修饰（≈7.5Hz）+ `pad-layout` 布局参数包在线更新（设置 › 扩展与插件） |

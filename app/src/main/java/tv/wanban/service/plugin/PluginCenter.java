@@ -25,7 +25,7 @@ import tv.wanban.core.input.PadLayout;
 import tv.wanban.service.market.MiniJson;
 
 /**
- * 插件中心（v0.5.2 手机手柄 H5 页面；v0.5.3 增虚拟手柄布局参数包 {@code pad-layout}）。
+ * 插件中心（v0.5.2 手机手柄 H5 页面；v0.5.2.2 增虚拟手柄布局参数包 {@code pad-layout}）。
  * {@code core} 只在清单里预留。
  *
  * <p>存储（应用私有目录，只读语义，不落外部存储）：
@@ -95,7 +95,7 @@ public final class PluginCenter {
     private volatile String lastError = "";
     /** 最近一次检查结果：updated / latest / ""（未产生结果）。供设置页给一次性提示。 */
     private volatile String lastResult = "";
-    /* v0.5.3：pad-layout 布局参数包（独立于手柄页的状态） */
+    /* v0.5.2.2：pad-layout 布局参数包（独立于手柄页的状态） */
     private volatile String layoutVersion = "";
     private volatile String layoutSha = "";
     private volatile boolean layoutChecking;
@@ -166,7 +166,7 @@ public final class PluginCenter {
         return PluginIndex.latest(KIND, snapshot.items, PluginIndex.HOST_API);
     }
 
-    /* ---------------- v0.5.3：pad-layout 布局参数包 ---------------- */
+    /* ---------------- v0.5.2.2：pad-layout 布局参数包 ---------------- */
 
     /** 当前生效的布局包版本；空串 = 宿主内置布局。 */
     public String layoutVersion() { return layoutVersion == null ? "" : layoutVersion; }
@@ -393,7 +393,7 @@ public final class PluginCenter {
         }
     }
 
-    /** v0.5.3：pad-layout 的检查、下载、校验、激活（结构与手柄页一致，独立状态字段）。 */
+    /** v0.5.2.2：pad-layout 的检查、下载、校验、激活（结构与手柄页一致，独立状态字段）。 */
     private void runCheckAndInstallLayout() {
         String text = fetchText(MANIFEST_URL);
         if (text == null || text.trim().isEmpty()) {

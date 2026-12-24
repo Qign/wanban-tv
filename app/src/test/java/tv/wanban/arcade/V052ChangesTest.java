@@ -134,7 +134,7 @@ public class V052ChangesTest {
         assertEquals("模拟器核心", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_CORE));
         assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_PAD));
         assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_RESET));
-        assertTrue("v0.5.3 布局行已启用", SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT));
+        assertTrue("v0.5.2.2 布局行已启用", SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT));
         assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT_RESET));
         assertFalse("核心行仍为占位", SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_CORE));
 

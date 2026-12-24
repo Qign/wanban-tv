@@ -249,7 +249,7 @@ public final class SettingsPage {
         }
     }
 
-    /** 占位行（仅模拟器核心）当前不可点；手柄页 / 布局 / 两个恢复行均可用（v0.5.3）。 */
+    /** 占位行（仅模拟器核心）当前不可点；手柄页 / 布局 / 两个恢复行均可用（v0.5.2.2）。 */
     public static boolean pluginRowEnabled(int row) {
         return row == PLUGIN_ROW_PAD || row == PLUGIN_ROW_RESET
                 || row == PLUGIN_ROW_LAYOUT || row == PLUGIN_ROW_LAYOUT_RESET;
@@ -286,7 +286,7 @@ public final class SettingsPage {
         return PLUGIN_PAD_INSTALLED + (installed == null ? "" : installed);
     }
 
-    /** v0.5.3：「虚拟手柄布局」行右侧取值（内置布局不参与版本比较，latest 非空即提示可更新）。 */
+    /** v0.5.2.2：「虚拟手柄布局」行右侧取值（内置布局不参与版本比较，latest 非空即提示可更新）。 */
     public static String pluginLayoutValue(boolean checking, boolean downloading, int percent,
                                            String installed, String latest, String error) {
         if (downloading) return PLUGIN_PAD_DOWNLOADING + " " + percent + "%";
@@ -300,7 +300,7 @@ public final class SettingsPage {
         return PLUGIN_PAD_BUILTIN;
     }
 
-    /** v0.5.3：「恢复内置布局」行右侧取值。 */
+    /** v0.5.2.2：「恢复内置布局」行右侧取值。 */
     public static String pluginLayoutResetValue(boolean hasLayout, String installed) {
         if (!hasLayout) return PLUGIN_PAD_BUILTIN;
         return PLUGIN_PAD_INSTALLED + (installed == null ? "" : installed);

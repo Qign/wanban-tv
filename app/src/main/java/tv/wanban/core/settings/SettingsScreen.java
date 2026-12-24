@@ -360,7 +360,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             seenPluginError = error;
             toast("手柄页更新失败：" + error);
         }
-        /* v0.5.3：布局包结果与手柄页独立去重，文案区分。 */
+        /* v0.5.2.2：布局包结果与手柄页独立去重，文案区分。 */
         String layoutResult = plugins.layoutResult();
         if (layoutResult != null && !layoutResult.isEmpty() && !layoutResult.equals(seenLayoutResult)) {
             seenLayoutResult = layoutResult;

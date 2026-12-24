@@ -84,7 +84,7 @@ public final class InputSpec {
     private final Web web;
     private final Raw raw;
     private final String secondaryKey;
-    /** v0.5.3：虚拟手柄显示哪些键（dpad/a/b/x/y/l1/r1/l2/r2/start/select/back）。 */
+    /** v0.5.2.2：虚拟手柄显示哪些键（dpad/a/b/x/y/l1/r1/l2/r2/start/select/back）。 */
     private final Set<String> buttons;
 
     private InputSpec(Builder b) {
@@ -282,7 +282,7 @@ public final class InputSpec {
             b.secondaryKey = "space";
             b.keymap(InputActions.SECONDARY, "keyboard:space");
         }
-        /* v0.5.3：虚拟手柄按键集合以 Pad 位为准；扩展键（X/Y/L1/R1/L2/R2）同时声明动作与
+        /* v0.5.2.2：虚拟手柄按键集合以 Pad 位为准；扩展键（X/Y/L1/R1/L2/R2）同时声明动作与
            手柄键位覆盖，标准手柄按这些键才能驱动对应动作（默认表里 button_x 仍是大厅 menu）。 */
         Set<String> buttons = new LinkedHashSet<>();
         if (pad.has(GameMetadata.PAD_DPAD)) buttons.add("dpad");
@@ -391,7 +391,7 @@ public final class InputSpec {
             return this;
         }
 
-        /** v0.5.3：显式声明虚拟手柄显示哪些键（dpad/a/b/x/y/l1/r1/l2/r2/start/select/back）。 */
+        /** v0.5.2.2：显式声明虚拟手柄显示哪些键（dpad/a/b/x/y/l1/r1/l2/r2/start/select/back）。 */
         public Builder buttons(String... keys) {
             buttonsDeclared = true;
             buttons.clear();

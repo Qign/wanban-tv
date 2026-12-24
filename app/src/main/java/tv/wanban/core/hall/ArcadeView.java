@@ -132,7 +132,7 @@ public final class ArcadeView extends View {
         @Override public void onVirtualKey(int keyCode, boolean down) { injectVirtualKey(keyCode, down); }
     };
     private String padScreen = null;
-    /** v0.5.3：当前已交给虚拟手柄的 pad-layout 插件版本（空串 = 内置布局）。 */
+    /** v0.5.2.2：当前已交给虚拟手柄的 pad-layout 插件版本（空串 = 内置布局）。 */
     private String appliedLayoutVersion = "";
 
     /*
@@ -514,7 +514,7 @@ public final class ArcadeView extends View {
         /* v0.4：虚拟按键按屏幕物理像素布局，必须在 viewport 变换还原之后画（否则会被二次缩放/平移）。
            它画在暂停面板 / 扫码浮层 / 退出确认之后，所以这几层可见时不再画，避免盖住弹层。 */
         if (phonePadVisible() && !phonePadDialog.visible() && !hallExit.isVisible()) {
-            /* v0.5.3：M 键连发脉冲每帧推进一次；布局包变更在这里即时生效。 */
+            /* v0.5.2.2：M 键连发脉冲每帧推进一次；布局包变更在这里即时生效。 */
             syncPadLayout();
             virtualPad.tick(now, virtualSink);
             virtualPad.draw(raw, false);
@@ -2415,7 +2415,7 @@ public final class ArcadeView extends View {
     }
 
     /**
-     * v0.5.3：虚拟键按标准 Android 手柄协议注入——与手机手柄 / 实体手柄走同一条链路
+     * v0.5.2.2：虚拟键按标准 Android 手柄协议注入——与手机手柄 / 实体手柄走同一条链路
      * （合成 SOURCE_GAMEPAD KeyEvent，deviceId 用 {@link VirtualPadInput#VIRTUAL_DEVICE}）。
      * 不再经过旧键盘兼容表，X/Y/LB/RB/LT/RT 等扩展键可按 input 声明映射到动作。
      */
@@ -2430,7 +2430,7 @@ public final class ArcadeView extends View {
         invalidate();
     }
 
-    /** v0.5.3：pad-layout 插件变化时重新取布局包交给虚拟手柄（onDraw 每帧只做字符串比较）。 */
+    /** v0.5.2.2：pad-layout 插件变化时重新取布局包交给虚拟手柄（onDraw 每帧只做字符串比较）。 */
     private void syncPadLayout() {
         PluginCenter pc=null;
         try{pc=PluginCenter.get();}catch(RuntimeException ignored){}

@@ -108,7 +108,7 @@ public final class Keymap {
             case InputActions.CANCEL: return KeyEvent.KEYCODE_BACK;
             case InputActions.PAUSE:
             case InputActions.MENU: return KeyEvent.KEYCODE_MENU;
-            /* v0.5.3：标准手柄扩展键（X/Y/LB/RB/LT/RT）直接映射到标准键码。 */
+            /* v0.5.2.2：标准手柄扩展键（X/Y/LB/RB/LT/RT）直接映射到标准键码。 */
             case InputActions.BUTTON_X: return KeyEvent.KEYCODE_BUTTON_X;
             case InputActions.BUTTON_Y: return KeyEvent.KEYCODE_BUTTON_Y;
             case InputActions.BUTTON_L1: return KeyEvent.KEYCODE_BUTTON_L1;
