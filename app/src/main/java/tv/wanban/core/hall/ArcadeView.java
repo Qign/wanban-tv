@@ -45,6 +45,7 @@ import tv.wanban.service.apps.DexRuntime;
 import tv.wanban.service.web.WebAppLibrary;
 import tv.wanban.service.web.WebGameModule;
 import tv.wanban.service.pad.PhonePadServer;
+import tv.wanban.service.plugin.PluginCenter;
 import tv.wanban.service.pad.PhonePadLink;
 import tv.wanban.service.pad.PhonePadDialog;
 import tv.wanban.service.pad.QrCode;
@@ -333,6 +334,8 @@ public final class ArcadeView extends View {
         /* 在线网页应用清单 webapps.json：从 wanban-apps 仓库在线拉取，宿主不内置在线站点。 */
         webAppLibrary = WebAppLibrary.load(context);
         webAppLibrary.setTarget(this);
+        /* v0.5.2：插件中心（手机手柄 H5 在线插件）——启动读缓存 + 后台静默刷新清单，不自动下载。 */
+        PluginCenter.load(context);
         dexRuntime = new DexRuntime(context);
         appLibrary.setInstallHook(new AppLibrary.InstallHook() {
             @Override public void onInstalled(String id) {

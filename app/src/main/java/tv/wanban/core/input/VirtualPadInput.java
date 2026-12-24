@@ -50,6 +50,10 @@ import tv.wanban.sdk.GameMetadata;
  *
  * <p>v0.4.2：摇杆改为四向（每 90° 一档 + 10° 滞回），不再输出斜向组合；当前只服务 FC
  * 游戏，后续扩展其他平台按钮时再补斜向/肩键。死区仍只有 {@code joyDead} 一个。
+ *
+ * <p>v0.5.2：摇杆指针锁定 —— 手指按在摇杆区即把该 pointerId 交给摇杆，之后滑出底盘
+ * （甚至滑出屏幕边缘）仍按相对圆心的角度继续出方向，不再因为离开底盘而松键；
+ * A/B 放大到激进档（半径 120u / 108u），窄屏按可用宽度等比回缩，不压摇杆区。
  */
 public final class VirtualPadInput {
     /** Injects a virtual press back into the view's key path. */
@@ -79,10 +83,10 @@ public final class VirtualPadInput {
     /** 十字键中心距底：屏高 24%（横屏 shortSide==屏高；按屏高算竖屏也不会贴中线）。 */
     private static final float DPAD_BOTTOM_RATIO = 0.24f;
 
-    /** A 键（confirm）半径。v0.4.1：62 → 84，放大到与十字键视觉等大。 */
-    private static final float CONFIRM_RADIUS = 84f;
-    /** B 键（second）半径。v0.4.1：50 → 72。 */
-    private static final float SECOND_RADIUS = 72f;
+    /** A 键（confirm）半径。v0.4.1：62 → 84；v0.5.2：84 → 120（激进档，窄屏自适应缩小）。 */
+    private static final float CONFIRM_RADIUS = 120f;
+    /** B 键（second）半径。v0.4.1：50 → 72；v0.5.2：72 → 108（激进档，窄屏自适应缩小）。 */
+    private static final float SECOND_RADIUS = 108f;
     /** A/B 两圆之间的显式间隙（基准值 16u ≈ 短边 2.22%），避免描边相切、误触。 */
     private static final float SECOND_GAP = 16f;
     /** START 半径。v0.4.1：40 → 50。 */
@@ -120,6 +124,13 @@ public final class VirtualPadInput {
     /** 摇杆当前扇区（-1 为居中），用于四向滞回；以及摇杆头实际跟手坐标。 */
     private int stickSector = -1;
     private final float[] stickPoint = {-1f, -1f};
+    /**
+     * v0.5.2：当前被摇杆锁定的指针 id（-1 表示没有）。
+     *
+     * <p>手指按在摇杆区那一刻就把这个 pointerId 交给摇杆，之后无论滑出底盘多远都按
+     * 「相对底盘圆心的角度」继续出方向（杆头视觉停在边缘）；不再因为离开底盘而松键。
+     */
+    private int stickPointerId = -1;
 
     private boolean enabled;
     private String gameId = "";
@@ -203,6 +214,17 @@ public final class VirtualPadInput {
         dpadCx = insetLeft + arm + keySize / 2f;
         dpadCy = screenH - insetBottom - DPAD_BOTTOM_RATIO * screenH;
 
+        /* v0.5.2：A/B 激进档（120u / 108u）。窄屏 / 4:3 以下先等比缩回，保证不压到摇杆区：
+         * 左侧摇杆区右缘取「方向键块 + 摇杆底盘含容差」二者较大值，A/B 左缘至少再让 16u。 */
+        float leftZoneRight = dpadCx + Math.max(arm + keySize / 2f, joyR + joySlop);
+        float abRoom = screenW - insetRight - leftZoneRight - 16f * unit;
+        float abWanted = 2f * (confirmR + secondR) + SECOND_GAP * unit;
+        if (abWanted > abRoom) {
+            float fit = Math.max(0.3f, (abRoom - SECOND_GAP * unit) / (2f * (confirmR + secondR)));
+            confirmR *= fit;
+            secondR *= fit;
+        }
+
         /* v0.4.1：A/B 中心 Y 对齐十字键中心同高；底边保护只作兜底（手势区/小屏时抬高） */
         float abCy = Math.max(dpadCy,
                 screenH - Math.max(CONFIRM_BOTTOM_RATIO * shortSide,
@@ -234,6 +256,7 @@ public final class VirtualPadInput {
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
         pointers.clear();
+        resetStick();
     }
 
     boolean isEnabled() { return enabled; }
@@ -247,6 +270,7 @@ public final class VirtualPadInput {
         if (value == mode) return;
         mode = value;
         pointers.clear();
+        resetStick();
     }
 
     public void toggleMode() { setMode(mode == MODE_JOYSTICK ? MODE_DPAD : MODE_JOYSTICK); }
@@ -328,6 +352,18 @@ public final class VirtualPadInput {
     }
 
     /**
+     * v0.5.2：按指针归属取键。被摇杆锁定的指针一律走 {@link #stickKeys}，
+     * 不再要求手指仍在底盘内 —— 滑出边界后继续按角度出方向，不会松键停机；
+     * 其它指针仍按几何命中（十字键 / 功能键 / 摇杆初始落点）。
+     */
+    int[] keysForPointer(int pointerId, float x, float y) {
+        if (mode == MODE_JOYSTICK && stickPointerId != -1 && pointerId == stickPointerId) {
+            return stickKeys(x, y);
+        }
+        return keysAt(x, y);
+    }
+
+    /**
      * 摇杆四向（v0.4.2）：当前只服务 FC 游戏，按角度归到最近的正方向，每 90° 一档，
      * 不再输出斜向组合。扇区中心：0=右(0°)、1=下(90°)、2=左(180°)、3=上(-90°)。
      * 扇区边界加 10° 滞回（半档 45° + 10°），手指压在分界线上不会来回跳。
@@ -400,14 +436,20 @@ public final class VirtualPadInput {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int index = event.getActionIndex();
+                int pointerId = event.getPointerId(index);
                 float px = event.getX(index);
                 float py = event.getY(index);
                 int[] keys = keysAt(px, py);
                 /* 摇杆区只在游戏声明了方向键时才成立；否则左侧底盘是个看不见的触摸黑洞。 */
                 boolean onStick = declares(GameMetadata.PAD_DPAD) && stickArea(px, py);
+                /* v0.5.2：按在摇杆区就把这个指针锁定给摇杆，之后滑出底盘也继续出方向。 */
+                if (onStick && mode == MODE_JOYSTICK) {
+                    stickPointerId = pointerId;
+                    keys = stickKeys(px, py);
+                }
                 /* 落在摇杆底盘里就算本层消费（哪怕正处在死区）。 */
                 if (keys.length == 0 && !onStick) return false;
-                bind(event.getPointerId(index), keys, sink);
+                bind(pointerId, keys, sink);
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
@@ -416,8 +458,8 @@ public final class VirtualPadInput {
                     int pointerId = event.getPointerId(i);
                     float px = event.getX(i);
                     float py = event.getY(i);
-                    int[] keys = keysAt(px, py);
-                    boolean onStick = declares(GameMetadata.PAD_DPAD) && stickArea(px, py);
+                    boolean onStick = pointerId == stickPointerId;
+                    int[] keys = keysForPointer(pointerId, px, py);
                     int[] bound = pointers.get(pointerId);
                     if (keys.length == 0) {
                         if (bound != null) {
@@ -440,7 +482,9 @@ public final class VirtualPadInput {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP: {
-                int[] bound = pointers.remove(event.getPointerId(event.getActionIndex()));
+                int pointerId = event.getPointerId(event.getActionIndex());
+                int[] bound = pointers.remove(pointerId);
+                if (pointerId == stickPointerId) resetStick();
                 if (pointers.isEmpty()) resetStick();
                 if (bound == null) return false;
                 release(bound, sink);
@@ -471,6 +515,7 @@ public final class VirtualPadInput {
         stickSector = -1;
         stickPoint[0] = -1f;
         stickPoint[1] = -1f;
+        stickPointerId = -1;
     }
 
     Set<Integer> heldKeys() {

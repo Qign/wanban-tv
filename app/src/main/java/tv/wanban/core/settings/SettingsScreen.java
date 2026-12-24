@@ -12,6 +12,7 @@ import java.io.File;
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.service.apps.AppLibrary;
+import tv.wanban.service.plugin.PluginCenter;
 import tv.wanban.service.update.ReleaseInfo;
 import tv.wanban.service.update.UpdateCenter;
 import tv.wanban.service.update.UpdateChannel;
@@ -38,7 +39,7 @@ import tv.wanban.service.update.UpdateState;
  * <p>版本与更新的四个状态（已是最新 / 发现新版本 / 下载中 / 待安装）是同一页的变体，
  * 全程不弹窗：状态只改卡片内容和按钮文案，焦点位置不动。
  */
-public final class SettingsScreen implements UpdateCenter.Listener {
+public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter.Listener {
     /* ---------------- 字号阶梯（设计 px；规范 §2.1 / §2.2） ---------------- */
     private static final float TEXT_H1 = 48f;       // 页面大标题
     private static final float TEXT_H2 = 32f;       // 分区 / 卡片标题
@@ -183,6 +184,7 @@ public final class SettingsScreen implements UpdateCenter.Listener {
     private final ArcadeView view;
     private final Context context;
     private final UpdateCenter center;
+    private final PluginCenter plugins;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private int screen = SettingsPage.SCREEN_HOME;
@@ -191,12 +193,16 @@ public final class SettingsScreen implements UpdateCenter.Listener {
     private int updateFocus = SettingsPage.FOCUS_CHECK;
     private String hint = "";
     private long hintUntil;
+    private String seenPluginResult = "";
+    private String seenPluginError = "";
 
     public SettingsScreen(ArcadeView view, Context context) {
         this.view = view;
         this.context = context;
         this.center = UpdateCenter.get(context);
         center.addListener(this);
+        this.plugins = PluginCenter.get();
+        if (plugins != null) plugins.addListener(this);
     }
 
     /* ---------------- 状态 ---------------- */
@@ -330,6 +336,30 @@ public final class SettingsScreen implements UpdateCenter.Listener {
         view.invalidate();
     }
 
+    @Override public void onPluginState() {
+        maybePluginToast();
+        view.invalidate();
+    }
+
+    /** 插件任务结束时给一次性提示（更新成功 / 已是最新 / 失败），避免重复弹。 */
+    private void maybePluginToast() {
+        if (plugins == null || plugins.isBusy()) return;
+        String result = plugins.lastResult();
+        if (result != null && !result.isEmpty() && !result.equals(seenPluginResult)) {
+            seenPluginResult = result;
+            if ("updated".equals(result)) {
+                toast("手柄页已更新到 v" + plugins.currentVersion());
+            } else if ("latest".equals(result)) {
+                toast("手柄页已是最新");
+            }
+        }
+        String error = plugins.lastError();
+        if (error != null && !error.isEmpty() && !error.equals(seenPluginError)) {
+            seenPluginError = error;
+            toast("手柄页更新失败：" + error);
+        }
+    }
+
     private void toast(String text) {
         hint = text == null ? "" : text;
         hintUntil = SystemClock.uptimeMillis() + 3200L;
@@ -447,6 +477,10 @@ public final class SettingsScreen implements UpdateCenter.Listener {
             return;
         }
         int row = SettingsPage.rowOfFocus(focus);
+        if (category == SettingsPage.CATEGORY_PLUGINS) {
+            activatePlugin(row);
+            return;
+        }
         if (category == SettingsPage.CATEGORY_UPDATE) {
             if (row == SettingsPage.UPDATE_ROW_MINI) {
                 checkMiniUpdate();
@@ -469,6 +503,44 @@ public final class SettingsScreen implements UpdateCenter.Listener {
                 view.settingsTogglePhonePad();
                 break;
             default:
+                break;
+        }
+        view.invalidate();
+    }
+
+    /** 扩展与插件分类：手机手柄 H5（检查并更新）/ 恢复内置 / 两个占位行。 */
+    private void activatePlugin(int row) {
+        switch (row) {
+            case SettingsPage.PLUGIN_ROW_PAD:
+                if (plugins == null) {
+                    toast("插件中心不可用");
+                    return;
+                }
+                if (plugins.isBusy()) {
+                    toast(plugins.isDownloading() ? "正在下载手柄页…" : "正在检查手柄页更新…");
+                    return;
+                }
+                seenPluginResult = "";
+                seenPluginError = "";
+                if (plugins.checkAndInstall()) toast("正在检查手柄页更新…");
+                break;
+            case SettingsPage.PLUGIN_ROW_RESET:
+                if (plugins == null) {
+                    toast("插件中心不可用");
+                    return;
+                }
+                if (plugins.isBusy()) {
+                    toast("正在处理手柄页，请稍候");
+                    return;
+                }
+                if (!plugins.hasPlugin()) {
+                    toast("当前已是内置手柄页");
+                    return;
+                }
+                if (plugins.restoreBuiltin()) toast("已恢复内置手柄页");
+                break;
+            default:
+                toast("后续版本开放");
                 break;
         }
         view.invalidate();
@@ -658,6 +730,35 @@ public final class SettingsScreen implements UpdateCenter.Listener {
                     UiTokens.OUTLINE, UiTokens.SPEC_RADIUS_LG);
         }
         float textX = px(ROW_X + ROW_PAD_X);
+        if (category == SettingsPage.CATEGORY_PLUGINS) {
+            boolean on = SettingsPage.pluginRowEnabled(row);
+            textInBox(c, SettingsPage.pluginRowTitle(row), textX, px(top + ROW_TITLE_TOP),
+                    px(ROW_TITLE_H), px(TEXT_ITEM),
+                    on ? UiTokens.SPEC_TEXT_PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
+            textInBox(c, SettingsPage.pluginRowDesc(row), textX, px(top + ROW_DESC_TOP),
+                    px(ROW_DESC_H), px(TEXT_BODY), UiTokens.SPEC_TEXT_SECONDARY, false);
+            String value;
+            if (row == SettingsPage.PLUGIN_ROW_PAD) {
+                PluginCenter pc = plugins;
+                value = pc == null ? SettingsPage.PLUGIN_PAD_BUILTIN : SettingsPage.pluginPadValue(
+                        pc.isChecking(), pc.isDownloading(), pc.percent(), pc.currentVersion(),
+                        pc.latestVersion(), pc.lastError());
+            } else if (row == SettingsPage.PLUGIN_ROW_RESET) {
+                PluginCenter pc = plugins;
+                value = pc == null ? SettingsPage.PLUGIN_PAD_BUILTIN
+                        : SettingsPage.pluginResetValue(pc.hasPlugin(), pc.currentVersion());
+            } else {
+                value = SettingsPage.PLUGIN_SOON;
+            }
+            textRightInBox(c, value, px(ROW_VALUE_RIGHT), px(top), px(ROW_H), px(TEXT_BODY),
+                    !on ? UiTokens.SPEC_TEXT_MUTED
+                            : (focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY), on);
+            if (on) {
+                textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+                        px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
+            }
+            return;
+        }
         if (category == SettingsPage.CATEGORY_UPDATE) {
             if (row == SettingsPage.UPDATE_ROW_MINI) {
                 textInBox(c, SettingsPage.UPDATE_MINI_TITLE, textX, px(top + ROW_TITLE_TOP),

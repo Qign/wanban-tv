@@ -52,9 +52,15 @@ public class V0404SettingsNavTest {
         assertEquals("版本与更新按上：切回通用与操作",
                 SettingsPage.CATEGORY_GENERAL,
                 SettingsPage.movedCategory(SettingsPage.CATEGORY_UPDATE, -1));
-        assertEquals("最下继续按下：停在原分类不循环",
-                SettingsPage.CATEGORY_UPDATE,
+        assertEquals("版本与更新按下：切到扩展与插件",
+                SettingsPage.CATEGORY_PLUGINS,
                 SettingsPage.movedCategory(SettingsPage.CATEGORY_UPDATE, 1));
+        assertEquals("扩展与插件按上：切回版本与更新",
+                SettingsPage.CATEGORY_UPDATE,
+                SettingsPage.movedCategory(SettingsPage.CATEGORY_PLUGINS, -1));
+        assertEquals("最下继续按下：停在原分类不循环",
+                SettingsPage.CATEGORY_PLUGINS,
+                SettingsPage.movedCategory(SettingsPage.CATEGORY_PLUGINS, 1));
     }
 
     @Test public void rightColumnMovesUpDownAndClampsAtEdges() {
@@ -68,6 +74,7 @@ public class V0404SettingsNavTest {
         assertEquals("版本与更新分类两行（子页入口 + 小应用更新）", 2,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
         assertEquals("通用与操作分类四行", 4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
+        assertEquals("扩展与插件分类四行", 4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
         assertEquals("版本与更新第一行按上停住",
                 0, SettingsPage.movedRow(0, -1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
         assertEquals("版本与更新第一行按下到小应用更新",
@@ -82,8 +89,9 @@ public class V0404SettingsNavTest {
     @Test public void focusIdsStillMapToCategoriesAndRows() {
         assertTrue(SettingsPage.isCategoryFocus(SettingsPage.CATEGORY_GENERAL));
         assertTrue(SettingsPage.isCategoryFocus(SettingsPage.CATEGORY_UPDATE));
+        assertTrue(SettingsPage.isCategoryFocus(SettingsPage.CATEGORY_PLUGINS));
         assertFalse(SettingsPage.isCategoryFocus(SettingsPage.focusOfRow(0)));
-        assertEquals(2, SettingsPage.focusOfRow(0));
+        assertEquals(3, SettingsPage.focusOfRow(0));
         assertEquals(0, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(0)));
     }
 

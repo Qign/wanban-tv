@@ -180,7 +180,7 @@ public class V0301PhonePadTest {
                     row, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(row)));
         }
         assertEquals("越界行没有标题", "", SettingsPage.title(SettingsPage.HOME_ROW_COUNT));
-        assertEquals("2 个分类 + 4 行可聚焦", 6, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("3 个分类 + 4 行可聚焦", 7, SettingsPage.HOME_FOCUS_COUNT);
     }
 
     @Test public void phonePadRowIsASwitchInsteadOfAnAction() {

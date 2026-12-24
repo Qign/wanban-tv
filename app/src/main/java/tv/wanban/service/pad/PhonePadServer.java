@@ -524,12 +524,23 @@ public final class PhonePadServer {
     }
 
     private void servePage(OutputStream out) throws IOException {
-        byte[] page;
+        /* v0.5.2：优先下发已安装的在线手柄页插件（files/plugins/pad-h5/<ver>/handheld.html），
+         * 没装、文件丢失或校验不过时回退随包内置 assets/www/handheld.html。 */
+        byte[] page = null;
         try {
-            page = readAsset(PAGE_ASSET);
-        } catch (IOException e) {
-            writeResponse(out, 500, "text/plain; charset=utf-8", "handheld page missing".getBytes("UTF-8"));
-            return;
+            tv.wanban.service.plugin.PluginCenter pluginCenter =
+                    tv.wanban.service.plugin.PluginCenter.get();
+            if (pluginCenter != null) page = pluginCenter.activePadPage();
+        } catch (RuntimeException ignored) {
+            /* 插件读取异常绝不阻断扫码：直接回退内置页 */
+        }
+        if (page == null) {
+            try {
+                page = readAsset(PAGE_ASSET);
+            } catch (IOException e) {
+                writeResponse(out, 500, "text/plain; charset=utf-8", "handheld page missing".getBytes("UTF-8"));
+                return;
+            }
         }
         writeResponse(out, 200, "text/html; charset=utf-8", page);
     }

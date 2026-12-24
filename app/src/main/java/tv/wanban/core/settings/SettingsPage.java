@@ -33,12 +33,40 @@ public final class SettingsPage {
 
     public static final int CATEGORY_GENERAL = 0;
     public static final int CATEGORY_UPDATE = 1;
-    public static final int CATEGORY_COUNT = 2;
+    /** v0.5.2：扩展与插件分类。 */
+    public static final int CATEGORY_PLUGINS = 2;
+    public static final int CATEGORY_COUNT = 3;
 
     static final String CATEGORY_GENERAL_TITLE = "通用与操作";
     static final String CATEGORY_GENERAL_DESC = "音效 · 按键调试 · 手柄";
     static final String CATEGORY_UPDATE_TITLE = "版本与更新";
     public static final String CATEGORY_UPDATE_DESC = "版本号 · 检查 / 下载 / 安装";
+    public static final String CATEGORY_PLUGINS_TITLE = "扩展与插件";
+    static final String CATEGORY_PLUGINS_DESC = "手柄页面 · 布局 · 核心";
+
+    /* ---------------- 扩展与插件分类（v0.5.2） ---------------- */
+
+    public static final int PLUGIN_ROW_PAD = 0;
+    public static final int PLUGIN_ROW_RESET = 1;
+    public static final int PLUGIN_ROW_LAYOUT = 2;
+    public static final int PLUGIN_ROW_CORE = 3;
+    public static final int PLUGIN_ROW_COUNT = 4;
+
+    static final String PLUGIN_PAD_TITLE = "手机手柄 H5";
+    static final String PLUGIN_PAD_DESC = "扫码手机手柄页面，支持在线更新";
+    static final String PLUGIN_RESET_TITLE = "恢复内置手柄页";
+    static final String PLUGIN_RESET_DESC = "移除在线页面，改回随包内置版本";
+    static final String PLUGIN_LAYOUT_TITLE = "虚拟手柄布局";
+    static final String PLUGIN_LAYOUT_DESC = "按钮位置与尺寸布局包（后续开放）";
+    static final String PLUGIN_CORE_TITLE = "模拟器核心";
+    static final String PLUGIN_CORE_DESC = "按需下载模拟器核心（后续开放）";
+    public static final String PLUGIN_SOON = "敬请期待";
+    public static final String PLUGIN_PAD_BUILTIN = "内置版";
+    public static final String PLUGIN_PAD_CHECKING = "检查中…";
+    public static final String PLUGIN_PAD_DOWNLOADING = "下载中";
+    public static final String PLUGIN_PAD_UPDATABLE = "可更新 v";
+    public static final String PLUGIN_PAD_INSTALLED = "插件 v";
+    public static final String PLUGIN_PAD_FAILED = "更新失败";
 
     /* ---------------- 首页右侧四行 ---------------- */
 
@@ -139,11 +167,15 @@ public final class SettingsPage {
     }
 
     public static String categoryTitle(int category) {
-        return category == CATEGORY_UPDATE ? CATEGORY_UPDATE_TITLE : CATEGORY_GENERAL_TITLE;
+        if (category == CATEGORY_UPDATE) return CATEGORY_UPDATE_TITLE;
+        if (category == CATEGORY_PLUGINS) return CATEGORY_PLUGINS_TITLE;
+        return CATEGORY_GENERAL_TITLE;
     }
 
     static String categoryDesc(int category) {
-        return category == CATEGORY_UPDATE ? CATEGORY_UPDATE_DESC : CATEGORY_GENERAL_DESC;
+        if (category == CATEGORY_UPDATE) return CATEGORY_UPDATE_DESC;
+        if (category == CATEGORY_PLUGINS) return CATEGORY_PLUGINS_DESC;
+        return CATEGORY_GENERAL_DESC;
     }
 
     /** 首页聚焦项是否落在左导航上。 */
@@ -183,9 +215,69 @@ public final class SettingsPage {
         return next;
     }
 
-    /** 某分类下右栏的行数：通用四行，版本与更新两行（子页入口 + 小应用更新）。 */
+    /** 某分类下右栏的行数：通用四行，版本与更新两行，扩展与插件四行。 */
     public static int homeRowCount(int category) {
-        return category == CATEGORY_UPDATE ? UPDATE_ROW_COUNT : HOME_ROW_COUNT;
+        if (category == CATEGORY_UPDATE) return UPDATE_ROW_COUNT;
+        if (category == CATEGORY_PLUGINS) return PLUGIN_ROW_COUNT;
+        return HOME_ROW_COUNT;
+    }
+
+    /* ---------------- 扩展与插件行文案与取值 ---------------- */
+
+    public static String pluginRowTitle(int row) {
+        switch (row) {
+            case PLUGIN_ROW_PAD: return PLUGIN_PAD_TITLE;
+            case PLUGIN_ROW_RESET: return PLUGIN_RESET_TITLE;
+            case PLUGIN_ROW_LAYOUT: return PLUGIN_LAYOUT_TITLE;
+            case PLUGIN_ROW_CORE: return PLUGIN_CORE_TITLE;
+            default: return "";
+        }
+    }
+
+    public static String pluginRowDesc(int row) {
+        switch (row) {
+            case PLUGIN_ROW_PAD: return PLUGIN_PAD_DESC;
+            case PLUGIN_ROW_RESET: return PLUGIN_RESET_DESC;
+            case PLUGIN_ROW_LAYOUT: return PLUGIN_LAYOUT_DESC;
+            case PLUGIN_ROW_CORE: return PLUGIN_CORE_DESC;
+            default: return "";
+        }
+    }
+
+    /** 占位行（布局 / 核心）当前不可点；前两行是可用动作。 */
+    public static boolean pluginRowEnabled(int row) {
+        return row == PLUGIN_ROW_PAD || row == PLUGIN_ROW_RESET;
+    }
+
+    /**
+     * 「手机手柄 H5」行右侧取值。
+     *
+     * @param checking  正在检查清单
+     * @param downloading 正在下载插件页
+     * @param percent    下载进度 0..99
+     * @param installed  已装插件版本（空 = 用内置页）
+     * @param latest     清单里的最新版本（空 = 尚未拉到清单）
+     * @param error      上次失败原因（空 = 无失败）
+     */
+    public static String pluginPadValue(boolean checking, boolean downloading, int percent,
+                                        String installed, String latest, String error) {
+        if (downloading) return PLUGIN_PAD_DOWNLOADING + " " + percent + "%";
+        if (checking) return PLUGIN_PAD_CHECKING;
+        if (error != null && !error.isEmpty()) return PLUGIN_PAD_FAILED;
+        String current = installed == null || installed.isEmpty()
+                ? tv.wanban.service.plugin.PluginIndex.BUILTIN_PAD_VERSION : installed;
+        if (latest != null && !latest.isEmpty()
+                && tv.wanban.service.plugin.PluginIndex.newer(latest, current)) {
+            return PLUGIN_PAD_UPDATABLE + latest;
+        }
+        if (installed != null && !installed.isEmpty()) return PLUGIN_PAD_INSTALLED + installed;
+        return PLUGIN_PAD_BUILTIN;
+    }
+
+    /** 「恢复内置手柄页」行右侧取值。 */
+    public static String pluginResetValue(boolean hasPlugin, String installed) {
+        if (!hasPlugin) return PLUGIN_PAD_BUILTIN;
+        return PLUGIN_PAD_INSTALLED + (installed == null ? "" : installed);
     }
 
     /** 「小应用更新」行右侧取值：检查中 / 尚未检查 / 检查失败 / 可更新 N / 已是最新。 */

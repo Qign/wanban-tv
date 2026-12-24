@@ -409,9 +409,10 @@ public class V0403SettingsUpdateTest {
         assertEquals("按键调试", SettingsPage.title(SettingsPage.HOME_ROW_KEY_DEBUG));
         assertEquals("手机方向键", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_DIR));
         assertEquals("手机手柄", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_PAD));
-        assertEquals("首页分类数是 2", 2, SettingsPage.CATEGORY_COUNT);
+        assertEquals("扩展与插件", SettingsPage.categoryTitle(SettingsPage.CATEGORY_PLUGINS));
+        assertEquals("首页分类数是 3", 3, SettingsPage.CATEGORY_COUNT);
         assertEquals("首页行数是 4", 4, SettingsPage.HOME_ROW_COUNT);
-        assertEquals("焦点数 = 分类 + 行", 6, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("焦点数 = 分类 + 行", 7, SettingsPage.HOME_FOCUS_COUNT);
         /* 状态行不再静态假数据：HOME_FOOT 已清空，避免把编造的网络/代理/手柄状态显示给用户。 */
         assertEquals("首页状态行不再静态假数据", "", SettingsPage.HOME_FOOT);
     }
