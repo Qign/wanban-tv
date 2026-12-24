@@ -130,8 +130,9 @@ public class V030ChangesTest {
 
     @Test public void favoritesComeFirstAndSectionsPartitionThem() throws Exception {
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
-        /* 传 null 表示首次使用，回落到默认收藏 9(小恐龙)/16(GamesOnTV)/18(Surf)。 */
-        Object model = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
+        /* 0.5.0.4 起默认收藏只剩内置离线 22 号，这里显式给两条收藏（用户自己收藏过的 id 串）。 */
+        Object model = c.getDeclaredConstructor(String.class).newInstance(
+                "tv.wanban.web.dino,tv.wanban.web.gamesontv");
         c.getDeclaredMethod("setMineIds", String[].class).invoke(model, (Object) new String[] {"tv.wanban.web.dino", "tv.wanban.web.gamesontv", "a1", "a2"});
 
         Method ids = c.getDeclaredMethod("ids");
@@ -169,7 +170,8 @@ public class V030ChangesTest {
         assertTrue("其余区标题基线按画板 517", model.contains("SECTION_Y_1 = 517f * UiTokens.BOARD_TO_DESIGN"));
 
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
-        Object hall = c.getDeclaredConstructor(String.class).newInstance(new Object[]{null});
+        Object hall = c.getDeclaredConstructor(String.class).newInstance(
+                "tv.wanban.web.dino,tv.wanban.web.gamesontv");
         c.getDeclaredMethod("setMineIds", String[].class).invoke(hall, (Object) new String[] {"tv.wanban.web.dino", "tv.wanban.web.gamesontv", "a1", "a2"});
 
         Method headerY = c.getDeclaredMethod("sectionHeaderY", int.class);

@@ -48,18 +48,18 @@ public class V0254ChangesTest {
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
     }
 
-    @Test public void defaultFavouritesAreTheFourWorkingGames() {
+    @Test public void defaultFavouriteIsOnlyTheBuiltInOfflineGame() {
         HallModel hall = new HallModel(null);
-        assertEquals("v0.4.0.3 默认收藏 3 款在线网页应用 + 1 款离线内置游戏", 4,
+        assertEquals("0.5.0.4 起默认收藏只留宿主内置离线 22 号；在线网页应用走渠道清单、不再默认收藏", 1,
                 hall.favorites().size());
+        assertTrue("收藏里缺少内置离线 22 号", hall.isFavorite(WebGameModule.RHYTHM_TV_ID));
         for (String id : new String[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
-                WebGameModule.SURF_ID, WebGameModule.RHYTHM_TV_ID}) {
-            assertTrue("收藏里缺少 " + id, hall.isFavorite(id));
+                WebGameModule.SURF_ID, WebGameModule.KUAISHOU_ID}) {
+            assertFalse("渠道网页应用不该被默认收藏：" + id, hall.isFavorite(id));
         }
         assertFalse(hall.isFavorite("tv.wanban.web.flappy"));
         assertFalse("已移出的五子棋当然不是默认收藏", hall.isFavorite("tv.wanban.java.gomoku"));
-        assertEquals("tv.wanban.web.dino,tv.wanban.web.gamesontv,tv.wanban.web.surf,tv.wanban.web.rhythm-tv",
-                hall.persist());
+        assertEquals("tv.wanban.web.rhythm-tv", hall.persist());
     }
 
     @Test public void favoritesRoundTripAsStringIds() {

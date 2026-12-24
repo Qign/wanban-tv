@@ -2,17 +2,17 @@
 
 面向安卓电视的轻量单人小游戏大厅：纯 Java 自绘界面、无游戏引擎，内容以「网页应用 + 游戏市场」分发。
 
-> 当前版本 **v0.5.0.3**（versionCode 57，Beta 测试包）。大版本沿革见文末「版本沿革」。
+> 当前版本 **v0.5.0.4**（versionCode 58，Beta 测试包）。大版本沿革见文末「版本沿革」。
 
 ## 当前形态
 
 - **平台**：Android TV / Leanback，横屏全屏；仅 `arm64-v8a`（minSdk 23，targetSdk 28，compileSdk 35）
-- **主包内容**（v0.4.0.6 起）：5 款网页应用 + 游戏市场，不再内置 Java 小游戏
+- **主包内容**（v0.5.0.4 起）：1 款离线 H5（节奏接物 · TV）+ 游戏市场（在线渠道清单），不再内置在线网页应用与 Java 小游戏
 
 | 内容 | 说明 |
 | --- | --- |
-| 9 小恐龙 / 16 GamesOnTV / 18 Surf / 21 快手 PC 网页版 | `WebGameActivity` 内嵌 WebView 加载 |
-| 22 节奏接物 · TV | 离线内置 H5（`assets/webgame/rhythm_tv.html`，`WebViewAssetLoader` 虚拟域名，断网可玩） |
+| 在线网页应用（小恐龙 / GamesOnTV / Surf / 快手） | 不进主包：由 `wanban-apps/webapps.json` 在线拉取并缓存（`files/market/webapps.json`），`WebGameActivity` 内嵌 WebView 加载 |
+| 节奏接物 · TV（22） | 离线内置 H5（`assets/webgame/rhythm_tv.html`，`WebViewAssetLoader` 虚拟域名，断网可玩） |
 | FC 模拟器游戏 | 游戏市场在线下载，FCEUmm 核心运行（清单 `assets/market/fc-rom.json`） |
 | 玩伴小应用（DEX） | 远端源 `wanban-apps` 的 `index.json` 分发，如 10 号「迷宫追逐」；`.wba` 包经 `DexRuntime` 加载 |
 
@@ -94,3 +94,4 @@ $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
 | 0.5.0.1 | 删除数字槽位映射与 `slotRange`，`GameMetadata.id` 全面改字符串；市场源按 id 去重 |
 | 0.5.0.2 | 在线网页应用迁出宿主：4 款站点改由 `wanban-apps/webapps.json` 在线拉取缓存，宿主只内置离线 22 号节奏接物 |
 | 0.5.0.3 | 小应用在线更新：`installed.json` 五态（含可更新）· 设置 › 版本与更新 可检查 · 更新保留存档/分数 · 保留上一版自动回滚 · 卡片「可更新」提示与详情卡选择直接进或更新 |
+| 0.5.0.4 | 默认收藏只留宿主内置离线 22 号节奏接物 · 在线网页应用不再默认收藏（不再内置其站点配置）；`webapps.json` 去掉未消费的 `defaultFavorite` |

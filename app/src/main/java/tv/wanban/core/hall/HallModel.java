@@ -46,13 +46,16 @@ public final class HallModel {
     static final float SECTION_COUNT_DY = 4f * UiTokens.BOARD_TO_DESIGN;
 
     /**
-     * 首次进大厅的默认收藏：4 款内置网页应用（小恐龙 + GamesOnTV + Surf + 离线的节奏接物 · TV）。
+     * 首次进大厅的默认收藏：只留宿主内置的离线 H5「节奏接物 · TV」。
      *
-     * <p>C-01：收藏存字符串 id 逗号串（如 {@code tv.wanban.web.dino,tv.wanban.web.surf}），
+     * <p>v0.5.0.4：在线网页应用（小恐龙 / GamesOnTV / Surf / 快手）已由分发渠道
+     * {@code wanban-apps/webapps.json} 在线下发，宿主既不内置它们的站点配置，
+     * 也不再默认收藏它们的 id——用户在市场里自己收藏后才进收藏区。
+     *
+     * <p>C-01：收藏存字符串 id 逗号串（如 {@code tv.wanban.web.rhythm-tv}），
      * 内测期不做老版本 int 收藏串的迁移。
      */
     static final String[] DEFAULT_FAVORITES = {
-            WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID, WebGameModule.SURF_ID,
             WebGameModule.RHYTHM_TV_ID,
     };
 

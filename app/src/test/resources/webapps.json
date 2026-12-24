@@ -25,7 +25,6 @@
         "keymap": { "confirm": ["keyboard:w", "remote:dpad_up", "gamepad:dpad_up"] },
         "web": { "profile": "dpad", "confirmKeys": ["Space"] }
       },
-      "defaultFavorite": true,
       "backPolicy": "hall"
     },
     {
@@ -50,7 +49,6 @@
         "pointer": { "mode": "none" },
         "web": { "profile": "dpad", "confirmKeys": ["Enter"] }
       },
-      "defaultFavorite": true,
       "backPolicy": "hall"
     },
     {
@@ -75,7 +73,6 @@
         "pointer": { "mode": "none" },
         "web": { "profile": "dpad", "confirmKeys": ["Space"] }
       },
-      "defaultFavorite": true,
       "backPolicy": "hall"
     },
     {
