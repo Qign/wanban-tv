@@ -13,7 +13,7 @@
 | --- | --- |
 | 在线网页应用（小恐龙 / GamesOnTV / Surf / 快手） | 不进主包：由 `wanban-apps/webapps.json` 在线拉取并缓存（`files/market/webapps.json`），`WebGameActivity` 内嵌 WebView 加载 |
 | 节奏接物 · TV（22） | 离线内置 H5（`assets/webgame/rhythm_tv.html`，`WebViewAssetLoader` 虚拟域名，断网可玩） |
-| FC 模拟器游戏 | 游戏市场在线下载，FCEUmm 核心运行（清单 `assets/market/fc-rom.json`） |
+| FC 模拟器游戏 | 游戏市场在线下载，FCEUmm 核心运行（白名单清单不进主包：由 `wanban-apps/fc-rom.json` 在线拉取并缓存 `files/market/fc-rom.json`） |
 | 玩伴小应用（DEX） | 远端源 `wanban-apps` 的 `index.json` 分发，如 10 号「迷宫追逐」；`.wba` 包经 `DexRuntime` 加载 |
 
 > v0.4.0.6 起内置 Java 小游戏（贪吃蛇、坦克大战、俄罗斯方块、2048、打砖块、五子棋、推箱子、斗地主练习版、天天过马路、飞机大战、黄金矿工）已整体移出主包，源码归档在内部目录 `D:\AI\待分发`（不在本仓库）；原 id 1–8、10–13 永久作废不复用。
@@ -41,7 +41,7 @@ app/src/main/java/tv/wanban/
              web（网页应用）、pad（手机手柄）、update（在线更新）
   apps/      内置小游戏占位（v0.4.0.6 起已移出）
 app/src/main/jni/nes_bridge.c      JNI 桥源码（产出 libwanban_nes.so，预编译放在 jniLibs）
-app/src/main/assets/               market（市场清单）、webgame（离线 H5）、www（手机手柄页）
+app/src/main/assets/               market（源注册表 sources.json）、webgame（离线 H5）、www（手机手柄页）
 ```
 
 ## 构建

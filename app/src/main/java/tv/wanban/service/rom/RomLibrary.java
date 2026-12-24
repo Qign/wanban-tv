@@ -3,6 +3,8 @@ package tv.wanban.service.rom;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 
@@ -11,15 +13,24 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.GameRegistry;
 import tv.wanban.core.hall.GameCatalog;
 import tv.wanban.core.hall.HallCardText;
+import tv.wanban.service.market.MarketSources;
 import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.nes.NesHeader;
 
@@ -30,10 +41,17 @@ import tv.wanban.service.nes.NesHeader;
  * {@code 100+} 映射表；行顺序即 {@code fc-rom.json} 的 {@code items[]} 顺序。Nothing here
  * invents a capability: a card is either 未下载 / 下载中 / 就绪 / 失败, and 就绪 is only
  * reported when the file on disk matches the byte count the index promised.
+ *
+ * <p>清单真源在分发仓库（{@code wanban-apps/fc-rom.json}，地址由
+ * {@code assets/market/sources.json} 的 {@code fc-rom} 源声明）：启动先读上一次成功拉取的
+ * 缓存（{@code files/market/fc-rom.json}），随后后台再拉一次，成功即原子写缓存并整表替换
+ * 条目（与 {@code WebAppLibrary} 同构）。宿主不内置清单副本，断网首启则市场没有 FC 条目。
  */
 public final class RomLibrary {
     private static final String TAG = "WanbanRom";
-    private static final String INDEX_ASSET = "market/fc-rom.json";
+    private static final String UA = "WanbanTV/0.5.0";
+    private static final String PROXY_PREFIX = "https://gh-proxy.org/";
+    private static final long MAX_INDEX_BYTES = 1024L * 1024L;
     private static final String KEY_ACCELERATOR = "rom_accelerator";
 
     private static RomLibrary instance;
@@ -41,22 +59,38 @@ public final class RomLibrary {
     private final Context context;
     private final SharedPreferences prefs;
     private final File dir;
-    private final Map<String, RomEntry> entries = new LinkedHashMap<String, RomEntry>();
+    private final File cacheFile;
+    private final MarketSources.Source source;
+    private final Handler main;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private volatile Map<String, RomEntry> entries = new LinkedHashMap<String, RomEntry>();
     private final Map<String, String> errors = new HashMap<String, String>();
     private final RomDownloader downloader = new RomDownloader();
-    private View target;
-    private String repo = "";
-    private String base = "";
-    private String proxy = "";
+    private volatile View target;
+    private volatile String repo = "";
+    private volatile String base = "";
+    private volatile String proxy = "";
     private boolean accelerator;
+    private volatile String lastIndexText = "";
 
     private RomLibrary(Context context) {
         Context app = context.getApplicationContext();
         this.context = app == null ? context : app;
         this.prefs = this.context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
         this.dir = RomStore.dir(this.context.getFilesDir());
+        this.cacheFile = new File(new File(this.context.getFilesDir(), "market"), "fc-rom.json");
+        this.main = new Handler(Looper.getMainLooper());
         this.accelerator = prefs.getBoolean(KEY_ACCELERATOR, true);
-        readIndex();
+        this.source = MarketSources.load(this.context).fcSource();
+        if (source == null) return;
+        if (source.isAsset()) {
+            String text = readAsset(source.assetPath());
+            if (text != null) applyIndex(text);
+        } else if (source.isRemote()) {
+            String cached = readText(cacheFile);
+            if (cached != null) applyIndex(cached);
+            refreshRemote();
+        }
     }
 
     public static synchronized RomLibrary load(Context context) {
@@ -98,57 +132,172 @@ public final class RomLibrary {
 
     boolean accelerator() { return accelerator; }
 
-    private void readIndex() {
-        String text;
-        try {
-            AssetManager assets = context.getAssets();
-            InputStream in = assets.open(INDEX_ASSET);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int got;
-            while ((got = in.read(buffer)) > 0) out.write(buffer, 0, got);
-            in.close();
-            text = new String(out.toByteArray(), "UTF-8");
-        } catch (Exception error) {
-            Log.e(TAG, "index.json unreadable: " + error);
-            return;
-        }
+    /**
+     * 解析并整表替换 FC 白名单（缓存或远端拉取到的 {@code fc-rom.json}）。
+     * 坏 JSON 整份拒绝、保留旧表；条目重复 slug 只认第一条；注册元数据用 upsert，
+     * 刷新时原地更新而不在大厅重复追加。
+     */
+    private void applyIndex(String text) {
+        if (text == null || text.trim().isEmpty() || text.equals(lastIndexText)) return;
+        String nextRepo;
+        String nextBase;
+        String nextProxy;
+        Map<String, RomEntry> next = new LinkedHashMap<String, RomEntry>();
         try {
             JSONObject root = new JSONObject(text);
-            repo = root.optString("repo", "");
-            base = root.optString("base", "");
-            proxy = root.optString("proxy", "");
+            nextRepo = root.optString("repo", "");
+            nextBase = root.optString("base", "");
+            nextProxy = root.optString("proxy", "");
             JSONArray items = root.optJSONArray("items");
             int total = items == null ? 0 : items.length();
             for (int i = 0; i < total; i++) {
                 JSONObject row = items.optJSONObject(i);
                 if (row == null) continue;
-                /* v0.2.5.9: controls / remote 跟着 index.json 走，遥控器可玩只在人工确认过的条目上标。 */
+                /* v0.2.5.9: controls / remote 跟着 fc-rom.json 走，遥控器可玩只在人工确认过的条目上标。 */
                 boolean remote = row.optBoolean("remote", false);
                 RomEntry item = new RomEntry(row.optString("id", "rom" + i),
                         row.optString("name", ""), row.optString("file", ""),
                         row.optLong("size", 0), row.optString("type", ""), row.optInt("year", 0),
                         row.optString("controls", ""), remote);
                 /* C-01：身份就是清单 slug，重复 slug 只认第一条。 */
-                if (entries.containsKey(item.slug)) continue;
-                entries.put(item.slug, item);
-                GameRegistry.get().register(new GameMetadata(item.slug, GameMetadata.KIND_FC, item.name, item.glyph(),
-                        GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD
-                                | (remote ? GameMetadata.DEV_REMOTE : 0),
-                        GameMetadata.LAYOUT_IMMERSIVE,
-                        /* v0.2.5.9: 遥控器可玩 = 方向键 + A 就能通关，不再要求第二个动作键。 */
-                        remote ? GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM
-                                : GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM
-                                        | GameMetadata.NEED_SECOND_ACTION,
-                        NesGameModule.class,
-                        GameMetadata.pad(GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM
-                                        | GameMetadata.PAD_SECOND | GameMetadata.PAD_START | GameMetadata.PAD_SELECT,
-                                "A", "B", GameMetadata.SECOND_KEY_B, "START"),
-                        item.controls, remote));
+                if (next.containsKey(item.slug)) continue;
+                next.put(item.slug, item);
             }
-            GameCatalog.invalidate();
         } catch (Exception error) {
-            Log.e(TAG, "index.json malformed: " + error);
+            Log.e(TAG, "fc-rom.json rejected: " + error);
+            return;
+        }
+        repo = nextRepo;
+        base = nextBase;
+        proxy = nextProxy;
+        entries = next;
+        GameRegistry registry = GameRegistry.get();
+        for (RomEntry item : next.values()) registry.upsert(metadata(item), null);
+        GameCatalog.invalidate();
+        lastIndexText = text;
+        refresh();
+    }
+
+    private static GameMetadata metadata(RomEntry item) {
+        boolean remote = item.remote;
+        return new GameMetadata(item.slug, GameMetadata.KIND_FC, item.name, item.glyph(),
+                GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD
+                        | (remote ? GameMetadata.DEV_REMOTE : 0),
+                GameMetadata.LAYOUT_IMMERSIVE,
+                /* v0.2.5.9: 遥控器可玩 = 方向键 + A 就能通关，不再要求第二个动作键。 */
+                remote ? GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM
+                        : GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM
+                                | GameMetadata.NEED_SECOND_ACTION,
+                NesGameModule.class,
+                GameMetadata.pad(GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM
+                                | GameMetadata.PAD_SECOND | GameMetadata.PAD_START | GameMetadata.PAD_SELECT,
+                        "A", "B", GameMetadata.SECOND_KEY_B, "START"),
+                item.controls, remote);
+    }
+
+    private void refreshRemote() {
+        if (source == null || !source.isRemote()) return;
+        final String url = source.manifest;
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                String text = httpGetText(url);
+                if (text == null && url.startsWith("https://raw.githubusercontent.com/")) {
+                    /* 与 ROM 下载同一口径：raw 不通时走加速网关再试一次。 */
+                    text = httpGetText(PROXY_PREFIX + url);
+                }
+                if (text == null || text.equals(lastIndexText)) return;
+                writeText(cacheFile, text);
+                final String fresh = text;
+                main.post(new Runnable() {
+                    @Override public void run() { applyIndex(fresh); }
+                });
+            }
+        });
+    }
+
+    private String readAsset(String path) {
+        InputStream in = null;
+        try {
+            AssetManager assets = context.getAssets();
+            in = assets.open(path);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int got;
+            while ((got = in.read(buffer)) > 0) out.write(buffer, 0, got);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            Log.e(TAG, "fc-rom asset unreadable: " + error);
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private String httpGetText(String url) {
+        HttpURLConnection connection = null;
+        InputStream in = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(20000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", UA);
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            String type = connection.getContentType();
+            if (type != null && type.toLowerCase(java.util.Locale.US).contains("text/html")) return null;
+            in = connection.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int got;
+            while ((got = in.read(buffer)) > 0) {
+                if (out.size() + got > MAX_INDEX_BYTES) return null;
+                out.write(buffer, 0, got);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            Log.w(TAG, "fc-rom fetch failed: " + error);
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (IOException ignored) { }
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static String readText(File file) {
+        if (file == null || !file.isFile()) return null;
+        InputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int got;
+            while ((got = in.read(buffer)) > 0) out.write(buffer, 0, got);
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (IOException ignored) { }
+        }
+    }
+
+    private static void writeText(File file, String text) {
+        if (file == null) return;
+        try {
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            File tmp = new File(file.getAbsolutePath() + ".tmp");
+            FileOutputStream out = new FileOutputStream(tmp);
+            try {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } finally {
+                out.close();
+            }
+            if (file.exists()) //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            if (!tmp.renameTo(file)) Log.w(TAG, "cache rename failed");
+        } catch (IOException error) {
+            Log.w(TAG, "cache write failed: " + error);
         }
     }
 

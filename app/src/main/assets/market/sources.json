@@ -5,7 +5,7 @@
       "id": "fc-rom",
       "name": "FC 游戏",
       "schema": "fc-rom-v1",
-      "manifest": "asset:market/fc-rom.json",
+      "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/fc-rom.json",
       "default": true
     },
     {

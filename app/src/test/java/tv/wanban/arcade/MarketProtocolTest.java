@@ -91,7 +91,7 @@ public class MarketProtocolTest {
     @Test public void sourcesRegistryResolvesByIdOnly() throws Exception {
         /* C-01 §5.2：源身份是字符串 id，不再有 slotRange 号段。 */
         String json = "{\"schemaVersion\":1,\"sources\":["
-                + "{\"id\":\"fc-rom\",\"name\":\"FC 游戏\",\"schema\":\"fc-rom-v1\",\"manifest\":\"asset:market/fc-rom.json\",\"default\":true},"
+                + "{\"id\":\"fc-rom\",\"name\":\"FC 游戏\",\"schema\":\"fc-rom-v1\",\"manifest\":\"https://x/fc-rom.json\",\"default\":true},"
                 + "{\"id\":\"wanban-apps\",\"name\":\"玩伴小应用\",\"schema\":\"wanban-v2\",\"manifest\":\"https://x/index.json\"}"
                 + "]}";
         List<String> warnings = new ArrayList<String>();
@@ -104,8 +104,9 @@ public class MarketProtocolTest {
         assertEquals("wanban-apps", sources.byId("wanban-apps").id);
         assertNull(sources.byId("300"));
         assertTrue(sources.appSource().isRemote());
-        assertTrue(sources.fcSource().isAsset());
-        assertEquals("market/fc-rom.json", sources.fcSource().assetPath());
+        /* fc-rom.json 迁到 wanban-apps 仓库后，宿主只保留在线拉取（缓存 files/market/fc-rom.json）。 */
+        assertTrue(sources.fcSource().isRemote());
+        assertEquals("https://x/fc-rom.json", sources.fcSource().manifest);
 
         /* 重复 id 的第二条被丢弃并告警。 */
         String duplicate = json.replace("\"id\":\"wanban-apps\"", "\"id\":\"fc-rom\"");
