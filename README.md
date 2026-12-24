@@ -2,12 +2,12 @@
 
 面向安卓电视的轻量单人小游戏大厅：纯 Java 自绘界面、无游戏引擎，内容以「网页应用 + 游戏市场」分发。
 
-> 当前版本 **v0.5.0.4**（versionCode 58，Beta 测试包）。大版本沿革见文末「版本沿革」。
+> 当前版本 **v0.5.1**（versionCode 59，正式版）。大版本沿革见文末「版本沿革」。
 
 ## 当前形态
 
 - **平台**：Android TV / Leanback，横屏全屏；仅 `arm64-v8a`（minSdk 23，targetSdk 28，compileSdk 35）
-- **主包内容**（v0.5.0.4 起）：1 款离线 H5（节奏接物 · TV）+ 游戏市场（在线渠道清单），不再内置在线网页应用与 Java 小游戏
+- **主包内容**（v0.5.1 起）：1 款离线 H5（节奏接物 · TV）+ 游戏市场（在线渠道清单），不再内置在线网页应用与 Java 小游戏
 
 | 内容 | 说明 |
 | --- | --- |
@@ -30,7 +30,7 @@
 
 - Java 17，纯自绘 Canvas UI；外部依赖仅 `junit:junit:4.13.2`（test）与 `androidx.webkit:webkit:1.11.0`（离线 H5）
 - AGP 8.7.3，Gradle Wrapper 9.7.1；`packaging.jniLibs.useLegacyPackaging = true`（核心 so 必须真实落盘）
-- 单测 303 项（33 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
+- 单测 305 项（33 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
 
 ```
 app/src/main/java/tv/wanban/
@@ -95,3 +95,4 @@ $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
 | 0.5.0.2 | 在线网页应用迁出宿主：4 款站点改由 `wanban-apps/webapps.json` 在线拉取缓存，宿主只内置离线 22 号节奏接物 |
 | 0.5.0.3 | 小应用在线更新：`installed.json` 五态（含可更新）· 设置 › 版本与更新 可检查 · 更新保留存档/分数 · 保留上一版自动回滚 · 卡片「可更新」提示与详情卡选择直接进或更新 |
 | 0.5.0.4 | 默认收藏只留宿主内置离线 22 号节奏接物 · 在线网页应用不再默认收藏（不再内置其站点配置）；`webapps.json` 去掉未消费的 `defaultFavorite` |
+| 0.5.1 | 正式版收口 0.5.0.1~0.5.0.4 + `fc-rom.json` 在线拉取 + 手机虚拟按键（A/B 放大同高、摇杆四向带 10° 滞回） |
