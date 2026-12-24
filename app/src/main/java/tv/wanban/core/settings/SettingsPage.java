@@ -49,15 +49,18 @@ public final class SettingsPage {
     public static final int PLUGIN_ROW_PAD = 0;
     public static final int PLUGIN_ROW_RESET = 1;
     public static final int PLUGIN_ROW_LAYOUT = 2;
-    public static final int PLUGIN_ROW_CORE = 3;
-    public static final int PLUGIN_ROW_COUNT = 4;
+    public static final int PLUGIN_ROW_LAYOUT_RESET = 3;
+    public static final int PLUGIN_ROW_CORE = 4;
+    public static final int PLUGIN_ROW_COUNT = 5;
 
     static final String PLUGIN_PAD_TITLE = "手机手柄 H5";
     static final String PLUGIN_PAD_DESC = "扫码手机手柄页面，支持在线更新";
     static final String PLUGIN_RESET_TITLE = "恢复内置手柄页";
     static final String PLUGIN_RESET_DESC = "移除在线页面，改回随包内置版本";
     static final String PLUGIN_LAYOUT_TITLE = "虚拟手柄布局";
-    static final String PLUGIN_LAYOUT_DESC = "按钮位置与尺寸布局包（后续开放）";
+    static final String PLUGIN_LAYOUT_DESC = "按钮位置与尺寸布局包，支持在线更新";
+    static final String PLUGIN_LAYOUT_RESET_TITLE = "恢复内置布局";
+    static final String PLUGIN_LAYOUT_RESET_DESC = "移除布局包，改回随包内置布局";
     static final String PLUGIN_CORE_TITLE = "模拟器核心";
     static final String PLUGIN_CORE_DESC = "按需下载模拟器核心（后续开放）";
     public static final String PLUGIN_SOON = "敬请期待";
@@ -229,6 +232,7 @@ public final class SettingsPage {
             case PLUGIN_ROW_PAD: return PLUGIN_PAD_TITLE;
             case PLUGIN_ROW_RESET: return PLUGIN_RESET_TITLE;
             case PLUGIN_ROW_LAYOUT: return PLUGIN_LAYOUT_TITLE;
+            case PLUGIN_ROW_LAYOUT_RESET: return PLUGIN_LAYOUT_RESET_TITLE;
             case PLUGIN_ROW_CORE: return PLUGIN_CORE_TITLE;
             default: return "";
         }
@@ -239,14 +243,16 @@ public final class SettingsPage {
             case PLUGIN_ROW_PAD: return PLUGIN_PAD_DESC;
             case PLUGIN_ROW_RESET: return PLUGIN_RESET_DESC;
             case PLUGIN_ROW_LAYOUT: return PLUGIN_LAYOUT_DESC;
+            case PLUGIN_ROW_LAYOUT_RESET: return PLUGIN_LAYOUT_RESET_DESC;
             case PLUGIN_ROW_CORE: return PLUGIN_CORE_DESC;
             default: return "";
         }
     }
 
-    /** 占位行（布局 / 核心）当前不可点；前两行是可用动作。 */
+    /** 占位行（仅模拟器核心）当前不可点；手柄页 / 布局 / 两个恢复行均可用（v0.5.3）。 */
     public static boolean pluginRowEnabled(int row) {
-        return row == PLUGIN_ROW_PAD || row == PLUGIN_ROW_RESET;
+        return row == PLUGIN_ROW_PAD || row == PLUGIN_ROW_RESET
+                || row == PLUGIN_ROW_LAYOUT || row == PLUGIN_ROW_LAYOUT_RESET;
     }
 
     /**
@@ -277,6 +283,26 @@ public final class SettingsPage {
     /** 「恢复内置手柄页」行右侧取值。 */
     public static String pluginResetValue(boolean hasPlugin, String installed) {
         if (!hasPlugin) return PLUGIN_PAD_BUILTIN;
+        return PLUGIN_PAD_INSTALLED + (installed == null ? "" : installed);
+    }
+
+    /** v0.5.3：「虚拟手柄布局」行右侧取值（内置布局不参与版本比较，latest 非空即提示可更新）。 */
+    public static String pluginLayoutValue(boolean checking, boolean downloading, int percent,
+                                           String installed, String latest, String error) {
+        if (downloading) return PLUGIN_PAD_DOWNLOADING + " " + percent + "%";
+        if (checking) return PLUGIN_PAD_CHECKING;
+        if (error != null && !error.isEmpty()) return PLUGIN_PAD_FAILED;
+        if (latest != null && !latest.isEmpty()
+                && tv.wanban.service.plugin.PluginIndex.newer(latest, installed == null ? "" : installed)) {
+            return PLUGIN_PAD_UPDATABLE + latest;
+        }
+        if (installed != null && !installed.isEmpty()) return PLUGIN_PAD_INSTALLED + installed;
+        return PLUGIN_PAD_BUILTIN;
+    }
+
+    /** v0.5.3：「恢复内置布局」行右侧取值。 */
+    public static String pluginLayoutResetValue(boolean hasLayout, String installed) {
+        if (!hasLayout) return PLUGIN_PAD_BUILTIN;
         return PLUGIN_PAD_INSTALLED + (installed == null ? "" : installed);
     }
 

@@ -8,9 +8,11 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -29,31 +31,28 @@ import tv.wanban.sdk.GameMetadata;
  * 直接当成"基准值"，乘 unit 就是新屏幕上的长度。位置全部由 inset 推导——左右
  * 上下四边 inset = max(6% 短边, 系统安全区 + 8dp)，横屏挖孔不对称也能跟着走。
  *
- * <p>v0.4 修正（横屏真机几何）：
+ * <p>v0.4.1：A/B 放大到与十字键视觉等大（84 / 72），Y 对齐十字键中心同高，仅保留
+ * 底边保护兜底；START/SELECT 同步放大。
+ *
+ * <p>v0.4.2：摇杆四向（每 90° 一档 + 10° 滞回），死区仍只有 {@code joyDead} 一个。
+ *
+ * <p>v0.5.2：摇杆指针锁定（手指滑出底盘仍按相对圆心的角度持续出方向）；A/B 激进档
+ * （半径 120u / 108u），窄屏按可用宽度等比回缩，不压摇杆区。
+ *
+ * <p><b>v0.5.3：标准 Android 手柄协议 + 布局参数包 + M 键连发。</b>
  * <ul>
- *   <li>十字键纵向按<b>屏高</b>取比例（{@code DPAD_BOTTOM_RATIO = 0.24}）。App 锁横屏时
- *       shortSide 就是屏高，旧值 0.36 会把十字键顶到屏幕中线附近。</li>
- *   <li>A/B 之间留显式间隙 {@code SECOND_GAP}（16 基准单位 ≈ 6dp）。旧公式
- *       {@code 2*confirmR + secondR} 让两圆水平方向正好相切，只靠 18u 的 Y 差拉开，
- *       实测间隙不到 1px，描边直接叠在一起。</li>
- *   <li>摇杆只保留 {@code joyDead} 一个死区，去掉 35% 半径的二次门槛；回死区时杆头回中。</li>
+ *   <li>按键全部改发标准手柄键码：十字键 {@code DPAD_*}，A/B/X/Y = {@code BUTTON_A/B/X/Y}，
+ *       肩键 LB/RB/LT/RT = {@code BUTTON_L1/R1/L2/R2}，START / SELECT = {@code BUTTON_START/SELECT}。
+ *       宿主把它们当实体手柄走同一条注入链路（{@code SOURCE_GAMEPAD}）。</li>
+ *   <li>显示哪些键只由游戏声明（{@code GameMetadata.pad}）决定；{@link #setLayout} 可整体
+ *       替换位置与尺寸（{@code pad-layout} 插件），缺省元素回落内置布局。</li>
+ *   <li>M 键是连发修饰键：按住 M 再点一下 A/B/X/LB/RB/LT/RT 开 / 关该键的连发；双击 M 清空
+ *       全部连发；连发中的键按住时按 {@link #TURBO_PERIOD_MS}（≈7.5Hz）自动通断。
+ *       FC 游戏默认连发集是 B（与核心的历史 B 连发行为一致，由本类负责脉冲）。</li>
  * </ul>
  *
  * <p>坐标系：{@link #handleTouch} 与 {@link #draw} 都吃<b>屏幕物理像素</b>，宿主必须在
  * viewport 变换之外（还原之后）绘制，否则会被二次缩放/平移。
- *
- * <p>A/B 底边保护：{@code A_CY = max(18% 短边, insetBottom + R_A + 8dp)}，
- * B 同理。防全面屏手势条压到按键下边缘。
- *
- * <p>v0.4.1：A/B 放大到与十字键视觉等大（84 / 72），Y 不再各自按"距底比例"错开，
- * 而是对齐到十字键中心同高，仅保留底边保护兜底；START/SELECT 同步放大。
- *
- * <p>v0.4.2：摇杆改为四向（每 90° 一档 + 10° 滞回），不再输出斜向组合；当前只服务 FC
- * 游戏，后续扩展其他平台按钮时再补斜向/肩键。死区仍只有 {@code joyDead} 一个。
- *
- * <p>v0.5.2：摇杆指针锁定 —— 手指按在摇杆区即把该 pointerId 交给摇杆，之后滑出底盘
- * （甚至滑出屏幕边缘）仍按相对圆心的角度继续出方向，不再因为离开底盘而松键；
- * A/B 放大到激进档（半径 120u / 108u），窄屏按可用宽度等比回缩，不压摇杆区。
  */
 public final class VirtualPadInput {
     /** Injects a virtual press back into the view's key path. */
@@ -83,9 +82,9 @@ public final class VirtualPadInput {
     /** 十字键中心距底：屏高 24%（横屏 shortSide==屏高；按屏高算竖屏也不会贴中线）。 */
     private static final float DPAD_BOTTOM_RATIO = 0.24f;
 
-    /** A 键（confirm）半径。v0.4.1：62 → 84；v0.5.2：84 → 120（激进档，窄屏自适应缩小）。 */
+    /** A 键半径。v0.4.1：62 → 84；v0.5.2：84 → 120（激进档，窄屏自适应缩小）。 */
     private static final float CONFIRM_RADIUS = 120f;
-    /** B 键（second）半径。v0.4.1：50 → 72；v0.5.2：72 → 108（激进档，窄屏自适应缩小）。 */
+    /** B 键半径。v0.4.1：50 → 72；v0.5.2：72 → 108（激进档，窄屏自适应缩小）。 */
     private static final float SECOND_RADIUS = 108f;
     /** A/B 两圆之间的显式间隙（基准值 16u ≈ 短边 2.22%），避免描边相切、误触。 */
     private static final float SECOND_GAP = 16f;
@@ -93,6 +92,21 @@ public final class VirtualPadInput {
     private static final float START_RADIUS = 50f;
     /** SELECT 半径。v0.4.1：38 → 48。 */
     private static final float SELECT_RADIUS = 48f;
+    /** X / Y 半径（v0.5.3 新增，默认摆在 B / A 上方）。 */
+    private static final float X_RADIUS = 84f;
+    /** 肩键 LB / RB 半径（v0.5.3）。 */
+    private static final float SHOULDER_RADIUS = 54f;
+    /** 扳机 LT / RT 半径（v0.5.3）。 */
+    private static final float TRIGGER_RADIUS = 50f;
+    /** BACK 键半径（v0.5.3）。 */
+    private static final float BACK_RADIUS = 48f;
+    /** 连发修饰键 M 的半径（v0.5.3）。 */
+    private static final float TURBO_RADIUS = 36f;
+
+    /** 肩键中心距安全边（u）与同侧两肩键的中心间距（u，LB/RB 在 LT/RT 内侧）。 */
+    private static final float SHOULDER_INSET = 64f;
+    private static final float SHOULDER_X = 182f;
+    private static final float M_TOP = 64f;
 
     /** A 键底边保护兜底：短边 18%。v0.4.1 起 A/B 同高，只在兜底时生效。 */
     private static final float CONFIRM_BOTTOM_RATIO = 0.18f;
@@ -114,12 +128,20 @@ public final class VirtualPadInput {
     /** 摇杆四向滞回角（度）：半档 45° + 滞回 10°，压在分界线上不会来回跳。 */
     private static final double JOY_HYST_DEG = 10.0;
 
+    /** 连发节奏：≈7.5Hz（与 FC 历史 B 连发一致），前半周期按下、后半周期松开。 */
+    public static final long TURBO_PERIOD_MS = 133L;
+    /** M 键双击判定窗口（毫秒）。 */
+    public static final long TURBO_DOUBLE_MS = 350L;
+
     /* ---- 视觉 tokens ---- */
     private static final int FILL = PAD_FILL, FILL_DOWN = PAD_FILL_ON, EDGE = PAD_EDGE;
     private static final int LABEL = TEXT_PRIMARY, LABEL_DIM = TEXT_SECONDARY;
+    private static final int TURBO_MARK = ACCENT;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Map<Integer, int[]> pointers = new HashMap<>();
+    /** 已经通过 sink 报成「按下」的键码集合，保证 down / up 严格成对。 */
+    private final Set<Integer> emitted = new HashSet<>();
 
     /** 摇杆当前扇区（-1 为居中），用于四向滞回；以及摇杆头实际跟手坐标。 */
     private int stickSector = -1;
@@ -132,10 +154,30 @@ public final class VirtualPadInput {
      */
     private int stickPointerId = -1;
 
+    /* ---- v0.5.3：连发修饰键 M 与连发表 ---- */
+    /** 已开启连发的键码（A/B/X/Y/L1/R1/L2/R2）；configure 时 FC 默认塞入 B。 */
+    private final Set<Integer> turboKeys = new HashSet<>();
+    /** 正在脉冲输出的指针 → 本轮起始时刻。 */
+    private final Map<Integer, Long> pulseStart = new HashMap<>();
+    /** 当前脉冲处于「按下」半周期的指针。 */
+    private final Set<Integer> pulseDown = new HashSet<>();
+    /** 被 M 吃掉的点击指针（开/关连发的那一下，不向游戏出键）。 */
+    private final Set<Integer> mTapPointers = new HashSet<>();
+    private boolean turboHeld;
+    private int turboPointerId = -1;
+    /** 本次按住 M 期间是否点过某个键（点过就不算双击的第一击）。 */
+    private boolean mToggledThisPress;
+    private boolean mLastPressToggled;
+    private long lastMUpAt;
+
     private boolean enabled;
     private String gameId = "";
+    /** 当前游戏是否是 FC/NES 模拟器（B 连发由 NesGameModule 帧翻转负责，本类不再脉冲 B）。 */
+    private boolean console;
     public int mode = MODE_DPAD;
     private GameMetadata.Pad pad = GameMetadata.pad(0, "");
+    /** pad-layout 插件下发的布局（null = 全部用内置布局）。 */
+    private PadLayout layout;
 
     /* ---- 布局缓存，由 updateLayout 填充 ---- */
     private boolean layoutReady;
@@ -145,8 +187,14 @@ public final class VirtualPadInput {
     private float dpadCx, dpadCy, keySize, arm;
     private float confirmX, confirmY, confirmR;
     private float secondX, secondY, secondR;
+    private float xBtnX, xBtnY, xBtnR;
+    private float yBtnX, yBtnY, yBtnR;
+    private float l1X, l1Y, l1R, r1X, r1Y, r1R;
+    private float l2X, l2Y, l2R, r2X, r2Y, r2R;
     private float startX, startY, startR;
     private float selectX, selectY, selectR;
+    private float backX, backY, backR;
+    private float turboX, turboY, turboR;
     private float joyR, joyThumb, joyDead, joySlop;
 
     /** True only for a standalone phone install: phone UI mode, touch screen, no television. */
@@ -162,17 +210,20 @@ public final class VirtualPadInput {
     }
 
     /**
+     * 应用一份布局参数包；传 null 回到全内置布局。下一次 {@link #updateLayout} 生效。
+     */
+    public void setLayout(PadLayout layout) {
+        this.layout = layout;
+    }
+
+    PadLayout layout() { return layout; }
+
+    /**
      * v0.4: 宿主 View（ArcadeView）在 onSizeChanged / onApplyWindowInsets 时调用。
      * 所有坐标在这里一次性算好，后续 handleTouch / draw 都读缓存字段。
      *
      * <p>布局变化会清掉按住的指针，调用方拿不到 sink 时应在调用前自行
      * {@link #releaseAll}，或者直接用带 sink 的重载，避免按键卡住。
-     *
-     * @param width/height 屏幕物理像素（View.onSizeChanged 直接给的）
-     * @param density      display density（用于 dp→px）
-     * @param safeLeft/Right/Top/Bottom 系统安全区像素值，来自
-     *                     {@code WindowInsets.getInsets(Type.systemGestures() | Type.displayCutout())}，
-     *                     调用方自己取，本类不依赖 WindowInsets API
      */
     public void updateLayout(int width, int height, float density,
                              int safeLeft, int safeRight, int safeTop, int safeBottom) {
@@ -214,6 +265,24 @@ public final class VirtualPadInput {
         dpadCx = insetLeft + arm + keySize / 2f;
         dpadCy = screenH - insetBottom - DPAD_BOTTOM_RATIO * screenH;
 
+        /* v0.5.3：布局包可覆盖十字键（同时是摇杆底盘中心）与摇杆底盘 / 杆头尺寸 */
+        PadLayout.Element e = element("dpad");
+        if (e != null) {
+            dpadCx = anchorX(e);
+            dpadCy = anchorY(e);
+            keySize = e.size * unit;
+            arm = e.arm * unit;
+        }
+        e = element("stick");
+        if (e != null) {
+            if (layout.element("dpad") == null) {
+                dpadCx = anchorX(e);
+                dpadCy = anchorY(e);
+            }
+            joyR = e.size * unit;
+            joyThumb = e.thumb * unit;
+        }
+
         /* v0.5.2：A/B 激进档（120u / 108u）。窄屏 / 4:3 以下先等比缩回，保证不压到摇杆区：
          * 左侧摇杆区右缘取「方向键块 + 摇杆底盘含容差」二者较大值，A/B 左缘至少再让 16u。 */
         float leftZoneRight = dpadCx + Math.max(arm + keySize / 2f, joyR + joySlop);
@@ -236,27 +305,121 @@ public final class VirtualPadInput {
         /* A 键：贴右 inset + 半径 */
         confirmX = screenW - insetRight - confirmR;
         confirmY = abCy;
+        e = element("a");
+        if (e != null) {
+            confirmX = anchorX(e);
+            confirmY = anchorY(e);
+            confirmR = e.size * unit;
+        }
 
         /* B 键：A 键左侧，两圆之间留 SECOND_GAP；与 A 同高 */
         secondX = confirmX - confirmR - secondR - SECOND_GAP * unit;
-        secondY = abCy;
+        secondY = confirmY;
+        e = element("b");
+        if (e != null) {
+            secondX = anchorX(e);
+            secondY = anchorY(e);
+            secondR = e.size * unit;
+        }
 
-        /* START/SELECT：右上角低频位 */
+        /* v0.5.3：X 在 B 上方、Y 在 A 上方（默认），布局包可分别覆盖 */
+        xBtnR = X_RADIUS * unit;
+        yBtnR = X_RADIUS * unit;
+        xBtnX = secondX;
+        xBtnY = secondY - secondR - xBtnR - SECOND_GAP * unit;
+        yBtnX = confirmX;
+        yBtnY = confirmY - confirmR - yBtnR - SECOND_GAP * unit;
+        e = element("x");
+        if (e != null) {
+            xBtnX = anchorX(e);
+            xBtnY = anchorY(e);
+            xBtnR = e.size * unit;
+        }
+        e = element("y");
+        if (e != null) {
+            yBtnX = anchorX(e);
+            yBtnY = anchorY(e);
+            yBtnR = e.size * unit;
+        }
+
+        /* v0.5.3：肩键默认贴顶两角（外侧 LT/RT，内侧 LB/RB） */
+        l2X = insetLeft + SHOULDER_INSET * unit;
+        l2Y = insetTop + SHOULDER_INSET * unit;
+        l2R = TRIGGER_RADIUS * unit;
+        l1X = insetLeft + SHOULDER_X * unit;
+        l1Y = insetTop + SHOULDER_INSET * unit;
+        l1R = SHOULDER_RADIUS * unit;
+        r2X = screenW - insetRight - SHOULDER_INSET * unit;
+        r2Y = insetTop + SHOULDER_INSET * unit;
+        r2R = TRIGGER_RADIUS * unit;
+        r1X = screenW - insetRight - SHOULDER_X * unit;
+        r1Y = insetTop + SHOULDER_INSET * unit;
+        r1R = SHOULDER_RADIUS * unit;
+        boolean shoulders = declares(GameMetadata.PAD_L1) || declares(GameMetadata.PAD_R1)
+                || declares(GameMetadata.PAD_L2) || declares(GameMetadata.PAD_R2);
+        e = element("l1");
+        if (e != null) { l1X = anchorX(e); l1Y = anchorY(e); l1R = e.size * unit; }
+        e = element("l2");
+        if (e != null) { l2X = anchorX(e); l2Y = anchorY(e); l2R = e.size * unit; }
+        e = element("r1");
+        if (e != null) { r1X = anchorX(e); r1Y = anchorY(e); r1R = e.size * unit; }
+        e = element("r2");
+        if (e != null) { r2X = anchorX(e); r2Y = anchorY(e); r2R = e.size * unit; }
+
+        /* START/SELECT：右上角低频位；声明了肩键时整体下移避开右上角肩键 */
         startX = screenW - insetRight - startR;
         startY = insetTop + START_TOP_RATIO * shortSide;
         selectX = startX - startR - selectR - SELECT_GAP_RATIO * shortSide;
         selectY = startY;
+        if (shoulders) {
+            float clear = insetTop + (SHOULDER_INSET + SHOULDER_RADIUS) * unit + startR + 16f * unit;
+            if (startY < clear) {
+                startY = clear;
+                selectY = clear;
+            }
+        }
+        e = element("start");
+        if (e != null) { startX = anchorX(e); startY = anchorY(e); startR = e.size * unit; }
+        e = element("select");
+        if (e != null) { selectX = anchorX(e); selectY = anchorY(e); selectR = e.size * unit; }
+        /* v0.5.3：BACK 默认在 SELECT 左侧，布局包可单独覆盖 */
+        backR = BACK_RADIUS * unit;
+        backX = selectX - selectR - backR - SELECT_GAP_RATIO * shortSide;
+        backY = selectY;
+        e = element("back");
+        if (e != null) { backX = anchorX(e); backY = anchorY(e); backR = e.size * unit; }
+
+        /* M（连发修饰键）：默认顶部居中 */
+        turboR = TURBO_RADIUS * unit;
+        turboX = screenW / 2f;
+        turboY = insetTop + M_TOP * unit;
+        e = element("m");
+        if (e != null) { turboX = anchorX(e); turboY = anchorY(e); turboR = e.size * unit; }
 
         layoutReady = true;
         if (sink != null) releaseAll(sink);
-        else pointers.clear();
-        resetStick();
+        else clearPointers();
+    }
+
+    private PadLayout.Element element(String id) {
+        return layout == null ? null : layout.element(id);
+    }
+
+    private float anchorX(PadLayout.Element e) {
+        if (e.horizontal == PadLayout.LEFT) return insetLeft + e.x * unit;
+        if (e.horizontal == PadLayout.RIGHT) return screenW - insetRight - e.x * unit;
+        return screenW / 2f + e.x * unit;
+    }
+
+    private float anchorY(PadLayout.Element e) {
+        if (e.vertical == PadLayout.TOP) return insetTop + e.y * unit;
+        if (e.vertical == PadLayout.BOTTOM) return screenH - insetBottom - e.y * unit;
+        return screenH / 2f + e.y * unit;
     }
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
-        pointers.clear();
-        resetStick();
+        clearPointers();
     }
 
     boolean isEnabled() { return enabled; }
@@ -269,8 +432,7 @@ public final class VirtualPadInput {
         int value = next == MODE_JOYSTICK ? MODE_JOYSTICK : MODE_DPAD;
         if (value == mode) return;
         mode = value;
-        pointers.clear();
-        resetStick();
+        clearPointers();
     }
 
     public void toggleMode() { setMode(mode == MODE_JOYSTICK ? MODE_DPAD : MODE_JOYSTICK); }
@@ -278,11 +440,20 @@ public final class VirtualPadInput {
     /** Takes the declared pad of a game; the hall (empty id) and pointer games keep touch only. */
     public void configure(String gameId) {
         this.gameId = gameId == null ? "" : gameId;
-        pointers.clear();
+        clearPointers();
         GameMetadata metadata = GameCatalog.meta(this.gameId);
         pad = (this.gameId.isEmpty() || metadata == null || metadata.touchOnly())
                 ? GameMetadata.pad(0, "")
                 : metadata.pad;
+        /* v0.5.3：FC 的 B 连发是历史默认（核心侧 4 帧按 / 4 帧松 ≈7.5Hz），这里只负责显示
+           「连」标记；B 的脉冲仍由 NesGameModule 做，避免双重连发改变占空比。 */
+        console = !this.gameId.isEmpty() && metadata != null && !pad.empty() && isConsole(metadata);
+        turboKeys.clear();
+        if (console) turboKeys.add(KeyEvent.KEYCODE_BUTTON_B);
+    }
+
+    private static boolean isConsole(GameMetadata metadata) {
+        return GameMetadata.KIND_FC.equals(metadata.kind) || GameMetadata.KIND_NES.equals(metadata.kind);
     }
 
     boolean isVisible() {
@@ -301,6 +472,11 @@ public final class VirtualPadInput {
 
     String startLabel() { return pad.start; }
 
+    /** 当前开启连发的键码集合（副本）。 */
+    Set<Integer> turboKeys() { return new HashSet<>(turboKeys); }
+
+    boolean isTurboHeld() { return turboHeld; }
+
     /** Cross pad first: an overlapping edge always resolves to a direction. */
     int keyAt(float x, float y) {
         int[] keys = keysAt(x, y);
@@ -308,7 +484,7 @@ public final class VirtualPadInput {
     }
 
     /**
-     * 返回数组以兼容多键同按（当前四向摇杆只出单方向，后续扩展肩键/组合键时直接复用）。
+     * 返回标准 Android 手柄键码数组（v0.5.3 起全部按标准手柄协议发键）。
      */
     int[] keysAt(float x, float y) {
         if (!isVisible()) return new int[0];
@@ -328,16 +504,37 @@ public final class VirtualPadInput {
             }
         }
         if (declares(GameMetadata.PAD_CONFIRM) && circle(x, y, confirmX, confirmY, confirmR)) {
-            return new int[]{KeyEvent.KEYCODE_DPAD_CENTER};
+            return new int[]{KeyEvent.KEYCODE_BUTTON_A};
+        }
+        if (declares(GameMetadata.PAD_SECOND) && circle(x, y, secondX, secondY, secondR)) {
+            return new int[]{secondKeyCode()};
+        }
+        if (declares(GameMetadata.PAD_X) && circle(x, y, xBtnX, xBtnY, xBtnR)) {
+            return new int[]{KeyEvent.KEYCODE_BUTTON_X};
+        }
+        if (declares(GameMetadata.PAD_Y) && circle(x, y, yBtnX, yBtnY, yBtnR)) {
+            return new int[]{KeyEvent.KEYCODE_BUTTON_Y};
+        }
+        if (declares(GameMetadata.PAD_L1) && circle(x, y, l1X, l1Y, l1R)) {
+            return new int[]{KeyEvent.KEYCODE_BUTTON_L1};
+        }
+        if (declares(GameMetadata.PAD_R1) && circle(x, y, r1X, r1Y, r1R)) {
+            return new int[]{KeyEvent.KEYCODE_BUTTON_R1};
+        }
+        if (declares(GameMetadata.PAD_L2) && circle(x, y, l2X, l2Y, l2R)) {
+            return new int[]{KeyEvent.KEYCODE_BUTTON_L2};
+        }
+        if (declares(GameMetadata.PAD_R2) && circle(x, y, r2X, r2Y, r2R)) {
+            return new int[]{KeyEvent.KEYCODE_BUTTON_R2};
         }
         if (declares(GameMetadata.PAD_START) && circle(x, y, startX, startY, startR)) {
-            return new int[]{KeyEvent.KEYCODE_MENU};
+            return new int[]{KeyEvent.KEYCODE_BUTTON_START};
         }
         if (declares(GameMetadata.PAD_SELECT) && circle(x, y, selectX, selectY, selectR)) {
             return new int[]{KeyEvent.KEYCODE_BUTTON_SELECT};
         }
-        if (declares(GameMetadata.PAD_SECOND) && circle(x, y, secondX, secondY, secondR)) {
-            return new int[]{secondKeyCode()};
+        if (declares(GameMetadata.PAD_BACK) && circle(x, y, backX, backY, backR)) {
+            return new int[]{KeyEvent.KEYCODE_BACK};
         }
         return new int[0];
     }
@@ -364,9 +561,8 @@ public final class VirtualPadInput {
     }
 
     /**
-     * 摇杆四向（v0.4.2）：当前只服务 FC 游戏，按角度归到最近的正方向，每 90° 一档，
-     * 不再输出斜向组合。扇区中心：0=右(0°)、1=下(90°)、2=左(180°)、3=上(-90°)。
-     * 扇区边界加 10° 滞回（半档 45° + 10°），手指压在分界线上不会来回跳。
+     * 摇杆四向（v0.4.2）：按角度归到最近的正方向，每 90° 一档，不出斜向组合。
+     * 扇区中心：0=右(0°)、1=下(90°)、2=左(180°)、3=上(-90°)；边界加 10° 滞回。
      */
     public int[] stickKeys(float x, float y) {
         float dx = x - dpadCx;
@@ -432,30 +628,21 @@ public final class VirtualPadInput {
      */
     public boolean handleTouch(MotionEvent event, Sink sink) {
         if (!isVisible()) return false;
+        long now = event.getEventTime() > 0 ? event.getEventTime() : SystemClock.uptimeMillis();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int index = event.getActionIndex();
-                int pointerId = event.getPointerId(index);
-                float px = event.getX(index);
-                float py = event.getY(index);
-                int[] keys = keysAt(px, py);
-                /* 摇杆区只在游戏声明了方向键时才成立；否则左侧底盘是个看不见的触摸黑洞。 */
-                boolean onStick = declares(GameMetadata.PAD_DPAD) && stickArea(px, py);
-                /* v0.5.2：按在摇杆区就把这个指针锁定给摇杆，之后滑出底盘也继续出方向。 */
-                if (onStick && mode == MODE_JOYSTICK) {
-                    stickPointerId = pointerId;
-                    keys = stickKeys(px, py);
-                }
-                /* 落在摇杆底盘里就算本层消费（哪怕正处在死区）。 */
-                if (keys.length == 0 && !onStick) return false;
-                bind(pointerId, keys, sink);
-                return true;
+                return touchDown(event.getPointerId(index), event.getX(index), event.getY(index), now, sink);
             }
             case MotionEvent.ACTION_MOVE: {
                 boolean consumed = false;
                 for (int i = 0; i < event.getPointerCount(); i++) {
                     int pointerId = event.getPointerId(i);
+                    if (pointerId == turboPointerId || mTapPointers.contains(pointerId)) {
+                        consumed = true;
+                        continue;
+                    }
                     float px = event.getX(i);
                     float py = event.getY(i);
                     boolean onStick = pointerId == stickPointerId;
@@ -463,7 +650,7 @@ public final class VirtualPadInput {
                     int[] bound = pointers.get(pointerId);
                     if (keys.length == 0) {
                         if (bound != null) {
-                            release(bound, sink);
+                            releaseKeys(pointerId, bound, sink);
                             if (onStick) pointers.put(pointerId, new int[0]);
                             else pointers.remove(pointerId);
                             consumed = true;
@@ -474,7 +661,7 @@ public final class VirtualPadInput {
                         continue;
                     }
                     if (bound == null || !sameKeys(bound, keys)) {
-                        bind(pointerId, keys, sink);
+                        bind(pointerId, keys, now, sink);
                         consumed = true;
                     }
                 }
@@ -482,13 +669,7 @@ public final class VirtualPadInput {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP: {
-                int pointerId = event.getPointerId(event.getActionIndex());
-                int[] bound = pointers.remove(pointerId);
-                if (pointerId == stickPointerId) resetStick();
-                if (pointers.isEmpty()) resetStick();
-                if (bound == null) return false;
-                release(bound, sink);
-                return true;
+                return touchUp(event.getPointerId(event.getActionIndex()), now, sink);
             }
             case MotionEvent.ACTION_CANCEL:
                 releaseAll(sink);
@@ -498,17 +679,197 @@ public final class VirtualPadInput {
         }
     }
 
+    /** 单指针按下（从 {@link #handleTouch} 拆出，便于单测直接驱动）。 */
+    boolean touchDown(int pointerId, float px, float py, long now, Sink sink) {
+        if (hitTurbo(px, py)) {
+            pressTurbo(pointerId, now);
+            return true;
+        }
+        if (turboHeld) {
+            int key = turboKeyAt(px, py);
+            if (key != 0) {
+                toggleTurbo(key, now, sink);
+                mToggledThisPress = true;
+                mTapPointers.add(pointerId);
+                pointers.put(pointerId, new int[0]);
+                return true;
+            }
+        }
+        int[] keys = keysAt(px, py);
+        /* 摇杆区只在游戏声明了方向键时才成立；否则左侧底盘是个看不见的触摸黑洞。 */
+        boolean onStick = declares(GameMetadata.PAD_DPAD) && stickArea(px, py);
+        /* v0.5.2：按在摇杆区就把这个指针锁定给摇杆，之后滑出底盘也继续出方向。 */
+        if (onStick && mode == MODE_JOYSTICK) {
+            stickPointerId = pointerId;
+            keys = stickKeys(px, py);
+        }
+        /* 落在摇杆底盘里就算本层消费（哪怕正处在死区）。 */
+        if (keys.length == 0 && !onStick) return false;
+        bind(pointerId, keys, now, sink);
+        return true;
+    }
+
+    /** 单指针抬起（从 {@link #handleTouch} 拆出）。 */
+    boolean touchUp(int pointerId, long now, Sink sink) {
+        if (pointerId == turboPointerId) {
+            releaseTurbo(now);
+            return true;
+        }
+        if (mTapPointers.remove(pointerId)) {
+            pointers.remove(pointerId);
+            return true;
+        }
+        int[] bound = pointers.remove(pointerId);
+        if (bound != null) releaseKeys(pointerId, bound, sink);
+        if (pointerId == stickPointerId) resetStick();
+        if (pointers.isEmpty()) resetStick();
+        return bound != null;
+    }
+
+    /* ---------------- v0.5.3：M 键连发 ---------------- */
+
+    /** 有没有任何可连发的按键被声明（A/B/X/Y/LB/RB/LT/RT）；没有就不画 M 键。 */
+    private boolean turboAvailable() {
+        return declares(GameMetadata.PAD_CONFIRM) || declares(GameMetadata.PAD_SECOND)
+                || declares(GameMetadata.PAD_X) || declares(GameMetadata.PAD_Y)
+                || declares(GameMetadata.PAD_L1) || declares(GameMetadata.PAD_R1)
+                || declares(GameMetadata.PAD_L2) || declares(GameMetadata.PAD_R2);
+    }
+
+    private boolean hitTurbo(float x, float y) {
+        return turboAvailable() && circle(x, y, turboX, turboY, turboR);
+    }
+
+    /** 命中可连发的声明按键（A/B/X/Y/LB/RB/LT/RT）返回键码，否则 0。 */
+    private int turboKeyAt(float x, float y) {
+        if (declares(GameMetadata.PAD_CONFIRM) && circle(x, y, confirmX, confirmY, confirmR)) {
+            return KeyEvent.KEYCODE_BUTTON_A;
+        }
+        if (declares(GameMetadata.PAD_SECOND) && circle(x, y, secondX, secondY, secondR)) {
+            return KeyEvent.KEYCODE_BUTTON_B;
+        }
+        if (declares(GameMetadata.PAD_X) && circle(x, y, xBtnX, xBtnY, xBtnR)) {
+            return KeyEvent.KEYCODE_BUTTON_X;
+        }
+        if (declares(GameMetadata.PAD_Y) && circle(x, y, yBtnX, yBtnY, yBtnR)) {
+            return KeyEvent.KEYCODE_BUTTON_Y;
+        }
+        if (declares(GameMetadata.PAD_L1) && circle(x, y, l1X, l1Y, l1R)) {
+            return KeyEvent.KEYCODE_BUTTON_L1;
+        }
+        if (declares(GameMetadata.PAD_R1) && circle(x, y, r1X, r1Y, r1R)) {
+            return KeyEvent.KEYCODE_BUTTON_R1;
+        }
+        if (declares(GameMetadata.PAD_L2) && circle(x, y, l2X, l2Y, l2R)) {
+            return KeyEvent.KEYCODE_BUTTON_L2;
+        }
+        if (declares(GameMetadata.PAD_R2) && circle(x, y, r2X, r2Y, r2R)) {
+            return KeyEvent.KEYCODE_BUTTON_R2;
+        }
+        return 0;
+    }
+
+    public static boolean isTurboCapable(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_BUTTON_B
+                || keyCode == KeyEvent.KEYCODE_BUTTON_X || keyCode == KeyEvent.KEYCODE_BUTTON_Y
+                || keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_BUTTON_R1
+                || keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_BUTTON_R2;
+    }
+
+    private void pressTurbo(int pointerId, long now) {
+        boolean doubleTap = !mLastPressToggled && lastMUpAt > 0 && now - lastMUpAt <= TURBO_DOUBLE_MS;
+        turboPointerId = pointerId;
+        turboHeld = true;
+        mToggledThisPress = false;
+        pointers.put(pointerId, new int[0]);
+        if (doubleTap) {
+            /* 双击 M：清空全部连发；已按住的键由下一次 tick 落回常按。本次按住 M 已消费，
+               松开后 mLastPressToggled 为 true，连点第三下不会被再次当成双击。 */
+            turboKeys.clear();
+            mToggledThisPress = true;
+        }
+    }
+
+    private void releaseTurbo(long now) {
+        if (turboPointerId != -1) pointers.remove(turboPointerId);
+        turboPointerId = -1;
+        turboHeld = false;
+        lastMUpAt = now;
+        mLastPressToggled = mToggledThisPress;
+        mToggledThisPress = false;
+    }
+
+    /** 开 / 关某个键的连发；若该键此刻正被按住，开启时立刻开始脉冲。 */
+    private void toggleTurbo(int key, long now, Sink sink) {
+        /* FC 的 B 连发由核心自动翻转，始终开启，M 键不切换它。 */
+        if (console && key == KeyEvent.KEYCODE_BUTTON_B) return;
+        if (turboKeys.remove(key)) return;
+        turboKeys.add(key);
+        for (Map.Entry<Integer, int[]> entry : pointers.entrySet()) {
+            if (!contains(entry.getValue(), key)) continue;
+            if (pulseStart.containsKey(entry.getKey())) continue;
+            pulseStart.put(entry.getKey(), now);
+            pulseDown.add(entry.getKey());
+            emit(key, true, sink);
+        }
+    }
+
+    /**
+     * 连发脉冲推进（宿主在虚拟手柄可见时定期调用，约每 16ms 一次即可）。
+     *
+     * @return true 表示仍有连发键被按住，需要继续调 {@link #tick}
+     */
+    public boolean tick(long now, Sink sink) {
+        if (!isVisible() || pulseStart.isEmpty()) return false;
+        boolean any = false;
+        for (Integer pid : new ArrayList<>(pulseStart.keySet())) {
+            int[] keys = pointers.get(pid);
+            if (keys == null || keys.length == 0) {
+                pulseStart.remove(pid);
+                pulseDown.remove(pid);
+                continue;
+            }
+            int key = keys[0];
+            if (!turboKeys.contains(key)) {
+                /* 连发被关掉：该键落回常按（若正处在松开半周期，补一次按下；已按下则不重复发）。 */
+                pulseStart.remove(pid);
+                pulseDown.remove(pid);
+                emit(key, true, sink);
+                continue;
+            }
+            any = true;
+            long elapsed = (now - pulseStart.get(pid)) % TURBO_PERIOD_MS;
+            if (elapsed < 0) elapsed += TURBO_PERIOD_MS;
+            boolean wantDown = elapsed < TURBO_PERIOD_MS / 2L;
+            boolean isDown = pulseDown.contains(pid);
+            if (wantDown != isDown) {
+                emit(key, wantDown, sink);
+                if (wantDown) pulseDown.add(pid);
+                else pulseDown.remove(pid);
+            }
+        }
+        return any;
+    }
+
     /** Clears every held virtual key: pause, background and device changes all come through here. */
     public void releaseAll(Sink sink) {
         resetStick();
-        if (pointers.isEmpty()) return;
-        Set<Integer> unique = new HashSet<>();
-        for (int[] keys : pointers.values()) {
-            for (int key : keys) {
-                if (unique.add(key)) sink.onVirtualKey(key, false);
-            }
-        }
+        for (int key : new ArrayList<>(emitted)) sink.onVirtualKey(key, false);
+        clearPointers();
+    }
+
+    private void clearPointers() {
         pointers.clear();
+        emitted.clear();
+        pulseStart.clear();
+        pulseDown.clear();
+        mTapPointers.clear();
+        turboHeld = false;
+        turboPointerId = -1;
+        mToggledThisPress = false;
+        mLastPressToggled = false;
+        lastMUpAt = 0L;
+        resetStick();
     }
 
     private void resetStick() {
@@ -541,19 +902,54 @@ public final class VirtualPadInput {
             }
         }
         if (declares(GameMetadata.PAD_CONFIRM)) {
-            button(c, confirmX, confirmY, confirmR, pad.confirm, fill,
-                    KeyEvent.KEYCODE_DPAD_CENTER, 26);
-        }
-        if (declares(GameMetadata.PAD_START)) {
-            button(c, startX, startY, startR, pad.start, fill, KeyEvent.KEYCODE_MENU, 20);
-        }
-        if (declares(GameMetadata.PAD_SELECT)) {
-            button(c, selectX, selectY, selectR, "SELECT", fill,
-                    KeyEvent.KEYCODE_BUTTON_SELECT, 18);
+            button(c, confirmX, confirmY, confirmR, pad.confirm, fill, KeyEvent.KEYCODE_BUTTON_A, 26);
         }
         if (declares(GameMetadata.PAD_SECOND)) {
             button(c, secondX, secondY, secondR, pad.second, fill, secondKeyCode(), 22);
         }
+        if (declares(GameMetadata.PAD_X)) {
+            button(c, xBtnX, xBtnY, xBtnR, "X", fill, KeyEvent.KEYCODE_BUTTON_X, 24);
+        }
+        if (declares(GameMetadata.PAD_Y)) {
+            button(c, yBtnX, yBtnY, yBtnR, "Y", fill, KeyEvent.KEYCODE_BUTTON_Y, 24);
+        }
+        if (declares(GameMetadata.PAD_L1)) {
+            button(c, l1X, l1Y, l1R, "LB", fill, KeyEvent.KEYCODE_BUTTON_L1, 18);
+        }
+        if (declares(GameMetadata.PAD_R1)) {
+            button(c, r1X, r1Y, r1R, "RB", fill, KeyEvent.KEYCODE_BUTTON_R1, 18);
+        }
+        if (declares(GameMetadata.PAD_L2)) {
+            button(c, l2X, l2Y, l2R, "LT", fill, KeyEvent.KEYCODE_BUTTON_L2, 18);
+        }
+        if (declares(GameMetadata.PAD_R2)) {
+            button(c, r2X, r2Y, r2R, "RT", fill, KeyEvent.KEYCODE_BUTTON_R2, 18);
+        }
+        if (declares(GameMetadata.PAD_START)) {
+            button(c, startX, startY, startR, pad.start, fill, KeyEvent.KEYCODE_BUTTON_START, 20);
+        }
+        if (declares(GameMetadata.PAD_SELECT)) {
+            button(c, selectX, selectY, selectR, "SELECT", fill, KeyEvent.KEYCODE_BUTTON_SELECT, 18);
+        }
+        if (declares(GameMetadata.PAD_BACK)) {
+            button(c, backX, backY, backR, "BACK", fill, KeyEvent.KEYCODE_BACK, 16);
+        }
+        if (turboAvailable()) drawTurbo(c, fill);
+    }
+
+    /** M 键：按住时高亮；任一键开了连发时外圈加警示色。 */
+    private void drawTurbo(Canvas c, int fill) {
+        boolean on = turboHeld;
+        boolean any = !turboKeys.isEmpty();
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(on ? FILL_DOWN : fill);
+        c.drawCircle(turboX, turboY, turboR, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2);
+        p.setColor(any ? TURBO_MARK : EDGE);
+        c.drawCircle(turboX, turboY, turboR, p);
+        p.setStyle(Paint.Style.FILL);
+        label(c, "M", turboX, turboY + 10f * unit, 26f * unit, on ? LABEL : LABEL_DIM);
     }
 
     /** 摇杆：底盘 + 摇杆头，摇杆头跟随手指（限制在底盘半径内）。 */
@@ -590,11 +986,9 @@ public final class VirtualPadInput {
                 || held.contains(KeyEvent.KEYCODE_DPAD_LEFT) || held.contains(KeyEvent.KEYCODE_DPAD_RIGHT);
     }
 
-    /** The key family the second action is injected as: SPACE for 直落, B for NES. */
+    /** 第二动作键（B）：标准安卓手柄 B 键。 */
     int secondKeyCode() {
-        return pad.secondKey == GameMetadata.SECOND_KEY_SPACE
-                ? KeyEvent.KEYCODE_SPACE
-                : KeyEvent.KEYCODE_BUTTON_B;
+        return KeyEvent.KEYCODE_BUTTON_B;
     }
 
     private void pad(Canvas c, float cx, float cy, int fill, int key, String label) {
@@ -620,10 +1014,22 @@ public final class VirtualPadInput {
         c.drawCircle(cx, cy, r, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
-        p.setColor(EDGE);
+        p.setColor(turboKeys.contains(key) ? TURBO_MARK : EDGE);
         c.drawCircle(cx, cy, r, p);
         p.setStyle(Paint.Style.FILL);
         label(c, label, cx, cy + size * 0.36f, size, down ? LABEL : LABEL_DIM);
+        if (turboKeys.contains(key)) turboBadge(c, cx, cy, r);
+    }
+
+    /** 连发标记：圆键右上角一个「连」点。 */
+    private void turboBadge(Canvas c, float cx, float cy, float r) {
+        float bx = cx + r * 0.68f;
+        float by = cy - r * 0.68f;
+        float br = Math.max(9f * unit, r * 0.3f);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(TURBO_MARK);
+        c.drawCircle(bx, by, br, p);
+        label(c, "连", bx, by + br * 0.42f, br * 1.15f, BACKGROUND);
     }
 
     private void label(Canvas c, String text, float cx, float baseline, float size, int color) {
@@ -636,25 +1042,43 @@ public final class VirtualPadInput {
 
     private boolean isDown(int key) { return heldKeys().contains(key); }
 
-    private void bind(int pointerId, int[] keys, Sink sink) {
-        int[] previous = pointers.put(pointerId, keys);
-        if (previous == null) {
-            for (int key : keys) sink.onVirtualKey(key, true);
-            return;
-        }
-        for (int key : previous) {
-            if (!contains(keys, key)) sink.onVirtualKey(key, false);
-        }
-        for (int key : keys) {
-            if (!contains(previous, key)) sink.onVirtualKey(key, true);
+    /** 统一出口：同一键码的 down / up 严格成对。 */
+    private void emit(int key, boolean down, Sink sink) {
+        if (down) {
+            if (emitted.add(key)) sink.onVirtualKey(key, true);
+        } else {
+            if (emitted.remove(key)) sink.onVirtualKey(key, false);
         }
     }
 
-    private void release(int[] keys, Sink sink) {
-        Set<Integer> unique = new HashSet<>();
-        for (int key : keys) {
-            if (unique.add(key)) sink.onVirtualKey(key, false);
+    private void bind(int pointerId, int[] keys, long now, Sink sink) {
+        int[] previous = pointers.put(pointerId, keys);
+        if (previous != null) {
+            pulseStart.remove(pointerId);
+            pulseDown.remove(pointerId);
+            for (int key : previous) {
+                if (!contains(keys, key)) emit(key, false, sink);
+            }
         }
+        for (int key : keys) {
+            if (previous != null && contains(previous, key)) continue;
+            if (turboKeys.contains(key) && isTurboCapable(key) && !coreAutoFire(key)) {
+                pulseStart.put(pointerId, now);
+                pulseDown.add(pointerId);
+            }
+            emit(key, true, sink);
+        }
+    }
+
+    /** 该键的连发是否由 FC 核心侧负责（B）。 */
+    private boolean coreAutoFire(int key) {
+        return console && key == KeyEvent.KEYCODE_BUTTON_B;
+    }
+
+    private void releaseKeys(int pointerId, int[] keys, Sink sink) {
+        pulseStart.remove(pointerId);
+        pulseDown.remove(pointerId);
+        for (int key : keys) emit(key, false, sink);
     }
 
     private static boolean contains(int[] keys, int key) {

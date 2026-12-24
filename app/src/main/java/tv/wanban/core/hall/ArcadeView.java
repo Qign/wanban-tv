@@ -132,6 +132,8 @@ public final class ArcadeView extends View {
         @Override public void onVirtualKey(int keyCode, boolean down) { injectVirtualKey(keyCode, down); }
     };
     private String padScreen = null;
+    /** v0.5.3：当前已交给虚拟手柄的 pad-layout 插件版本（空串 = 内置布局）。 */
+    private String appliedLayoutVersion = "";
 
     /*
      * v0.3.0.1：手机 H5 虚拟手柄。
@@ -512,6 +514,9 @@ public final class ArcadeView extends View {
         /* v0.4：虚拟按键按屏幕物理像素布局，必须在 viewport 变换还原之后画（否则会被二次缩放/平移）。
            它画在暂停面板 / 扫码浮层 / 退出确认之后，所以这几层可见时不再画，避免盖住弹层。 */
         if (phonePadVisible() && !phonePadDialog.visible() && !hallExit.isVisible()) {
+            /* v0.5.3：M 键连发脉冲每帧推进一次；布局包变更在这里即时生效。 */
+            syncPadLayout();
+            virtualPad.tick(now, virtualSink);
             virtualPad.draw(raw, false);
         }
         /* v0.4.0.8 帧调度：DEX 小应用运行态跟随 VSync（约 60fps），
@@ -2409,19 +2414,31 @@ public final class ArcadeView extends View {
         invalidate();
     }
 
-    /** B4: virtual buttons reuse the hardware key path, so the input layer never knows the source. */
+    /**
+     * v0.5.3：虚拟键按标准 Android 手柄协议注入——与手机手柄 / 实体手柄走同一条链路
+     * （合成 SOURCE_GAMEPAD KeyEvent，deviceId 用 {@link VirtualPadInput#VIRTUAL_DEVICE}）。
+     * 不再经过旧键盘兼容表，X/Y/LB/RB/LT/RT 等扩展键可按 input 声明映射到动作。
+     */
     private void injectVirtualKey(int keyCode,boolean down) {
         if(NesGameModule.isNes(screen)){injectNesVirtualKey(keyCode,down);return;}
-        int action=ArcadeInput.map(screen,keyCode,false);
-        if(action==ArcadeInput.NONE)return;
-        if(!down){
-            input.release(VirtualPadInput.VIRTUAL_DEVICE,keyCode);
-            return;
-        }
         long now=SystemClock.uptimeMillis();
-        input.press(VirtualPadInput.VIRTUAL_DEVICE,keyCode,action);
-        dispatchAction(action,now);
+        KeyEvent event=new KeyEvent(now,now,
+                down?KeyEvent.ACTION_DOWN:KeyEvent.ACTION_UP,
+                keyCode,0,0,VirtualPadInput.VIRTUAL_DEVICE,0,0,InputDevice.SOURCE_GAMEPAD);
+        if(down)handleControllerKeyDown(keyCode,event);
+        else handleControllerKeyUp(keyCode,event);
         invalidate();
+    }
+
+    /** v0.5.3：pad-layout 插件变化时重新取布局包交给虚拟手柄（onDraw 每帧只做字符串比较）。 */
+    private void syncPadLayout() {
+        PluginCenter pc=null;
+        try{pc=PluginCenter.get();}catch(RuntimeException ignored){}
+        String version=pc==null?"":pc.layoutVersion();
+        if(version.equals(appliedLayoutVersion))return;
+        appliedLayoutVersion=version;
+        virtualPad.setLayout(pc==null?null:pc.activeLayout());
+        syncVirtualPadLayout(getRootWindowInsets());
     }
 
     /**

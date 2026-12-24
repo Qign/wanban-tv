@@ -195,6 +195,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private long hintUntil;
     private String seenPluginResult = "";
     private String seenPluginError = "";
+    private String seenLayoutResult = "";
+    private String seenLayoutError = "";
 
     public SettingsScreen(ArcadeView view, Context context) {
         this.view = view;
@@ -303,7 +305,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             for (int row = 0; row < rowCount(); row++) {
                 float left = px(ROW_X), top = px(rowTop(row));
                 if (x >= left && x <= left + px(ROW_W)
-                        && y >= top && y <= top + px(ROW_H)) return SettingsPage.focusOfRow(row);
+                        && y >= top && y <= top + px(rowH())) return SettingsPage.focusOfRow(row);
             }
             return -1;
         }
@@ -357,6 +359,21 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (error != null && !error.isEmpty() && !error.equals(seenPluginError)) {
             seenPluginError = error;
             toast("手柄页更新失败：" + error);
+        }
+        /* v0.5.3：布局包结果与手柄页独立去重，文案区分。 */
+        String layoutResult = plugins.layoutResult();
+        if (layoutResult != null && !layoutResult.isEmpty() && !layoutResult.equals(seenLayoutResult)) {
+            seenLayoutResult = layoutResult;
+            if ("updated".equals(layoutResult)) {
+                toast("布局包已更新到 v" + plugins.layoutVersion());
+            } else if ("latest".equals(layoutResult)) {
+                toast("布局包已是最新");
+            }
+        }
+        String layoutError = plugins.layoutError();
+        if (layoutError != null && !layoutError.isEmpty() && !layoutError.equals(seenLayoutError)) {
+            seenLayoutError = layoutError;
+            toast("布局包更新失败：" + layoutError);
         }
     }
 
@@ -508,7 +525,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         view.invalidate();
     }
 
-    /** 扩展与插件分类：手机手柄 H5（检查并更新）/ 恢复内置 / 两个占位行。 */
+    /** 扩展与插件分类：手柄页 / 布局包（检查并更新）、两个恢复内置行、模拟器核心占位。 */
     private void activatePlugin(int row) {
         switch (row) {
             case SettingsPage.PLUGIN_ROW_PAD:
@@ -538,6 +555,34 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                     return;
                 }
                 if (plugins.restoreBuiltin()) toast("已恢复内置手柄页");
+                break;
+            case SettingsPage.PLUGIN_ROW_LAYOUT:
+                if (plugins == null) {
+                    toast("插件中心不可用");
+                    return;
+                }
+                if (plugins.isBusy()) {
+                    toast(plugins.layoutIsDownloading() ? "正在下载布局包…" : "正在检查布局包更新…");
+                    return;
+                }
+                seenLayoutResult = "";
+                seenLayoutError = "";
+                if (plugins.checkAndInstallLayout()) toast("正在检查布局包更新…");
+                break;
+            case SettingsPage.PLUGIN_ROW_LAYOUT_RESET:
+                if (plugins == null) {
+                    toast("插件中心不可用");
+                    return;
+                }
+                if (plugins.isBusy()) {
+                    toast("正在处理布局包，请稍候");
+                    return;
+                }
+                if (!plugins.hasLayout()) {
+                    toast("当前已是内置布局");
+                    return;
+                }
+                if (plugins.restoreBuiltinLayout()) toast("已恢复内置布局");
                 break;
             default:
                 toast("后续版本开放");
@@ -713,8 +758,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 UiTokens.SPEC_TEXT_SECONDARY, false);
     }
 
+    private float rowH() { return rowCount() > 4 ? 96f : ROW_H; }
+
+    private float rowGap() { return rowCount() > 4 ? 10f : ROW_GAP; }
+
     private float rowTop(int row) {
-        return ROW_Y + row * (ROW_H + ROW_GAP);
+        return ROW_Y + row * (rowH() + rowGap());
     }
 
     private void drawSettingRow(Canvas c, int row) {
@@ -747,14 +796,23 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 PluginCenter pc = plugins;
                 value = pc == null ? SettingsPage.PLUGIN_PAD_BUILTIN
                         : SettingsPage.pluginResetValue(pc.hasPlugin(), pc.currentVersion());
+            } else if (row == SettingsPage.PLUGIN_ROW_LAYOUT) {
+                PluginCenter pc = plugins;
+                value = pc == null ? SettingsPage.PLUGIN_PAD_BUILTIN : SettingsPage.pluginLayoutValue(
+                        pc.layoutIsChecking(), pc.layoutIsDownloading(), pc.layoutPercent(),
+                        pc.layoutVersion(), pc.layoutLatestVersion(), pc.layoutError());
+            } else if (row == SettingsPage.PLUGIN_ROW_LAYOUT_RESET) {
+                PluginCenter pc = plugins;
+                value = pc == null ? SettingsPage.PLUGIN_PAD_BUILTIN
+                        : SettingsPage.pluginLayoutResetValue(pc.hasLayout(), pc.layoutVersion());
             } else {
                 value = SettingsPage.PLUGIN_SOON;
             }
-            textRightInBox(c, value, px(ROW_VALUE_RIGHT), px(top), px(ROW_H), px(TEXT_BODY),
+            textRightInBox(c, value, px(ROW_VALUE_RIGHT), px(top), px(rowH()), px(TEXT_BODY),
                     !on ? UiTokens.SPEC_TEXT_MUTED
                             : (focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY), on);
             if (on) {
-                textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+                textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(rowH()),
                         px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
             }
             return;
@@ -766,9 +824,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 textInBox(c, SettingsPage.UPDATE_MINI_DESC, textX, px(top + ROW_DESC_TOP),
                         px(ROW_DESC_H), px(TEXT_BODY), UiTokens.SPEC_TEXT_SECONDARY, false);
                 textRightInBox(c, miniUpdateValue(), px(ROW_VALUE_RIGHT),
-                        px(top), px(ROW_H), px(TEXT_BODY),
+                        px(top), px(rowH()), px(TEXT_BODY),
                         focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
-                textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+                textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(rowH()),
                         px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
                 return;
             }
@@ -778,9 +836,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             textInBox(c, SettingsPage.CATEGORY_UPDATE_DESC, textX, px(top + ROW_DESC_TOP),
                     px(ROW_DESC_H), px(TEXT_BODY), UiTokens.SPEC_TEXT_SECONDARY, false);
             textRightInBox(c, "v" + BuildConfig.VERSION_NAME, px(ROW_VALUE_RIGHT),
-                    px(top), px(ROW_H), px(TEXT_BODY),
+                    px(top), px(rowH()), px(TEXT_BODY),
                     focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
-            textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+            textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(rowH()),
                     px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
             return;
         }
@@ -791,9 +849,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
         String value = SettingsPage.homeValue(row, view.settingsSoundOn(), view.settingsKeyDebugOn(),
                 view.settingsPadStick(), view.settingsPhonePadOn(), view.settingsPhonePadStatus());
-        textRightInBox(c, value, px(ROW_VALUE_RIGHT), px(top), px(ROW_H), px(TEXT_BODY),
+        textRightInBox(c, value, px(ROW_VALUE_RIGHT), px(top), px(rowH()), px(TEXT_BODY),
                 focused ? UiTokens.PRIMARY : UiTokens.SPEC_TEXT_SECONDARY, true);
-        textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(ROW_H),
+        textCenterInBox(c, "›", px(ROW_CHEVRON_CENTER_X), px(top), px(rowH()),
                 px(TEXT_H2), UiTokens.SPEC_TEXT_MUTED, false);
     }
 

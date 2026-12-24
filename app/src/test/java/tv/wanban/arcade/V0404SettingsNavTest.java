@@ -74,7 +74,8 @@ public class V0404SettingsNavTest {
         assertEquals("版本与更新分类两行（子页入口 + 小应用更新）", 2,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
         assertEquals("通用与操作分类四行", 4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
-        assertEquals("扩展与插件分类四行", 4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
+        assertEquals("扩展与插件分类五行（v0.5.3 增恢复内置布局）", 5,
+                SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
         assertEquals("版本与更新第一行按上停住",
                 0, SettingsPage.movedRow(0, -1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
         assertEquals("版本与更新第一行按下到小应用更新",

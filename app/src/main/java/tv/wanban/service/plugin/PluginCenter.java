@@ -21,11 +21,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import tv.wanban.core.input.PadLayout;
 import tv.wanban.service.market.MiniJson;
 
 /**
- * 插件中心（v0.5.2）：从 wanban-apps 的 {@code plugins.json} 拉取并按需下载插件，
- * 先落地「手机手柄 H5 页面」这一个品类；{@code pad-layout} / {@code core} 只在清单里预留。
+ * 插件中心（v0.5.2 手机手柄 H5 页面；v0.5.3 增虚拟手柄布局参数包 {@code pad-layout}）。
+ * {@code core} 只在清单里预留。
  *
  * <p>存储（应用私有目录，只读语义，不落外部存储）：
  * <pre>
@@ -53,8 +54,12 @@ public final class PluginCenter {
     private static final String PROXY_PREFIX = "https://gh-proxy.org/";
     private static final String UA = "WanbanTV/0.5.2";
     private static final String KIND = PluginIndex.KIND_PAD_H5;
+    private static final String KIND_LAYOUT = PluginIndex.KIND_PAD_LAYOUT;
     private static final String PAD_DIR = "pad-h5";
     private static final String PAD_ENTRY = "handheld.html";
+    private static final String LAYOUT_DIR = "pad-layout";
+    private static final String LAYOUT_ENTRY = "layout.json";
+    private static final String LAYOUT_ACTIVE = "active-layout.json";
     private static final String ACTIVE_FILE = "active.json";
     private static final long MAX_MANIFEST_BYTES = 512L * 1024L;
     private static final long MAX_PLUGIN_BYTES = 4L * 1024L * 1024L;
@@ -76,6 +81,7 @@ public final class PluginCenter {
     private final File root;
     private final File manifestCache;
     private final File padRoot;
+    private final File layoutRoot;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<Listener>();
@@ -89,13 +95,23 @@ public final class PluginCenter {
     private volatile String lastError = "";
     /** 最近一次检查结果：updated / latest / ""（未产生结果）。供设置页给一次性提示。 */
     private volatile String lastResult = "";
+    /* v0.5.3：pad-layout 布局参数包（独立于手柄页的状态） */
+    private volatile String layoutVersion = "";
+    private volatile String layoutSha = "";
+    private volatile boolean layoutChecking;
+    private volatile boolean layoutDownloading;
+    private volatile int layoutPercent;
+    private volatile String layoutError = "";
+    private volatile String layoutResult = "";
 
     private PluginCenter(Context context) {
         this.context = context;
         this.root = new File(context.getFilesDir(), "plugins");
         this.manifestCache = new File(root, "plugins.json");
         this.padRoot = new File(root, PAD_DIR);
+        this.layoutRoot = new File(root, LAYOUT_DIR);
         loadActive();
+        loadActiveLayout();
         loadCachedManifest();
         refreshManifestSilently();
     }
@@ -126,7 +142,7 @@ public final class PluginCenter {
 
     public int percent() { return percent; }
 
-    public boolean isBusy() { return checking || downloading; }
+    public boolean isBusy() { return checking || downloading || layoutChecking || layoutDownloading; }
 
     public String lastError() { return lastError == null ? "" : lastError; }
 
@@ -148,6 +164,90 @@ public final class PluginCenter {
         PluginIndex snapshot = index;
         if (snapshot == null) return null;
         return PluginIndex.latest(KIND, snapshot.items, PluginIndex.HOST_API);
+    }
+
+    /* ---------------- v0.5.3：pad-layout 布局参数包 ---------------- */
+
+    /** 当前生效的布局包版本；空串 = 宿主内置布局。 */
+    public String layoutVersion() { return layoutVersion == null ? "" : layoutVersion; }
+
+    public boolean hasLayout() { return layoutVersion != null && !layoutVersion.isEmpty(); }
+
+    public String layoutLatestVersion() {
+        PluginIndex.Item item = latestLayout();
+        return item == null ? "" : item.version;
+    }
+
+    public boolean layoutIsChecking() { return layoutChecking; }
+
+    public boolean layoutIsDownloading() { return layoutDownloading; }
+
+    public int layoutPercent() { return layoutPercent; }
+
+    public String layoutError() { return layoutError == null ? "" : layoutError; }
+
+    public String layoutResult() { return layoutResult == null ? "" : layoutResult; }
+
+    /** 供界面比较用：装了布局包取包版本，否则空串（内置布局不参与版本比较）。 */
+    public String layoutEffectiveVersion() {
+        return hasLayout() ? layoutVersion : PluginIndex.BUILTIN_LAYOUT_VERSION;
+    }
+
+    public boolean layoutUpdateAvailable() {
+        PluginIndex.Item item = latestLayout();
+        if (item == null) return false;
+        return PluginIndex.newer(item.version, layoutEffectiveVersion());
+    }
+
+    private PluginIndex.Item latestLayout() {
+        PluginIndex snapshot = index;
+        if (snapshot == null) return null;
+        return PluginIndex.latest(KIND_LAYOUT, snapshot.items, PluginIndex.HOST_API);
+    }
+
+    /** 检查并安装布局包：拉清单 → 有更新就下载、校验、激活；没有就记 latest。 */
+    public boolean checkAndInstallLayout() {
+        if (isBusy()) return false;
+        layoutChecking = true;
+        layoutError = "";
+        layoutResult = "";
+        notifyChanged();
+        pool.execute(new Runnable() {
+            @Override public void run() { runCheckAndInstallLayout(); }
+        });
+        return true;
+    }
+
+    /** 恢复内置布局：清掉布局包生效记录与目录。 */
+    public boolean restoreBuiltinLayout() {
+        if (isBusy()) return false;
+        layoutVersion = "";
+        layoutSha = "";
+        layoutError = "";
+        layoutResult = "";
+        delete(new File(layoutRoot, LAYOUT_ACTIVE));
+        deleteTree(layoutRoot);
+        notifyChanged();
+        return true;
+    }
+
+    /**
+     * 取当前生效的布局包；未装 / 文件丢失 / sha 不符 / JSON 解析失败一律返回 null，
+     * 调用方自动回落宿主内置布局。
+     */
+    public PadLayout activeLayout() {
+        String version = layoutVersion;
+        if (version == null || version.isEmpty()) return null;
+        File file = new File(new File(layoutRoot, version), LAYOUT_ENTRY);
+        if (!file.isFile()) return null;
+        byte[] data = readBytes(file, MAX_PLUGIN_BYTES);
+        if (data == null || data.length == 0) return null;
+        String expect = layoutSha;
+        if (expect != null && !expect.isEmpty() && !sha256(data).equalsIgnoreCase(expect)) {
+            Log.w(TAG, "active layout sha mismatch, falling back to builtin");
+            return null;
+        }
+        return PadLayoutParser.parse(new String(data, StandardCharsets.UTF_8));
     }
 
     /* ---------------- 动作 ---------------- */
@@ -293,6 +393,108 @@ public final class PluginCenter {
         }
     }
 
+    /** v0.5.3：pad-layout 的检查、下载、校验、激活（结构与手柄页一致，独立状态字段）。 */
+    private void runCheckAndInstallLayout() {
+        String text = fetchText(MANIFEST_URL);
+        if (text == null || text.trim().isEmpty()) {
+            text = fetchText(PROXY_PREFIX + MANIFEST_URL);
+        }
+        if (text == null || text.trim().isEmpty()) {
+            finishLayoutWithError("网络不可用");
+            return;
+        }
+        PluginIndex parsed;
+        try {
+            parsed = PluginIndex.parse(text);
+        } catch (Exception bad) {
+            Log.w(TAG, "manifest rejected: " + bad.getMessage());
+            finishLayoutWithError("清单无效");
+            return;
+        }
+        for (String warning : parsed.warnings) Log.w(TAG, "manifest: " + warning);
+        writeText(manifestCache, text);
+        index = parsed;
+        PluginIndex.Item item = PluginIndex.latest(KIND_LAYOUT, parsed.items, PluginIndex.HOST_API);
+        if (item == null) {
+            finishLayoutWithError("清单里没有布局包");
+            return;
+        }
+        if (!PluginIndex.newer(item.version, layoutEffectiveVersion())) {
+            layoutChecking = false;
+            layoutResult = "latest";
+            notifyChanged();
+            return;
+        }
+        layoutChecking = false;
+        layoutDownloading = true;
+        layoutPercent = 0;
+        notifyChanged();
+
+        String failure = "";
+        boolean installed = false;
+        File part = new File(layoutRoot, ".part-" + item.version);
+        try {
+            ensureDir(layoutRoot);
+            delete(part);
+            String[] urls = {item.url, item.urlFallback};
+            boolean got = false;
+            for (int i = 0; i < urls.length && !got; i++) {
+                String url = urls[i];
+                if (url == null || url.isEmpty()) continue;
+                if (i > 0 && url.equals(urls[0])) break;
+                try {
+                    delete(part);
+                    download(url, part, item.size, true);
+                    got = true;
+                } catch (IOException failureOfUrl) {
+                    failure = failureOfUrl.getMessage() == null
+                            ? "下载失败" : failureOfUrl.getMessage();
+                }
+            }
+            if (!got) throw new IOException(failure.isEmpty() ? "下载失败" : failure);
+            if (part.length() != item.size) throw new IOException("大小不符");
+            String sha = sha256(part);
+            if (!sha.equalsIgnoreCase(item.sha256)) throw new IOException("校验失败");
+            byte[] data = readBytes(part, MAX_PLUGIN_BYTES);
+            PadLayout check = data == null ? null
+                    : PadLayoutParser.parse(new String(data, StandardCharsets.UTF_8));
+            if (check == null || check.isEmpty()) throw new IOException("布局无效");
+
+            File destDir = new File(layoutRoot, item.version);
+            ensureDir(destDir);
+            File dest = new File(destDir, LAYOUT_ENTRY);
+            delete(dest);
+            if (!part.renameTo(dest)) throw new IOException("写入失败");
+            writeActiveLayout(item, sha);
+            layoutVersion = item.version;
+            layoutSha = sha;
+            installed = true;
+            pruneLayoutVersions(item.version);
+            layoutResult = "updated";
+            layoutError = "";
+            Log.i(TAG, "pad-layout installed " + item.version);
+        } catch (IOException failureOfInstall) {
+            String message = failureOfInstall.getMessage() == null
+                    ? "更新失败" : failureOfInstall.getMessage();
+            layoutError = message;
+            Log.w(TAG, "pad-layout install failed: " + message);
+        } finally {
+            delete(part);
+            layoutChecking = false;
+            layoutDownloading = false;
+            if (!installed && layoutError.isEmpty()) layoutError = "更新失败";
+            notifyChanged();
+        }
+    }
+
+    private void finishLayoutWithError(String message) {
+        layoutChecking = false;
+        layoutDownloading = false;
+        layoutError = message;
+        layoutResult = "";
+        notifyChanged();
+    }
+
     private void finishWithError(String message) {
         checking = false;
         downloading = false;
@@ -338,6 +540,38 @@ public final class PluginCenter {
             currentSha = sha;
         } catch (Exception ignored) {
             /* active.json 坏了就当没装，回退内置页 */
+        }
+    }
+
+    private void loadActiveLayout() {
+        String text = readText(new File(layoutRoot, LAYOUT_ACTIVE));
+        if (text == null) return;
+        try {
+            Map<String, Object> root = MiniJson.parseObject(text);
+            String version = MiniJson.str(root, "version", "");
+            String sha = MiniJson.str(root, "sha256", "");
+            if (version.isEmpty()) return;
+            File file = new File(new File(layoutRoot, version), LAYOUT_ENTRY);
+            if (!file.isFile() || file.length() <= 0) return;
+            layoutVersion = version;
+            layoutSha = sha;
+        } catch (Exception ignored) {
+            /* active-layout.json 坏了就当没装，回退内置布局 */
+        }
+    }
+
+    private void writeActiveLayout(PluginIndex.Item item, String sha) {
+        String json = "{\"version\":\"" + item.version + "\",\"id\":\"" + item.id
+                + "\",\"sha256\":\"" + sha + "\",\"installedAt\":" + System.currentTimeMillis() + "}";
+        writeText(new File(layoutRoot, LAYOUT_ACTIVE), json);
+    }
+
+    private void pruneLayoutVersions(String keep) {
+        File[] dirs = layoutRoot.listFiles();
+        if (dirs == null) return;
+        for (File dir : dirs) {
+            if (!dir.isDirectory() || keep.equals(dir.getName())) continue;
+            deleteTree(dir);
         }
     }
 
@@ -402,6 +636,11 @@ public final class PluginCenter {
     }
 
     private void download(String url, File part, long expected) throws IOException {
+        download(url, part, expected, false);
+    }
+
+    /** @param forLayout true 时进度写 {@code layoutPercent}，否则写手柄页的 {@code percent}。 */
+    private void download(String url, File part, long expected, boolean forLayout) throws IOException {
         HttpURLConnection connection = null;
         InputStream in = null;
         FileOutputStream out = null;
@@ -430,7 +669,16 @@ public final class PluginCenter {
                 if (done > MAX_PLUGIN_BYTES) throw new IOException("文件过大");
                 if (total > 0) {
                     int shown = (int) Math.min(99L, done * 100L / total);
-                    if (shown != percent) {
+                    if (forLayout) {
+                        if (shown != layoutPercent) {
+                            layoutPercent = shown;
+                            long now = System.currentTimeMillis();
+                            if (now - lastPost > 120L) {
+                                lastPost = now;
+                                notifyChanged();
+                            }
+                        }
+                    } else if (shown != percent) {
                         percent = shown;
                         long now = System.currentTimeMillis();
                         if (now - lastPost > 120L) {

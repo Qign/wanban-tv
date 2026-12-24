@@ -84,6 +84,8 @@ public final class InputSpec {
     private final Web web;
     private final Raw raw;
     private final String secondaryKey;
+    /** v0.5.3：虚拟手柄显示哪些键（dpad/a/b/x/y/l1/r1/l2/r2/start/select/back）。 */
+    private final Set<String> buttons;
 
     private InputSpec(Builder b) {
         this.gameId = b.gameId;
@@ -106,6 +108,32 @@ public final class InputSpec {
         this.web = b.web;
         this.raw = b.raw;
         this.secondaryKey = "space".equals(b.secondaryKey) ? "space" : "b";
+        Set<String> resolvedButtons = new LinkedHashSet<>();
+        if (b.buttonsDeclared) {
+            for (String key : b.buttons) if (InputActions.isPadKey(key)) resolvedButtons.add(key);
+        } else {
+            resolvedButtons.addAll(deriveButtons(b.actions));
+        }
+        this.buttons = Collections.unmodifiableSet(resolvedButtons);
+    }
+
+    /** 未显式声明 {@code input.buttons} 时由动作推导：move→dpad、confirm→a、secondary→b、pause→start。 */
+    static Set<String> deriveButtons(Set<String> actions) {
+        Set<String> out = new LinkedHashSet<>();
+        if (actions == null) return out;
+        for (String token : actions) {
+            if (InputActions.isMove(token)) out.add("dpad");
+            else if (InputActions.CONFIRM.equals(token)) out.add("a");
+            else if (InputActions.SECONDARY.equals(token)) out.add("b");
+            else if (InputActions.PAUSE.equals(token)) out.add("start");
+            else if (InputActions.BUTTON_X.equals(token)) out.add("x");
+            else if (InputActions.BUTTON_Y.equals(token)) out.add("y");
+            else if (InputActions.BUTTON_L1.equals(token)) out.add("l1");
+            else if (InputActions.BUTTON_R1.equals(token)) out.add("r1");
+            else if (InputActions.BUTTON_L2.equals(token)) out.add("l2");
+            else if (InputActions.BUTTON_R2.equals(token)) out.add("r2");
+        }
+        return out;
     }
 
     public String gameId() { return gameId; }
@@ -142,6 +170,34 @@ public final class InputSpec {
 
     /** 第二个动作注入的键族：{@code space} / {@code b}；旧 GameModule 适配用，不写进协议。 */
     public String secondaryKey() { return secondaryKey; }
+
+    /** 虚拟手柄要显示的按键名集合（顺序与声明一致）。 */
+    public Set<String> buttons() { return buttons; }
+
+    public boolean hasButton(String name) { return name != null && buttons.contains(name); }
+
+    /** 按键集合 → {@link GameMetadata} 的 PAD_* 位（0 表示不显示虚拟手柄）。 */
+    public int padBits() {
+        int bits = 0;
+        for (String key : buttons) {
+            switch (key) {
+                case "dpad": bits |= GameMetadata.PAD_DPAD; break;
+                case "a": bits |= GameMetadata.PAD_CONFIRM; break;
+                case "b": bits |= GameMetadata.PAD_SECOND; break;
+                case "x": bits |= GameMetadata.PAD_X; break;
+                case "y": bits |= GameMetadata.PAD_Y; break;
+                case "l1": bits |= GameMetadata.PAD_L1; break;
+                case "r1": bits |= GameMetadata.PAD_R1; break;
+                case "l2": bits |= GameMetadata.PAD_L2; break;
+                case "r2": bits |= GameMetadata.PAD_R2; break;
+                case "start": bits |= GameMetadata.PAD_START; break;
+                case "select": bits |= GameMetadata.PAD_SELECT; break;
+                case "back": bits |= GameMetadata.PAD_BACK; break;
+                default: break;
+            }
+        }
+        return bits;
+    }
 
     /**
      * 「遥控器可玩」自动派生（4.4，{@code D-024} 作废后以此为准）。
@@ -190,6 +246,8 @@ public final class InputSpec {
         b.web = web;
         b.raw = raw;
         b.secondaryKey = secondaryKey;
+        b.buttons.addAll(buttons);
+        b.buttonsDeclared = true;
         return b;
     }
 
@@ -224,6 +282,22 @@ public final class InputSpec {
             b.secondaryKey = "space";
             b.keymap(InputActions.SECONDARY, "keyboard:space");
         }
+        /* v0.5.3：虚拟手柄按键集合以 Pad 位为准；扩展键（X/Y/L1/R1/L2/R2）同时声明动作与
+           手柄键位覆盖，标准手柄按这些键才能驱动对应动作（默认表里 button_x 仍是大厅 menu）。 */
+        Set<String> buttons = new LinkedHashSet<>();
+        if (pad.has(GameMetadata.PAD_DPAD)) buttons.add("dpad");
+        if (pad.has(GameMetadata.PAD_CONFIRM)) buttons.add("a");
+        if (pad.has(GameMetadata.PAD_SECOND)) buttons.add("b");
+        if (pad.has(GameMetadata.PAD_X)) { buttons.add("x"); b.action(InputActions.BUTTON_X); b.keymap(InputActions.BUTTON_X, "gamepad:button_x"); }
+        if (pad.has(GameMetadata.PAD_Y)) { buttons.add("y"); b.action(InputActions.BUTTON_Y); b.keymap(InputActions.BUTTON_Y, "gamepad:button_y"); }
+        if (pad.has(GameMetadata.PAD_L1)) { buttons.add("l1"); b.action(InputActions.BUTTON_L1); b.keymap(InputActions.BUTTON_L1, "gamepad:button_l1"); }
+        if (pad.has(GameMetadata.PAD_R1)) { buttons.add("r1"); b.action(InputActions.BUTTON_R1); b.keymap(InputActions.BUTTON_R1, "gamepad:button_r1"); }
+        if (pad.has(GameMetadata.PAD_L2)) { buttons.add("l2"); b.action(InputActions.BUTTON_L2); b.keymap(InputActions.BUTTON_L2, "gamepad:button_l2"); }
+        if (pad.has(GameMetadata.PAD_R2)) { buttons.add("r2"); b.action(InputActions.BUTTON_R2); b.keymap(InputActions.BUTTON_R2, "gamepad:button_r2"); }
+        if (pad.has(GameMetadata.PAD_START)) buttons.add("start");
+        if (pad.has(GameMetadata.PAD_SELECT)) buttons.add("select");
+        if (pad.has(GameMetadata.PAD_BACK)) buttons.add("back");
+        b.buttons(buttons.toArray(new String[0]));
         b.pad(pad.empty() ? PAD_NONE : PAD_AUTO);
         return b.build();
     }
@@ -268,6 +342,8 @@ public final class InputSpec {
         private Web web;
         private Raw raw;
         private String secondaryKey = "b";
+        private final Set<String> buttons = new LinkedHashSet<>();
+        private boolean buttonsDeclared;
 
         private Builder(String gameId) { this.gameId = gameId == null ? HALL : gameId; }
 
@@ -312,6 +388,14 @@ public final class InputSpec {
                 keymap.put(token, list);
             }
             for (String binding : bindings) if (binding != null && !binding.isEmpty()) list.add(binding);
+            return this;
+        }
+
+        /** v0.5.3：显式声明虚拟手柄显示哪些键（dpad/a/b/x/y/l1/r1/l2/r2/start/select/back）。 */
+        public Builder buttons(String... keys) {
+            buttonsDeclared = true;
+            buttons.clear();
+            if (keys != null) for (String key : keys) if (InputActions.isPadKey(key)) buttons.add(key);
             return this;
         }
 

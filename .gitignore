@@ -30,3 +30,6 @@ test.txt
 
 # editor local config
 .vscode/
+
+# local AI workspace config (project-level skill links)
+.workbuddy/

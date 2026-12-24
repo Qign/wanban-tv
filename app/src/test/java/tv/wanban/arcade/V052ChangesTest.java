@@ -125,17 +125,18 @@ public class V052ChangesTest {
     @Test public void settingsPluginsCategoryRowsAndValues() {
         assertEquals("扩展与插件", SettingsPage.categoryTitle(SettingsPage.CATEGORY_PLUGINS));
         assertEquals("扩展与插件", SettingsPage.CATEGORY_PLUGINS_TITLE);
-        assertEquals(4, SettingsPage.PLUGIN_ROW_COUNT);
-        assertEquals(4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
+        assertEquals(5, SettingsPage.PLUGIN_ROW_COUNT);
+        assertEquals(5, SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
         assertEquals("手机手柄 H5", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_PAD));
         assertEquals("恢复内置手柄页", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_RESET));
         assertEquals("虚拟手柄布局", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_LAYOUT));
+        assertEquals("恢复内置布局", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_LAYOUT_RESET));
         assertEquals("模拟器核心", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_CORE));
         assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_PAD));
         assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_RESET));
-        assertFalse("布局 / 核心占位行暂不可点",
-                SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT)
-                        || SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_CORE));
+        assertTrue("v0.5.3 布局行已启用", SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT));
+        assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT_RESET));
+        assertFalse("核心行仍为占位", SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_CORE));
 
         assertEquals("内置版", SettingsPage.pluginPadValue(false, false, 0, "", "1.0.0", ""));
         assertEquals("已装插件显示版本",

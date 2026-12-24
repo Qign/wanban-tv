@@ -286,6 +286,10 @@ public final class SourceIndex {
             }
             String pad = MiniJson.str(raw, "pad", "");
             if (!pad.isEmpty()) builder.pad(pad);
+            if (raw.containsKey("buttons")) {
+                List<String> buttons = MiniJson.strings(MiniJson.list(raw, "buttons"));
+                builder.buttons(buttons.toArray(new String[0]));
+            }
             Map<String, Object> keymap = MiniJson.obj(raw, "keymap");
             if (keymap != null) {
                 for (Map.Entry<String, Object> row : keymap.entrySet()) {
