@@ -44,6 +44,12 @@ import tv.wanban.sdk.GameMetadata;
  *
  * <p>A/B 底边保护：{@code A_CY = max(18% 短边, insetBottom + R_A + 8dp)}，
  * B 同理。防全面屏手势条压到按键下边缘。
+ *
+ * <p>v0.4.1：A/B 放大到与十字键视觉等大（84 / 72），Y 不再各自按"距底比例"错开，
+ * 而是对齐到十字键中心同高，仅保留底边保护兜底；START/SELECT 同步放大。
+ *
+ * <p>v0.4.2：摇杆改为四向（每 90° 一档 + 10° 滞回），不再输出斜向组合；当前只服务 FC
+ * 游戏，后续扩展其他平台按钮时再补斜向/肩键。死区仍只有 {@code joyDead} 一个。
  */
 public final class VirtualPadInput {
     /** Injects a virtual press back into the view's key path. */
@@ -73,20 +79,20 @@ public final class VirtualPadInput {
     /** 十字键中心距底：屏高 24%（横屏 shortSide==屏高；按屏高算竖屏也不会贴中线）。 */
     private static final float DPAD_BOTTOM_RATIO = 0.24f;
 
-    /** A 键（confirm）半径。 */
-    private static final float CONFIRM_RADIUS = 62f;
-    /** B 键（second）半径。 */
-    private static final float SECOND_RADIUS = 50f;
-    /** A/B 两圆之间的显式间隙（基准值），避免描边相切、误触。 */
+    /** A 键（confirm）半径。v0.4.1：62 → 84，放大到与十字键视觉等大。 */
+    private static final float CONFIRM_RADIUS = 84f;
+    /** B 键（second）半径。v0.4.1：50 → 72。 */
+    private static final float SECOND_RADIUS = 72f;
+    /** A/B 两圆之间的显式间隙（基准值 16u ≈ 短边 2.22%），避免描边相切、误触。 */
     private static final float SECOND_GAP = 16f;
-    /** START 半径。 */
-    private static final float START_RADIUS = 40f;
-    /** SELECT 半径。 */
-    private static final float SELECT_RADIUS = 38f;
+    /** START 半径。v0.4.1：40 → 50。 */
+    private static final float START_RADIUS = 50f;
+    /** SELECT 半径。v0.4.1：38 → 48。 */
+    private static final float SELECT_RADIUS = 48f;
 
-    /** A 键中心距底：短边 18%。受底边保护公式修正。 */
+    /** A 键底边保护兜底：短边 18%。v0.4.1 起 A/B 同高，只在兜底时生效。 */
     private static final float CONFIRM_BOTTOM_RATIO = 0.18f;
-    /** B 键中心距底：短边 13%。受底边保护公式修正。 */
+    /** B 键底边保护兜底：短边 13%。 */
     private static final float SECOND_BOTTOM_RATIO = 0.13f;
     /** START/SELECT 中心距顶：短边 20%。 */
     private static final float START_TOP_RATIO = 0.20f;
@@ -101,6 +107,8 @@ public final class VirtualPadInput {
     private static final float JOY_DEAD_RADIUS = 16f;
     /** 摇杆底盘容差（手指落在底盘外这个距离内仍算摇杆）。 */
     private static final float JOY_SLOP = 28f;
+    /** 摇杆四向滞回角（度）：半档 45° + 滞回 10°，压在分界线上不会来回跳。 */
+    private static final double JOY_HYST_DEG = 10.0;
 
     /* ---- 视觉 tokens ---- */
     private static final int FILL = PAD_FILL, FILL_DOWN = PAD_FILL_ON, EDGE = PAD_EDGE;
@@ -109,7 +117,7 @@ public final class VirtualPadInput {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Map<Integer, int[]> pointers = new HashMap<>();
 
-    /** 摇杆当前扇区（-1 为居中），用于八向滞回；以及摇杆头实际跟手坐标。 */
+    /** 摇杆当前扇区（-1 为居中），用于四向滞回；以及摇杆头实际跟手坐标。 */
     private int stickSector = -1;
     private final float[] stickPoint = {-1f, -1f};
 
@@ -195,15 +203,21 @@ public final class VirtualPadInput {
         dpadCx = insetLeft + arm + keySize / 2f;
         dpadCy = screenH - insetBottom - DPAD_BOTTOM_RATIO * screenH;
 
-        /* A 键：贴右 inset + 半径；Y 位置取"18% 短边"与"手势区保护"的较大者 */
-        confirmX = screenW - insetRight - confirmR;
-        confirmY = screenH - Math.max(CONFIRM_BOTTOM_RATIO * shortSide,
-                insetBottom + confirmR + abPad);
+        /* v0.4.1：A/B 中心 Y 对齐十字键中心同高；底边保护只作兜底（手势区/小屏时抬高） */
+        float abCy = Math.max(dpadCy,
+                screenH - Math.max(CONFIRM_BOTTOM_RATIO * shortSide,
+                        insetBottom + confirmR + abPad));
+        abCy = Math.max(abCy,
+                screenH - Math.max(SECOND_BOTTOM_RATIO * shortSide,
+                        insetBottom + secondR + abPad));
 
-        /* B 键：A 键左侧，两圆之间留 SECOND_GAP；同样受底边保护 */
+        /* A 键：贴右 inset + 半径 */
+        confirmX = screenW - insetRight - confirmR;
+        confirmY = abCy;
+
+        /* B 键：A 键左侧，两圆之间留 SECOND_GAP；与 A 同高 */
         secondX = confirmX - confirmR - secondR - SECOND_GAP * unit;
-        secondY = screenH - Math.max(SECOND_BOTTOM_RATIO * shortSide,
-                insetBottom + secondR + abPad);
+        secondY = abCy;
 
         /* START/SELECT：右上角低频位 */
         startX = screenW - insetRight - startR;
@@ -270,7 +284,7 @@ public final class VirtualPadInput {
     }
 
     /**
-     * 一次触点可能要同时按两个方向（摇杆的斜向），所以返回数组。
+     * 返回数组以兼容多键同按（当前四向摇杆只出单方向，后续扩展肩键/组合键时直接复用）。
      */
     int[] keysAt(float x, float y) {
         if (!isVisible()) return new int[0];
@@ -314,8 +328,9 @@ public final class VirtualPadInput {
     }
 
     /**
-     * 摇杆八向：按手指相对底盘中心的角度切 8 个 45° 扇区，斜向走 45° 扇区而不是
-     * "横竖各过阈值"。扇区边界加 8° 滞回，手指压在分界线上不会来回跳。
+     * 摇杆四向（v0.4.2）：当前只服务 FC 游戏，按角度归到最近的正方向，每 90° 一档，
+     * 不再输出斜向组合。扇区中心：0=右(0°)、1=下(90°)、2=左(180°)、3=上(-90°)。
+     * 扇区边界加 10° 滞回（半档 45° + 10°），手指压在分界线上不会来回跳。
      */
     public int[] stickKeys(float x, float y) {
         float dx = x - dpadCx;
@@ -335,20 +350,28 @@ public final class VirtualPadInput {
         double deg = Math.toDegrees(Math.atan2(dy, dx));
         int sector = stickSector;
         if (sector < 0
-                || Math.abs(normalizeDeg(deg - sectorCenterDeg(sector))) > 22.5 + 8) {
+                || Math.abs(normalizeDeg(deg - sectorCenterDeg(sector))) > 45.0 + JOY_HYST_DEG) {
             sector = sectorAt(deg);
         }
         stickSector = sector;
         return keysOfSector(sector);
     }
 
+    /** 四向：每 90° 一档，0=右，1=下，2=左，3=上。 */
     private static int sectorAt(double deg) {
-        double shifted = normalizeDeg(deg) + 22.5;
-        int s = (int) Math.floor(shifted / 45.0);
-        return ((s % 8) + 8) % 8;
+        double shifted = normalizeDeg(deg) + 45.0;
+        int s = (int) Math.floor(shifted / 90.0);
+        return ((s % 4) + 4) % 4;
     }
 
-    private static double sectorCenterDeg(int sector) { return sector * 45.0; }
+    private static double sectorCenterDeg(int sector) {
+        switch (sector) {
+            case 0: return 0.0;     // 右
+            case 1: return 90.0;    // 下
+            case 2: return 180.0;   // 左
+            default: return -90.0;  // 上
+        }
+    }
 
     private static double normalizeDeg(double deg) {
         double d = deg % 360.0;
@@ -357,18 +380,13 @@ public final class VirtualPadInput {
         return d;
     }
 
-    /** 扇区 0 = 正右，顺时针每 45° 一档；0/2/4/6 为单向，奇数档为斜向。 */
+    /** 四向单向键：0=右，1=下，2=左，3=上；只返回单个方向，不出斜向组合。 */
     private static int[] keysOfSector(int sector) {
         switch (sector) {
             case 0: return new int[]{KeyEvent.KEYCODE_DPAD_RIGHT};
-            case 1: return new int[]{KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT};
-            case 2: return new int[]{KeyEvent.KEYCODE_DPAD_DOWN};
-            case 3: return new int[]{KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT};
-            case 4: return new int[]{KeyEvent.KEYCODE_DPAD_LEFT};
-            case 5: return new int[]{KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT};
-            case 6: return new int[]{KeyEvent.KEYCODE_DPAD_UP};
-            case 7: return new int[]{KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT};
-            default: return new int[0];
+            case 1: return new int[]{KeyEvent.KEYCODE_DPAD_DOWN};
+            case 2: return new int[]{KeyEvent.KEYCODE_DPAD_LEFT};
+            default: return new int[]{KeyEvent.KEYCODE_DPAD_UP};
         }
     }
 
@@ -479,17 +497,17 @@ public final class VirtualPadInput {
         }
         if (declares(GameMetadata.PAD_CONFIRM)) {
             button(c, confirmX, confirmY, confirmR, pad.confirm, fill,
-                    KeyEvent.KEYCODE_DPAD_CENTER, 22);
+                    KeyEvent.KEYCODE_DPAD_CENTER, 26);
         }
         if (declares(GameMetadata.PAD_START)) {
-            button(c, startX, startY, startR, pad.start, fill, KeyEvent.KEYCODE_MENU, 18);
+            button(c, startX, startY, startR, pad.start, fill, KeyEvent.KEYCODE_MENU, 20);
         }
         if (declares(GameMetadata.PAD_SELECT)) {
             button(c, selectX, selectY, selectR, "SELECT", fill,
-                    KeyEvent.KEYCODE_BUTTON_SELECT, 16);
+                    KeyEvent.KEYCODE_BUTTON_SELECT, 18);
         }
         if (declares(GameMetadata.PAD_SECOND)) {
-            button(c, secondX, secondY, secondR, pad.second, fill, secondKeyCode(), 18);
+            button(c, secondX, secondY, secondR, pad.second, fill, secondKeyCode(), 22);
         }
     }
 
