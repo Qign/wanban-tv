@@ -232,14 +232,14 @@ public class V0265ChangesTest {
         dialog.open();
         dialog.setPad(true, true, true, false);
         assertTrue("电视上「虚拟按键」格空着", dialog.isEmpty(PauseDialog.CELL_PAD));
-        assertTrue("电视上「按键样式」格空着", dialog.isEmpty(PauseDialog.CELL_PAD_STYLE));
+        assertTrue("按键样式格已移除", dialog.isEmpty(8));
         assertFalse("电视上点不到", dialog.cellEnabled(PauseDialog.CELL_PAD));
         assertEquals("焦点跳过空格", PauseDialog.CELL_CONTINUE, dialog.selected());
 
         dialog.setPad(true, true, true, true);
-        assertFalse("手机上两格都在", dialog.isEmpty(PauseDialog.CELL_PAD));
+        assertFalse("手机上虚拟按键格在", dialog.isEmpty(PauseDialog.CELL_PAD));
         assertTrue(dialog.cellEnabled(PauseDialog.CELL_PAD));
-        assertTrue(dialog.cellEnabled(PauseDialog.CELL_PAD_STYLE));
+        assertFalse("按键样式格不再出现", dialog.cellEnabled(8));
     }
 
     @BeforeClass public static void installWebApps() { TestWebApps.install(); }

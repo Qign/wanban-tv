@@ -48,7 +48,9 @@ import tv.wanban.sdk.GameMetadata;
  *       替换位置与尺寸（{@code pad-layout} 插件），缺省元素回落内置布局。</li>
  *   <li>M 键是连发修饰键：按住 M 再点一下 A/B/X/LB/RB/LT/RT 开 / 关该键的连发；双击 M 清空
  *       全部连发；连发中的键按住时按 {@link #TURBO_PERIOD_MS}（≈7.5Hz）自动通断。
- *       FC 游戏默认连发集是 B（与核心的历史 B 连发行为一致，由本类负责脉冲）。</li>
+ *       默认连发与核心侧连发都由游戏分发声明 input.turbo 给出，本类不再识别游戏品类。</li>
+ *   <li>连发视觉：M 键外圈在任一键开了连发时变为提示色；连发中的按键不换色、不加「连」字，
+ *       只在右上角加一个实心小点。</li>
  * </ul>
  *
  * <p>坐标系：{@link #handleTouch} 与 {@link #draw} 都吃<b>屏幕物理像素</b>，宿主必须在
@@ -106,7 +108,8 @@ public final class VirtualPadInput {
     /** 肩键中心距安全边（u）与同侧两肩键的中心间距（u，LB/RB 在 LT/RT 内侧）。 */
     private static final float SHOULDER_INSET = 64f;
     private static final float SHOULDER_X = 182f;
-    private static final float M_TOP = 64f;
+    /** M 键中心距安全顶边（u）；下移到 104 给顶部样式切换键（y=36）让出位置。 */
+    private static final float M_TOP = 104f;
 
     /** A 键底边保护兜底：短边 18%。v0.4.1 起 A/B 同高，只在兜底时生效。 */
     private static final float CONFIRM_BOTTOM_RATIO = 0.18f;
@@ -136,6 +139,7 @@ public final class VirtualPadInput {
     /* ---- 视觉 tokens ---- */
     private static final int FILL = PAD_FILL, FILL_DOWN = PAD_FILL_ON, EDGE = PAD_EDGE;
     private static final int LABEL = TEXT_PRIMARY, LABEL_DIM = TEXT_SECONDARY;
+    /** 连发提示色：M 键外圈 + 连发按键右上角的小点。 */
     private static final int TURBO_MARK = ACCENT;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -172,12 +176,21 @@ public final class VirtualPadInput {
 
     private boolean enabled;
     private String gameId = "";
-    /** 当前游戏是否是 FC/NES 模拟器（B 连发由 NesGameModule 帧翻转负责，本类不再脉冲 B）。 */
-    private boolean console;
-    public int mode = MODE_DPAD;
+    /** 由游戏分发声明 input.turbo.core 给出的「核心侧按帧翻转」键码（如 FC 的 B）。 */
+    private final Set<Integer> coreTurbo = new HashSet<>();
+    /** 当前样式模式（dpad / stick），由布局包 styles[].mode 决定，默认左摇杆。 */
+    public int mode = MODE_JOYSTICK;
     private GameMetadata.Pad pad = GameMetadata.pad(0, "");
-    /** pad-layout 插件下发的布局（null = 全部用内置布局）。 */
-    private PadLayout layout;
+    /** 当前生效的布局（null 时用 {@link PadLayout#builtin()} 内置两样式布局）。 */
+    private PadLayout layout = PadLayout.builtin();
+    /** 当前样式下标（与 layout.styles() 对齐）。 */
+    private int styleIndex;
+    /** 期望的样式 id（落盘的玩家选择）；布局里不存在时回退第一个样式。 */
+    private String preferredStyleId = "";
+    private StyleListener styleListener;
+
+    /** 样式切换回调（宿主用来把选中的样式 id 落盘）。 */
+    public interface StyleListener { void onStyleChanged(String styleId); }
 
     /* ---- 布局缓存，由 updateLayout 填充 ---- */
     private boolean layoutReady;
@@ -195,7 +208,13 @@ public final class VirtualPadInput {
     private float selectX, selectY, selectR;
     private float backX, backY, backR;
     private float turboX, turboY, turboR;
+    /** 顶部样式切换键（仅多样式布局显示）。 */
+    private float switchX, switchY, switchR;
     private float joyR, joyThumb, joyDead, joySlop;
+    /* 最近一次 updateLayout 的参数，样式切换时原样重算几何。 */
+    private int lastW, lastH;
+    private float lastDensity;
+    private int lastSafeLeft, lastSafeRight, lastSafeTop, lastSafeBottom;
 
     /** True only for a standalone phone install: phone UI mode, touch screen, no television. */
     public static boolean shouldActivate(Context context) {
@@ -210,10 +229,77 @@ public final class VirtualPadInput {
     }
 
     /**
-     * 应用一份布局参数包；传 null 回到全内置布局。下一次 {@link #updateLayout} 生效。
+     * 应用一份布局参数包；传 null 回到宿主内置布局。下一次 {@link #updateLayout} 生效。
      */
     public void setLayout(PadLayout layout) {
-        this.layout = layout;
+        this.layout = layout == null ? PadLayout.builtin() : layout;
+        resolveStyle();
+    }
+
+    /** 设置期望的样式 id（玩家上次选择）；布局更新后找不到该 id 时回退第一个样式。 */
+    public void setPreferredStyleId(String id) {
+        preferredStyleId = id == null ? "" : id;
+        resolveStyle();
+    }
+
+    public void setStyleListener(StyleListener listener) {
+        this.styleListener = listener;
+    }
+
+    private void resolveStyle() {
+        int count = layout == null ? 0 : layout.styleCount();
+        if (count <= 0) {
+            styleIndex = 0;
+            return;
+        }
+        int found = -1;
+        if (!preferredStyleId.isEmpty()) {
+            for (int i = 0; i < count; i++) {
+                PadLayout.Style style = layout.style(i);
+                if (style != null && preferredStyleId.equals(style.id)) {
+                    found = i;
+                    break;
+                }
+            }
+        }
+        styleIndex = found >= 0 ? found : 0;
+        PadLayout.Style style = layout.style(styleIndex);
+        if (style != null) mode = style.isStick() ? MODE_JOYSTICK : MODE_DPAD;
+    }
+
+    /** 当前样式 id（没有布局时为 "stick"）。 */
+    public String styleId() {
+        PadLayout.Style style = currentStyle();
+        return style == null ? "" : style.id;
+    }
+
+    public int styleCount() { return layout == null ? 0 : layout.styleCount(); }
+
+    /** 顶部切换键把样式按声明顺序切到下一套；只有一套样式时不响应。 */
+    public boolean cycleStyle(long now, Sink sink) {
+        if (layout == null || layout.styleCount() <= 1) return false;
+        releaseAll(sink);
+        styleIndex = (styleIndex + 1) % layout.styleCount();
+        PadLayout.Style style = layout.style(styleIndex);
+        if (style != null) mode = style.isStick() ? MODE_JOYSTICK : MODE_DPAD;
+        preferredStyleId = styleId();
+        if (lastW > 0 && lastH > 0) {
+            updateLayout(lastW, lastH, lastDensity, lastSafeLeft, lastSafeRight,
+                    lastSafeTop, lastSafeBottom, sink);
+        }
+        if (styleListener != null) styleListener.onStyleChanged(preferredStyleId);
+        return true;
+    }
+
+    /** 当前样式里的元素（布局包可只覆盖部分键）。 */
+    private PadLayout.Element styleElement(String id) {
+        PadLayout.Style style = currentStyle();
+        return style == null ? null : style.element(id);
+    }
+
+    private PadLayout.Style currentStyle() {
+        if (layout == null) return null;
+        return layout.style(styleIndex);
     }
 
     PadLayout layout() { return layout; }
@@ -237,6 +323,13 @@ public final class VirtualPadInput {
     public void updateLayout(int width, int height, float density,
                              int safeLeft, int safeRight, int safeTop, int safeBottom, Sink sink) {
         if (width <= 0 || height <= 0) return;
+        lastW = width;
+        lastH = height;
+        lastDensity = density;
+        lastSafeLeft = safeLeft;
+        lastSafeRight = safeRight;
+        lastSafeTop = safeTop;
+        lastSafeBottom = safeBottom;
         screenW = width;
         screenH = height;
         shortSide = Math.min(width, height);
@@ -275,7 +368,7 @@ public final class VirtualPadInput {
         }
         e = element("stick");
         if (e != null) {
-            if (layout.element("dpad") == null) {
+            if (element("dpad") == null) {
                 dpadCx = anchorX(e);
                 dpadCy = anchorY(e);
             }
@@ -396,13 +489,24 @@ public final class VirtualPadInput {
         e = element("m");
         if (e != null) { turboX = anchorX(e); turboY = anchorY(e); turboR = e.size * unit; }
 
+        /* v0.6：顶部样式切换键（多样式才显示）；布局包 switch 可覆盖位置与尺寸 */
+        switchR = 24f * unit;
+        switchX = screenW / 2f;
+        switchY = insetTop + 36f * unit;
+        PadLayout.Element sw = layout == null ? null : layout.switchElement;
+        if (sw != null) {
+            switchX = anchorX(sw);
+            switchY = anchorY(sw);
+            switchR = sw.size * unit;
+        }
+
         layoutReady = true;
         if (sink != null) releaseAll(sink);
         else clearPointers();
     }
 
     private PadLayout.Element element(String id) {
-        return layout == null ? null : layout.element(id);
+        return styleElement(id);
     }
 
     private float anchorX(PadLayout.Element e) {
@@ -445,15 +549,36 @@ public final class VirtualPadInput {
         pad = (this.gameId.isEmpty() || metadata == null || metadata.touchOnly())
                 ? GameMetadata.pad(0, "")
                 : metadata.pad;
-        /* v0.5.2.2：FC 的 B 连发是历史默认（核心侧 4 帧按 / 4 帧松 ≈7.5Hz），这里只负责显示
-           「连」标记；B 的脉冲仍由 NesGameModule 做，避免双重连发改变占空比。 */
-        console = !this.gameId.isEmpty() && metadata != null && !pad.empty() && isConsole(metadata);
+        /* 连发预设完全由游戏分发声明 input.turbo 决定（default = 默认开连发；core = 核心侧按帧翻转），
+           宿主不再识别具体游戏类型；没有声明时所有键都不带连发。 */
         turboKeys.clear();
-        if (console) turboKeys.add(KeyEvent.KEYCODE_BUTTON_B);
+        coreTurbo.clear();
+        if (!pad.empty()) {
+            for (String name : pad.turboDefault) {
+                int key = turboKeyOf(name);
+                if (key != NONE) turboKeys.add(key);
+            }
+            for (String name : pad.turboCore) {
+                int key = turboKeyOf(name);
+                if (key != NONE) coreTurbo.add(key);
+            }
+        }
     }
 
-    private static boolean isConsole(GameMetadata metadata) {
-        return GameMetadata.KIND_FC.equals(metadata.kind) || GameMetadata.KIND_NES.equals(metadata.kind);
+    /** input.turbo 里的按键名 → 标准手柄键码；不认识返回 0。 */
+    private static int turboKeyOf(String name) {
+        if (name == null) return NONE;
+        switch (name) {
+            case "a": return KeyEvent.KEYCODE_BUTTON_A;
+            case "b": return KeyEvent.KEYCODE_BUTTON_B;
+            case "x": return KeyEvent.KEYCODE_BUTTON_X;
+            case "y": return KeyEvent.KEYCODE_BUTTON_Y;
+            case "l1": return KeyEvent.KEYCODE_BUTTON_L1;
+            case "r1": return KeyEvent.KEYCODE_BUTTON_R1;
+            case "l2": return KeyEvent.KEYCODE_BUTTON_L2;
+            case "r2": return KeyEvent.KEYCODE_BUTTON_R2;
+            default: return NONE;
+        }
     }
 
     boolean isVisible() {
@@ -681,6 +806,12 @@ public final class VirtualPadInput {
 
     /** 单指针按下（从 {@link #handleTouch} 拆出，便于单测直接驱动）。 */
     boolean touchDown(int pointerId, float px, float py, long now, Sink sink) {
+        if (hitSwitch(px, py)) {
+            /* 顶部小按键：单击切换下一套手柄样式（不产生游戏按键）。 */
+            cycleStyle(now, sink);
+            mTapPointers.add(pointerId);
+            return true;
+        }
         if (hitTurbo(px, py)) {
             pressTurbo(pointerId, now);
             return true;
@@ -738,6 +869,10 @@ public final class VirtualPadInput {
 
     private boolean hitTurbo(float x, float y) {
         return turboAvailable() && circle(x, y, turboX, turboY, turboR);
+    }
+
+    private boolean hitSwitch(float x, float y) {
+        return layout != null && layout.styleCount() > 1 && circle(x, y, switchX, switchY, switchR);
     }
 
     /** 命中可连发的声明按键（A/B/X/Y/LB/RB/LT/RT）返回键码，否则 0。 */
@@ -801,8 +936,8 @@ public final class VirtualPadInput {
 
     /** 开 / 关某个键的连发；若该键此刻正被按住，开启时立刻开始脉冲。 */
     private void toggleTurbo(int key, long now, Sink sink) {
-        /* FC 的 B 连发由核心自动翻转，始终开启，M 键不切换它。 */
-        if (console && key == KeyEvent.KEYCODE_BUTTON_B) return;
+        /* 核心侧连发键（input.turbo.core）由游戏核心按帧翻转，M 键不切换它。 */
+        if (coreTurbo.contains(key)) return;
         if (turboKeys.remove(key)) return;
         turboKeys.add(key);
         for (Map.Entry<Integer, int[]> entry : pointers.entrySet()) {
@@ -935,9 +1070,24 @@ public final class VirtualPadInput {
             button(c, backX, backY, backR, "BACK", fill, KeyEvent.KEYCODE_BACK, 16);
         }
         if (turboAvailable()) drawTurbo(c, fill);
+        if (layout != null && layout.styleCount() > 1) drawSwitch(c, fill);
     }
 
-    /** M 键：按住时高亮；任一键开了连发时外圈加警示色。 */
+    /** 顶部样式切换键：单击切到下一套样式；只有一套样式时不画。 */
+    private void drawSwitch(Canvas c, int fill) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(fill);
+        c.drawCircle(switchX, switchY, switchR, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2);
+        p.setColor(EDGE);
+        c.drawCircle(switchX, switchY, switchR, p);
+        p.setStyle(Paint.Style.FILL);
+        float size = Math.min(18f * unit, switchR * 0.82f);
+        label(c, "切换", switchX, switchY + size * 0.36f, size, LABEL_DIM);
+    }
+
+    /** M 键：按住时高亮；任一键开了连发时外圈换成提示色。 */
     private void drawTurbo(Canvas c, int fill) {
         boolean on = turboHeld;
         boolean any = !turboKeys.isEmpty();
@@ -1014,22 +1164,19 @@ public final class VirtualPadInput {
         c.drawCircle(cx, cy, r, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
-        p.setColor(turboKeys.contains(key) ? TURBO_MARK : EDGE);
+        p.setColor(EDGE);
         c.drawCircle(cx, cy, r, p);
         p.setStyle(Paint.Style.FILL);
         label(c, label, cx, cy + size * 0.36f, size, down ? LABEL : LABEL_DIM);
-        if (turboKeys.contains(key)) turboBadge(c, cx, cy, r);
+        if (turboKeys.contains(key) && isTurboCapable(key)) turboDot(c, cx, cy, r);
     }
 
-    /** 连发标记：圆键右上角一个「连」点。 */
-    private void turboBadge(Canvas c, float cx, float cy, float r) {
-        float bx = cx + r * 0.68f;
-        float by = cy - r * 0.68f;
-        float br = Math.max(9f * unit, r * 0.3f);
+    /** 连发中的按键：不换色、不加「连」字，只在右上角加一个实心小点。 */
+    private void turboDot(Canvas c, float cx, float cy, float r) {
+        float br = Math.max(6f * unit, r * 0.12f);
         p.setStyle(Paint.Style.FILL);
         p.setColor(TURBO_MARK);
-        c.drawCircle(bx, by, br, p);
-        label(c, "连", bx, by + br * 0.42f, br * 1.15f, BACKGROUND);
+        c.drawCircle(cx + r * 0.70f, cy - r * 0.70f, br, p);
     }
 
     private void label(Canvas c, String text, float cx, float baseline, float size, int color) {
@@ -1070,9 +1217,9 @@ public final class VirtualPadInput {
         }
     }
 
-    /** 该键的连发是否由 FC 核心侧负责（B）。 */
+    /** 该键的连发是否由游戏核心按帧负责（input.turbo.core）。 */
     private boolean coreAutoFire(int key) {
-        return console && key == KeyEvent.KEYCODE_BUTTON_B;
+        return coreTurbo.contains(key);
     }
 
     private void releaseKeys(int pointerId, int[] keys, Sink sink) {

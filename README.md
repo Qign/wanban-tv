@@ -2,7 +2,7 @@
 
 面向安卓电视的轻量单人小游戏大厅：纯 Java 自绘界面、无游戏引擎，内容以「网页应用 + 游戏市场」分发。
 
-> 当前版本 **v0.5.2.2**（versionCode 61，Beta 测试包；正式通道仍为 v0.5.1 / 59）。大版本沿革见文末「版本沿革」。
+> 当前版本 **v0.5.2.3**（versionCode 62，Beta 测试包；正式通道仍为 v0.5.1 / 59）。大版本沿革见文末「版本沿革」。
 
 ## 当前形态
 
@@ -24,7 +24,8 @@
 
 - **大厅**：顶部导航 + 收藏 / 其余分区 + 分类筛选 + 游戏市场；遥控器 / 键盘 / 手柄 / 鼠标统一走 `InputRouter` + 各层 `FocusModel` 的语义路由，返回键分层（`BackLayerStack`）
 - **手机手柄**：TV 端局域网 HTTP + WebSocket（端口 8765），手机浏览器扫码打开 H5 虚拟手柄即可操控（`service.pad`；页面优先取在线插件 `files/plugins/pad-h5/<ver>/handheld.html`，否则回退内置 `assets/www/handheld.html`）
-- **手机自绘虚拟手柄**（v0.5.2.2）：按标准 Android 手柄协议注入（`DPAD_*` / `BUTTON_A/B/X/Y` / `L1/R1/L2/R2` / `START/SELECT/BACK`），显示哪些键由内容 `input` 声明决定；`M` 键连发修饰（按住 M 点按开/关该键连发，双击 M 清空）；位置与尺寸可由 `pad-layout` 布局包在线更新
+- **手机自绘虚拟手柄**（v0.5.2.3）：按标准 Android 手柄协议注入（`DPAD_*` / `BUTTON_A/B/X/Y` / `L1/R1/L2/R2` / `START/SELECT/BACK`），显示哪些键由内容 `input` 声明决定；`M` 键连发修饰（按住 M 点按开/关该键连发，双击 M 清空；连发状态以 M 键外圈提示色 + 连发键右上角小点表示）；默认连发 / 核心连发由内容分发声明 `input.turbo` 给出，宿主不按游戏品类特判；位置、尺寸与手柄样式由 `pad-layout` v2 布局包在线更新（左摇杆 / 方向键，顶部「切换」小键循环切换并记住选择）
+- **屏幕休眠**（v0.5.2.3）：大厅 / 网页应用 / 游戏都不再申请窗口常亮，长时间无操作跟随系统自动休眠（按系统配置熄屏 / 进入屏保）
 - **FC 模拟器**：预编译 FCEUmm 核心（`libfceumm_libretro_android.so`，GPL-2.0）+ 自研 JNI 桥（`libwanban_nes.so`，`app/src/main/jni/nes_bridge.c`）；ROM 从市场下载到应用私有目录，带存档 / 即时存档与原生崩溃守护
 - **设置**：左侧分类导航 + 右侧行列表；「通用与操作」（音效 / 按键调试 / 手机方向键 / 手机手柄）、「版本与更新」（检查更新 / 下载 / 安装更新 / 更新通道 / 自动检查更新 / 下载代理加速）与「扩展与插件」（手机手柄 H5 检查并更新 / 恢复内置手柄页 / 虚拟手柄布局检查并更新 / 恢复内置布局 / 模拟器核心占位）
 - **应用内在线更新**：从 GitHub Releases 检查与下载 APK；更新通道分「仅正式版」「正式版 + Beta」（可拉 Pre-release）；APK 下到私有目录后经只读 `content://` provider 交给系统安装器，不做静默安装；固定签名覆盖安装不丢本地 ROM / 最高分 / 收藏
@@ -33,7 +34,7 @@
 
 - Java 17，纯自绘 Canvas UI；外部依赖仅 `junit:junit:4.13.2`（test）与 `androidx.webkit:webkit:1.11.0`（离线 H5）
 - AGP 8.7.3，Gradle Wrapper 9.7.1；`packaging.jniLibs.useLegacyPackaging = true`（核心 so 必须真实落盘）
-- 单测 316 项（34 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
+- 单测 334 项（36 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
 
 ```
 app/src/main/java/tv/wanban/
@@ -102,3 +103,4 @@ $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
 | 0.5.1 | 正式版收口 0.5.0.1~0.5.0.4 + `fc-rom.json` 在线拉取 + 手机虚拟按键（A/B 放大同高、摇杆四向带 10° 滞回） |
 | 0.5.2.1 | Beta：虚拟按键指针锁定（摇杆出圈不再松键）+ A/B 激进档 120u/108u（窄屏等比缩回）；插件通道落地——`wanban-apps/plugins.json` 在线拉取手机手柄 H5、校验/回退内置；设置新增「扩展与插件」分类（布局/核心占位） |
 | 0.5.2.2 | Beta：虚拟手柄改标准 Android 手柄协议（DPAD_* / A/B/X/Y / L1/R1/L2/R2 / START/SELECT/BACK，按键由 input 声明决定）+ M 键连发修饰（≈7.5Hz）+ `pad-layout` 布局参数包在线更新（设置 › 扩展与插件） |
+| 0.5.2.3 | Beta：连发改由内容分发声明 `input.turbo` 给出（宿主不再识别 KIND_FC）；`pad-layout` 升 v2 多样式（左摇杆 / 方向键 + 顶部切换键）；暂停面板移除「按键样式」；连发视觉改为 M 键外圈提示色 + 连发键右上角小点；取消窗口常亮，跟随系统自动休眠 |

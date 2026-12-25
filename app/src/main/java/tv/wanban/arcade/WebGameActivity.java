@@ -11,7 +11,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -78,7 +77,7 @@ public class WebGameActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        /* v0.5.2.3：不设窗口常亮标志，网页应用与大厅一致，长时间无操作由系统自动休眠。 */
         if (getIntent() != null) {
             String extraGame = getIntent().getStringExtra(EXTRA_GAME_ID);
             if (WebGameModule.isWeb(extraGame)) gameId = extraGame;

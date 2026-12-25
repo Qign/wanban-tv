@@ -636,7 +636,9 @@ public final class AppLibrary {
         }
         int layout = item.immersive() ? GameMetadata.LAYOUT_IMMERSIVE : GameMetadata.LAYOUT_CENTERED;
         GameMetadata.Pad pad = GameMetadata.pad(padButtons, confirmLabel, secondLabel,
-                GameMetadata.SECOND_KEY_NONE, "");
+                GameMetadata.SECOND_KEY_NONE, "",
+                input == null ? java.util.Collections.<String>emptyList() : input.turboDefault(),
+                input == null ? java.util.Collections.<String>emptyList() : input.turboCore());
         GameMetadata meta = new GameMetadata(id, GameMetadata.KIND_APP, item.name, glyph(item.name),
                 devices, layout, required, null, pad);
         InputSpec spec = input != null ? input : InputSpec.fromMetadata(meta);

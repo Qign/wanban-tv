@@ -19,6 +19,8 @@ public final class RomEntry {
     public final String controls;
     /** v0.2.5.9: 人工确认过「方向键 + A 就能通关」的才为 true（index.json 的 remote）。 */
     public final boolean remote;
+    /** fc-rom.json 根级 input 声明（turbo 等通用输入约定）；没写为 null。 */
+    public final tv.wanban.sdk.InputSpec input;
 
     /** Filled lazily once the file is on disk. */
     public NesHeader header = NesHeader.NONE;
@@ -31,6 +33,12 @@ public final class RomEntry {
 
     public RomEntry(String slug, String name, String file, long bytes, String type, int year,
              String controls, boolean remote) {
+        this(slug, name, file, bytes, type, year, controls, remote, null);
+    }
+
+    public RomEntry(String slug, String name, String file, long bytes, String type, int year,
+             String controls, boolean remote, tv.wanban.sdk.InputSpec input) {
+        this.input = input;
         this.slug = slug == null || slug.isEmpty() ? "rom" : slug;
         this.name = name == null || name.isEmpty() ? this.slug : name;
         this.file = file == null ? "" : file;

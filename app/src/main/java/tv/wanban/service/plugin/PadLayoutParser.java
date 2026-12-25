@@ -11,24 +11,35 @@ import tv.wanban.service.market.MiniJson;
 /**
  * {@code pad-layout} 布局包 JSON 的解析与校验（纯 Java，无 Android 类型）。
  *
+ * <p>v1（单个布局）：
  * <pre>
  * { "version": 1, "name": "标准布局",
- *   "elements": {
- *     "dpad":   {"anchor": "left-bottom",  "x": 148, "y": 173, "size": 96, "arm": 100},
- *     "a":      {"anchor": "right-bottom", "x": 120, "y": 173, "size": 120},
- *     "m":      {"anchor": "center-top",   "x": 0,   "y": 64,  "size": 36}
- *   } }
+ *   "elements": { "dpad": {...}, "a": {...}, "m": {...} } }
+ * </pre>
+ * 解析后自动展开成「左摇杆（默认）/ 方向键」两套样式，共用同一份元素表。
+ *
+ * <p>v2（多套样式 + 顶部切换键）：
+ * <pre>
+ * { "version": 2, "name": "标准布局",
+ *   "styles": [
+ *     { "id": "stick", "name": "左摇杆", "mode": "stick", "elements": { ... } },
+ *     { "id": "dpad",  "name": "方向键", "mode": "dpad",  "elements": { ... } }
+ *   ],
+ *   "switch": { "anchor": "center-top", "x": 0, "y": 36, "size": 24 } }
  * </pre>
  *
  * <p>坐标单位是短边 720 单位，{@code x / y} 是元素中心相对锚点安全边的距离；
  * 锚点为 {@code left|center|right}-{@code top|middle|bottom}，缺省时按元素给默认锚点。
- * 坏元素只跳过自身并记一条 warning；整份清单不是对象 / 版本不对 / 没有可用元素时返回 null
+ * 坏元素只跳过自身并记一条 warning；整份清单不可用 / 版本不对 / 没有可用样式时返回 null
  * （宿主回退内置布局）。
  */
 public final class PadLayoutParser {
     private static final String[] IDS = {
             "dpad", "stick", "a", "b", "x", "y", "l1", "r1", "l2", "r2", "start", "select", "back", "m"
     };
+
+    /** 样式数量上限，防止异常清单撑爆交互。 */
+    private static final int MAX_STYLES = 8;
 
     private PadLayoutParser() { }
 
@@ -50,15 +61,108 @@ public final class PadLayoutParser {
             return null;
         }
         int version = MiniJson.integer(root, "version", 0);
-        if (version != PadLayout.VERSION) {
-            warn(warnings, "layout: version must be " + PadLayout.VERSION + ", got " + version);
+        String name = MiniJson.str(root, "name", "");
+        if (version == PadLayout.VERSION_1) {
+            Map<String, Object> elements = MiniJson.obj(root, "elements");
+            if (elements == null) {
+                warn(warnings, "layout: missing elements");
+                return null;
+            }
+            Map<String, PadLayout.Element> parsed = parseElements(elements, warnings);
+            if (parsed.isEmpty()) {
+                warn(warnings, "layout: no usable elements");
+                return null;
+            }
+            return new PadLayout(name, parsed);
+        }
+        if (version != PadLayout.VERSION_2) {
+            warn(warnings, "layout: unsupported version " + version);
             return null;
         }
-        Map<String, Object> elements = MiniJson.obj(root, "elements");
-        if (elements == null) {
-            warn(warnings, "layout: missing elements");
+        List<Object> rawStyles = MiniJson.list(root, "styles");
+        if (rawStyles == null || rawStyles.isEmpty()) {
+            warn(warnings, "layout: missing styles");
             return null;
         }
+        List<PadLayout.Style> styles = new ArrayList<>();
+        for (Object raw : rawStyles) {
+            if (styles.size() >= MAX_STYLES) {
+                warn(warnings, "layout: too many styles, extra ignored");
+                break;
+            }
+            if (!(raw instanceof Map)) {
+                warn(warnings, "layout: style is not an object");
+                continue;
+            }
+            @SuppressWarnings("unchecked") Map<String, Object> row = (Map<String, Object>) raw;
+            PadLayout.Style style = parseStyle(row, styles, warnings);
+            if (style != null) styles.add(style);
+        }
+        if (styles.isEmpty()) {
+            warn(warnings, "layout: no usable styles");
+            return null;
+        }
+        return new PadLayout(name, styles, parseSwitch(root, warnings));
+    }
+
+    private static PadLayout.Style parseStyle(Map<String, Object> row, List<PadLayout.Style> seen,
+                                              List<String> warnings) {
+        String id = MiniJson.str(row, "id", "").trim();
+        if (id.isEmpty()) {
+            warn(warnings, "layout: style missing id");
+            return null;
+        }
+        for (PadLayout.Style existing : seen) {
+            if (existing.id.equals(id)) {
+                warn(warnings, "layout: duplicate style id " + id);
+                return null;
+            }
+        }
+        String mode = MiniJson.str(row, "mode", PadLayout.MODE_STICK).trim().toLowerCase(java.util.Locale.US);
+        if (!PadLayout.MODE_DPAD.equals(mode) && !PadLayout.MODE_STICK.equals(mode)) {
+            warn(warnings, "layout: style " + id + " bad mode " + mode);
+            return null;
+        }
+        Map<String, PadLayout.Element> elements;
+        if (row.containsKey("elements") && !(row.get("elements") instanceof Map)) {
+            warn(warnings, "layout: style " + id + " elements is not an object");
+            return null;
+        }
+        Map<String, Object> rawElements = MiniJson.obj(row, "elements");
+        elements = rawElements == null ? new LinkedHashMap<String, PadLayout.Element>()
+                : parseElements(rawElements, warnings);
+        String styleName = MiniJson.str(row, "name", id);
+        return new PadLayout.Style(id, styleName, mode, elements);
+    }
+
+    private static PadLayout.Element parseSwitch(Map<String, Object> root, List<String> warnings) {
+        if (!root.containsKey("switch")) return null;
+        Map<String, Object> row = MiniJson.obj(root, "switch");
+        if (row == null) {
+            warn(warnings, "layout: switch is not an object");
+            return null;
+        }
+        String anchorText = MiniJson.str(row, "anchor", "center-top");
+        int[] anchor = PadLayout.parseAnchor(anchorText);
+        if (anchor == null) {
+            warn(warnings, "layout: switch bad anchor " + anchorText);
+            return null;
+        }
+        int h = anchor[0], v = anchor[1];
+        float x = optional(row, "x", 0f);
+        float y = optional(row, "y", 36f);
+        float size = optional(row, "size", 24f);
+        if (!inRange(x, h == PadLayout.CENTER ? -360f : 0f, h == PadLayout.CENTER ? 360f : 720f)
+                || !inRange(y, v == PadLayout.MIDDLE ? -360f : 0f, v == PadLayout.MIDDLE ? 360f : 720f)
+                || !inRange(size, 14f, 80f)) {
+            warn(warnings, "layout: switch out of range");
+            return null;
+        }
+        return new PadLayout.Element("switch", h, v, x, y, size, 0f, 0f);
+    }
+
+    private static Map<String, PadLayout.Element> parseElements(Map<String, Object> elements,
+                                                                 List<String> warnings) {
         Map<String, PadLayout.Element> out = new LinkedHashMap<String, PadLayout.Element>();
         for (String id : IDS) {
             Object raw = elements.get(id);
@@ -74,11 +178,7 @@ public final class PadLayoutParser {
         for (String key : elements.keySet()) {
             if (!known(key)) warn(warnings, "layout: unknown element " + key);
         }
-        if (out.isEmpty()) {
-            warn(warnings, "layout: no usable elements");
-            return null;
-        }
-        return new PadLayout(MiniJson.str(root, "name", ""), out);
+        return out;
     }
 
     private static PadLayout.Element parseElement(String id, Map<String, Object> row, List<String> warnings) {

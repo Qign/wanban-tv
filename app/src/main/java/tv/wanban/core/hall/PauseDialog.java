@@ -12,14 +12,14 @@ import tv.wanban.core.ui.UiTokens;
  * <pre>
  *   音效开关      重新开始      (空)
  *   返回大厅·保留  继续游戏     返回大厅·重新
- *   手机手柄      虚拟按键      按键样式（仅手机布局）
+ *   手机手柄      虚拟按键      (空)
  * </pre>
  *
  * <p>焦点永远从正中间的"继续游戏"开始；四向移动会跳过空格，不会停在看不见的按钮上。
  * "返回大厅·保留"先存档再退出，"返回大厅·重新"清档，语义和 FC 的存档行为一致。
  *
- * <p>v0.3.0.1：左下角换成「手机手柄」入口（TV / 手机布局都在），点一下弹出扫码浮层；
- * 原来的「按键样式」角落顺延到右下角，只在手机布局出现。
+ * <p>v0.3.0.1：左下角换成「手机手柄」入口（TV / 手机布局都在），点一下弹出扫码浮层。
+ * 手柄样式（左摇杆 / 方向键）已移入 layout.json，由虚拟手柄顶部小按键切换，暂停面板不再保留「按键样式」格。
  */
 public final class PauseDialog {
     public static final int CELL_SOUND = 0;
@@ -30,8 +30,6 @@ public final class PauseDialog {
     public static final int CELL_PAD = 7;
     /** v0.3.0.1：左下角「手机手柄」入口（扫码配对），两种布局都可用。 */
     public static final int CELL_PHONE_PAD = 6;
-    /** v0.2.5.2：手机虚拟按键的样式开关（方向键 / 摇杆），v0.3.0.1 顺延到右下角。 */
-    public static final int CELL_PAD_STYLE = 8;
     static final int CELLS = 9;
     static final int EMPTY = -1;
 
@@ -42,8 +40,6 @@ public final class PauseDialog {
     public static final int RESULT_EXIT_FRESH = 4;
     public static final int RESULT_TOGGLE_SOUND = 5;
     public static final int RESULT_TOGGLE_PAD = 6;
-    /* v0.2.5.2: 手机虚拟按键在方向键与摇杆之间切换。 */
-    public static final int RESULT_TOGGLE_PAD_STYLE = 7;
     /** v0.3.0.1：打开 / 刷新 TV 扫码接入手柄浮层。 */
     public static final int RESULT_OPEN_PHONE_PAD = 8;
 
@@ -111,7 +107,7 @@ public final class PauseDialog {
     public boolean isEmpty(int cell) {
         /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，「虚拟按键」与「按键样式」两格只在手机布局出现。
            v0.3.0.1：左下角「手机手柄」是常驻入口，两种布局都在。 */
-        if (cell == CELL_PAD || cell == CELL_PAD_STYLE) return !padPhone;
+        if (cell == CELL_PAD) return !padPhone;
         return !(cell == CELL_SOUND || cell == CELL_RESTART || cell == CELL_SAVE_EXIT
                 || cell == CELL_CONTINUE || cell == CELL_FRESH_EXIT || cell == CELL_PHONE_PAD);
     }
@@ -121,8 +117,8 @@ public final class PauseDialog {
      * 这一格打开成“手机虚拟按键样式”开关（方向键 / 摇杆）。
      */
     public boolean cellEnabled(int cell) {
-        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，这两格在电视布局上直接不出现。 */
-        if (cell == CELL_PAD || cell == CELL_PAD_STYLE) return padPhone;
+        /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，这一格在电视布局上直接不出现。 */
+        if (cell == CELL_PAD) return padPhone;
         return !isEmpty(cell);
     }
 
@@ -143,7 +139,6 @@ public final class PauseDialog {
         if (cell == CELL_SOUND) return "音效 " + (sound ? "开" : "关");
         /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，这一格只在手机布局出现。 */
         if (cell == CELL_PAD) return "虚拟按键 " + (padOn ? "开" : "关");
-        if (cell == CELL_PAD_STYLE) return "按键样式 " + (padStick ? "摇杆" : "方向键");
         return label(cell);
     }
 
@@ -173,7 +168,6 @@ public final class PauseDialog {
             case CELL_FRESH_EXIT: return RESULT_EXIT_FRESH;
             case CELL_SOUND: return RESULT_TOGGLE_SOUND;
             case CELL_PAD: return RESULT_TOGGLE_PAD;
-            case CELL_PAD_STYLE: return RESULT_TOGGLE_PAD_STYLE;
             /* v0.3.0.1：左下角手机手柄入口，弹扫码浮层。 */
             case CELL_PHONE_PAD: return RESULT_OPEN_PHONE_PAD;
             default: return RESULT_NONE;
@@ -274,7 +268,7 @@ public final class PauseDialog {
         return new String[]{
                 "音效开关", "重新开始", "",
                 "返回大厅·保留", "继续游戏", "返回大厅·重新",
-                "手机手柄", "虚拟按键", "按键样式"
+                "手机手柄", "虚拟按键", ""
         };
     }
 
@@ -285,7 +279,7 @@ public final class PauseDialog {
            v0.3.0.1：左下角换成手机手柄，按键样式顺延到右下角。 */
         boolean fixed = cell == CELL_SOUND || cell == CELL_RESTART || cell == CELL_SAVE_EXIT
                 || cell == CELL_CONTINUE || cell == CELL_FRESH_EXIT
-                || cell == CELL_PHONE_PAD || cell == CELL_PAD || cell == CELL_PAD_STYLE;
+                || cell == CELL_PHONE_PAD || cell == CELL_PAD;
         return fixed ? cell : EMPTY;
     }
 }

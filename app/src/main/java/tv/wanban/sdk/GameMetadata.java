@@ -46,25 +46,52 @@ public final class GameMetadata {
     // Which physical key family the second action is injected as.
     public static final int SECOND_KEY_NONE = 0, SECOND_KEY_SPACE = 1, SECOND_KEY_B = 2;
 
-    /** The declared virtual pad: keys, labels and the second action's key family. */
+    /** The declared virtual pad: keys, labels, the second action's key family and turbo preset. */
     public static final class Pad {
         public final int buttons;
         public final String confirm;
         public final String second;
         public final int secondKey;
         public final String start;
+        /** 分发声明 input.turbo.default / input.turbo.core 的按键名（a/b/x/y/l1/r1/l2/r2）。 */
+        public final java.util.Set<String> turboDefault;
+        public final java.util.Set<String> turboCore;
 
-        private Pad(int buttons, String confirm, String second, int secondKey, String start) {
+        private Pad(int buttons, String confirm, String second, int secondKey, String start,
+                    java.util.Set<String> turboDefault, java.util.Set<String> turboCore) {
             this.buttons = buttons;
             this.confirm = confirm == null ? "" : confirm;
             this.second = second == null ? "" : second;
             this.secondKey = secondKey;
             this.start = start == null ? "" : start;
+            this.turboDefault = turboDefault == null
+                    ? java.util.Collections.<String>emptySet() : turboDefault;
+            this.turboCore = turboCore == null
+                    ? java.util.Collections.<String>emptySet() : turboCore;
         }
 
         public boolean has(int bit) { return (buttons & bit) != 0; }
 
         public boolean empty() { return buttons == 0; }
+    }
+
+    /** 可声明连发的按键名（与 input.buttons 同名）。 */
+    public static boolean isTurboKey(String name) {
+        return "a".equals(name) || "b".equals(name) || "x".equals(name) || "y".equals(name)
+                || "l1".equals(name) || "r1".equals(name) || "l2".equals(name) || "r2".equals(name);
+    }
+
+    static java.util.Set<String> turboNames(java.util.Collection<String> raw) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (raw == null) return java.util.Collections.emptySet();
+        for (String value : raw) {
+            if (value == null) continue;
+            for (String part : value.split("[,\\s]+")) {
+                String key = part.trim().toLowerCase(java.util.Locale.US);
+                if (!key.isEmpty() && isTurboKey(key)) out.add(key);
+            }
+        }
+        return java.util.Collections.unmodifiableSet(out);
     }
 
     public static Pad pad(int buttons, String confirm) { return pad(buttons, confirm, "", SECOND_KEY_NONE, ""); }
@@ -74,7 +101,24 @@ public final class GameMetadata {
     }
 
     public static Pad pad(int buttons, String confirm, String second, int secondKey, String start) {
-        return new Pad(buttons, confirm, second, secondKey, start);
+        return pad(buttons, confirm, second, secondKey, start,
+                java.util.Collections.<String>emptyList(), java.util.Collections.<String>emptyList());
+    }
+
+    public static Pad pad(int buttons, String confirm, String second, int secondKey, String start,
+                          String turboDefault, String turboCore) {
+        return pad(buttons, confirm, second, secondKey, start,
+                turboDefault == null ? java.util.Collections.<String>emptyList()
+                        : java.util.Arrays.asList(turboDefault.split("[,\\s]+")),
+                turboCore == null ? java.util.Collections.<String>emptyList()
+                        : java.util.Arrays.asList(turboCore.split("[,\\s]+")));
+    }
+
+    public static Pad pad(int buttons, String confirm, String second, int secondKey, String start,
+                          java.util.Collection<String> turboDefault,
+                          java.util.Collection<String> turboCore) {
+        return new Pad(buttons, confirm, second, secondKey, start,
+                turboNames(turboDefault), turboNames(turboCore));
     }
 
     /** C-01：全局唯一的字符串 id（内置 Web 应用 tv.wanban.web.*、FC ROM slug、分发小应用 canonical id）。 */

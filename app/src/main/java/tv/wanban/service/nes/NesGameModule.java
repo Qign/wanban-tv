@@ -169,6 +169,15 @@ public final class NesGameModule implements GameModule {
      * whitelist ids point at the downloaded file under files/nes/rom/dl.
      */
     public void setRom(String screen) {
+        /* 核心侧连发键来自分发声明 input.turbo.core（按按键名映射到 NES 位），宿主不识别游戏类型。 */
+        autofireBits = 0;
+        tv.wanban.sdk.GameMetadata meta = tv.wanban.sdk.GameRegistry.get().find(screen);
+        if (meta != null) {
+            for (String key : meta.pad.turboCore) {
+                if ("a".equals(key)) autofireBits |= BIT_A;
+                else if ("b".equals(key)) autofireBits |= BIT_B;
+            }
+        }
         rom = NesRom.byId(screen);
         if (rom != null) {
             external = null;
@@ -612,19 +621,20 @@ public final class NesGameModule implements GameModule {
         for (int i = 0; i < frames; i++) runFrame();
     }
 
-    /** ③: 4 帧按下 / 4 帧松开，约 7.5 Hz 的 B 连发节奏；没按 B 时原样返回。 */
+    /** 4 帧按下 / 4 帧松开，约 7.5 Hz 的脉冲节奏；只翻转 bits 里声明的连发键。 */
     public static final int AUTOFIRE_HOLD_FRAMES = 4, AUTOFIRE_GAP_FRAMES = 4;
+    /** 当前游戏声明为核心侧连发的键位（input.turbo.core）。 */
+    private int autofireBits;
 
-    public static int autofireMask(int held, int frame) {
-        if ((held & BIT_B) == 0) return held;
+    public static int autofireMask(int held, int frame, int bits) {
+        if (bits == 0 || (held & bits) == 0) return held;
         int phase = frame % (AUTOFIRE_HOLD_FRAMES + AUTOFIRE_GAP_FRAMES);
-        return phase < AUTOFIRE_HOLD_FRAMES ? held : (held & ~BIT_B);
+        return phase < AUTOFIRE_HOLD_FRAMES ? held : (held & ~bits);
     }
 
     private void runFrame() {
-        /* ③: B 连发（v0.2 规格 A4）——按住 B 时按帧计数周期性翻转 B 位，
-           其余按键仍然按住即按住，不受连发影响。 */
-        int mask = autofireMask(mask(), frameCount);
+        /* 连发键由分发声明决定（FC 的 input.turbo.core = ["b"]），未声明时原样透传。 */
+        int mask = autofireMask(mask(), frameCount, autofireBits);
         if (mask != lastMask) {
             NesCore.setButtons(mask);
             lastMask = mask;

@@ -373,9 +373,14 @@ public final class ArcadeView extends View {
         /* v0.2.5.6（1219 反馈 2）：全新安装默认静音。
          * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
         soundOn = prefs.getBoolean("sound_on", false);
-        /* v0.2.6.4：电视版虚拟按键已删除，只保留手机虚拟键的显隐与按键样式。 */
+        /* v0.2.6.4：电视版虚拟按键已删除，只保留手机虚拟键的显隐；手柄样式改由 layout 包定义。 */
         phonePadOn = prefs.getBoolean("phone_pad_on", prefs.getBoolean("pad_on", true));
-        virtualPad.setMode(prefs.getInt("pad_mode", VirtualPadInput.MODE_DPAD));
+        virtualPad.setPreferredStyleId(prefs.getString("pad_style", ""));
+        virtualPad.setStyleListener(new VirtualPadInput.StyleListener() {
+            @Override public void onStyleChanged(String styleId) {
+                prefs.edit().putString("pad_style", styleId).apply();
+            }
+        });
         nes.setSound(soundOn);
         hallRefresh();
         virtualPad.setEnabled(VirtualPadInput.shouldActivate(context));
@@ -1204,10 +1209,9 @@ public final class ArcadeView extends View {
         invalidate();
     }
 
-    /** v0.2.5.2: 手机虚拟按键样式切换 —— 真正调用 virtualPad，并落盘，下次进游戏仍然是这个样式。 */
-    private void togglePadStickStyle() {
-        virtualPad.toggleMode();
-        prefs.edit().putInt("pad_mode", virtualPad.mode()).apply();
+    /** 手机虚拟按键切到下一套布局样式（仅设置页入口兜底；游戏内走顶部小按键）。 */
+    private void cyclePadStyleFromSettings() {
+        if (!virtualPad.cycleStyle(SystemClock.uptimeMillis(), virtualSink)) return;
         syncPadState();
         resetController();
         invalidate();
@@ -2396,10 +2400,6 @@ public final class ArcadeView extends View {
                 /* v0.2.5.4: 电视上管三键浮层，手机上管九键虚拟键。 */
                 setPadOn(!padOnForDevice());
                 break;
-            case PauseDialog.RESULT_TOGGLE_PAD_STYLE:
-                /* v0.2.5.2: 手机虚拟按键在方向键 / 摇杆之间切换（旧版切了没反应，因为改的是电视三态）。 */
-                togglePadStickStyle();
-                break;
             case PauseDialog.RESULT_OPEN_PHONE_PAD:
                 /*
                  * v0.3.0.1：暂停面板左下角「手机手柄」，打开扫码浮层。
@@ -2739,7 +2739,7 @@ public final class ArcadeView extends View {
         syncPadState();
         invalidate();
     }
-    public void settingsTogglePadStick() { togglePadStickStyle(); }
+    public void settingsTogglePadStick() { cyclePadStyleFromSettings(); }
     public void settingsTogglePhonePad() { setPhonePadService(!phonePadServiceOn); }
     public void settingsToggleAccelerator() { library.toggleAccelerator(); invalidate(); }
     public void drawSettingsTopBar(Canvas c) { drawTopBar(c); }

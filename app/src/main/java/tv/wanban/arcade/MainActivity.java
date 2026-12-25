@@ -6,7 +6,6 @@ import android.hardware.input.InputManager;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.WindowManager;
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.input.KeyDiagnostics;
 import tv.wanban.core.lifecycle.ExitChain;
@@ -24,7 +23,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         NesLog.installCrashHandler(this);
         NesLog.i("app", "MainActivity onCreate sdk=" + android.os.Build.VERSION.SDK_INT);
         inputManager = (InputManager) getSystemService(INPUT_SERVICE);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        /*
+         * v0.5.2.3：不再设置窗口常亮标志。应用只在用户操作时才需要亮屏，
+         * 长时间无交互应由系统按「自动休眠 / 屏保」配置接管（遥控器、键盘、手柄按键都会
+         * 刷新系统自己的无操作计时），避免大厅与游戏画面永久亮屏。
+         */
         arcadeView = new ArcadeView(this);
         arcadeView.setFocusable(true);
         arcadeView.setFocusableInTouchMode(true);

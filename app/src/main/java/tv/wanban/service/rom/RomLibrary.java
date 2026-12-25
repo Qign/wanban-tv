@@ -148,6 +148,19 @@ public final class RomLibrary {
             nextRepo = root.optString("repo", "");
             nextBase = root.optString("base", "");
             nextProxy = root.optString("proxy", "");
+            /* 根级 input 块：通用输入声明（当前用 turbo 默认 / 核心连发键），随分发清单更新。 */
+            tv.wanban.sdk.InputSpec rootInput = null;
+            org.json.JSONObject inputObj = root.optJSONObject("input");
+            if (inputObj != null) {
+                java.util.List<String> inputWarnings = new java.util.ArrayList<String>();
+                try {
+                    Map<String, Object> rawInput = tv.wanban.service.market.MiniJson.parseObject(inputObj.toString());
+                    rootInput = tv.wanban.service.market.SourceIndex.buildInput(rawInput, inputWarnings, "");
+                } catch (Exception bad) {
+                    Log.w(TAG, "fc-rom input block ignored: " + bad.getMessage());
+                }
+                for (String warning : inputWarnings) Log.w(TAG, "fc-rom input: " + warning);
+            }
             JSONArray items = root.optJSONArray("items");
             int total = items == null ? 0 : items.length();
             for (int i = 0; i < total; i++) {
@@ -158,7 +171,7 @@ public final class RomLibrary {
                 RomEntry item = new RomEntry(row.optString("id", "rom" + i),
                         row.optString("name", ""), row.optString("file", ""),
                         row.optLong("size", 0), row.optString("type", ""), row.optInt("year", 0),
-                        row.optString("controls", ""), remote);
+                        row.optString("controls", ""), remote, rootInput);
                 /* C-01：身份就是清单 slug，重复 slug 只认第一条。 */
                 if (next.containsKey(item.slug)) continue;
                 next.put(item.slug, item);
@@ -180,6 +193,16 @@ public final class RomLibrary {
 
     private static GameMetadata metadata(RomEntry item) {
         boolean remote = item.remote;
+        int padButtons = GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM
+                | GameMetadata.PAD_SECOND | GameMetadata.PAD_START | GameMetadata.PAD_SELECT;
+        java.util.Set<String> turboDefault = java.util.Collections.emptySet();
+        java.util.Set<String> turboCore = java.util.Collections.emptySet();
+        if (item.input != null) {
+            int declared = item.input.padBits();
+            if (declared != 0) padButtons = declared;
+            turboDefault = item.input.turboDefault();
+            turboCore = item.input.turboCore();
+        }
         return new GameMetadata(item.slug, GameMetadata.KIND_FC, item.name, item.glyph(),
                 GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD
                         | (remote ? GameMetadata.DEV_REMOTE : 0),
@@ -189,9 +212,8 @@ public final class RomLibrary {
                         : GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM
                                 | GameMetadata.NEED_SECOND_ACTION,
                 NesGameModule.class,
-                GameMetadata.pad(GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM
-                                | GameMetadata.PAD_SECOND | GameMetadata.PAD_START | GameMetadata.PAD_SELECT,
-                        "A", "B", GameMetadata.SECOND_KEY_B, "START"),
+                GameMetadata.pad(padButtons, "A", "B", GameMetadata.SECOND_KEY_B, "START",
+                        turboDefault, turboCore),
                 item.controls, remote);
     }
 

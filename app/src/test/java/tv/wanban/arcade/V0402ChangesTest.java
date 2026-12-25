@@ -153,15 +153,19 @@ public class V0402ChangesTest {
          * 0.5.1 / 59 转正式版收口（0.5.0.1~0.5.0.4 全部 Beta 改动 + 手机虚拟按键 v0.4.1/v0.4.2）；
          * 0.5.2.1 / 60 是 Beta 测试包：虚拟按键指针锁定 + 激进 A/B（120u/108u）+ 插件通道（手机手柄 H5）+ 设置扩展与插件分类；
          * 0.5.2.2 / 61 是 Beta 测试包：虚拟手柄标准 Android 手柄协议（DPAD_* / A/B/X/Y / L1/R1/L2/R2 / START/SELECT/BACK，
-         * 按键由 input 声明决定）+ pad-layout 布局参数包（设置 › 扩展与插件）+ M 键连发修饰。 */
+         * 按键由 input 声明决定）+ pad-layout 布局参数包（设置 › 扩展与插件）+ M 键连发修饰；
+         * 0.5.2.3 / 62 是 Beta 测试包：连发改由分发声明 input.turbo 给出（宿主不再识别 KIND_FC）、
+         * pad-layout 升 v2 多样式（顶部切换键，默认左摇杆）、暂停面板移除「按键样式」、
+         * 连发视觉改为 M 键外圈提示色 + 连发键右上角小点、取消窗口常亮跟随系统自动休眠。 */
         assertFalse("0.4.0.8 已由 0.5.0 接续", gradle.contains("appVersionName = \"0.4.0.8\""));
         assertFalse("0.5.1 已由 0.5.2.1 接续", gradle.contains("appVersionName = \"0.5.1\""));
         assertFalse("0.5.2.1 已由 0.5.2.2 接续", gradle.contains("appVersionName = \"0.5.2.1\""));
-        assertTrue("versionName 升到 0.5.2.2", gradle.contains("appVersionName = \"0.5.2.2\""));
+        assertFalse("0.5.2.2 已由 0.5.2.3 接续", gradle.contains("appVersionName = \"0.5.2.2\""));
+        assertTrue("versionName 升到 0.5.2.3", gradle.contains("appVersionName = \"0.5.2.3\""));
         Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 61", 61, Integer.parseInt(matcher.group(1)));
-        assertFalse("不能残留 60 的 versionCode", gradle.contains("appVersionCode = 60"));
+        assertEquals("versionCode 升到 62", 62, Integer.parseInt(matcher.group(1)));
+        assertFalse("不能残留 61 的 versionCode", gradle.contains("appVersionCode = 61"));
     }
 
     /* ---------------- 工具 ---------------- */

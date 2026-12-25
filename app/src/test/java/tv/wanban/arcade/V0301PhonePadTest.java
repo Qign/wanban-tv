@@ -226,27 +226,21 @@ public class V0301PhonePadTest {
         assertFalse("手机布局同样保留手机手柄格", dialog.isEmpty(PauseDialog.CELL_PHONE_PAD));
     }
 
-    @Test public void phonePadCellDoesNotCollideWithThePadStyleCell() {
-        assertNotEquals("手机手柄与按键样式必须是两个格位",
-                PauseDialog.CELL_PHONE_PAD, PauseDialog.CELL_PAD_STYLE);
+    @Test public void bottomRightStyleCellIsRetired() {
         assertNotEquals(PauseDialog.CELL_PHONE_PAD, PauseDialog.CELL_PAD);
-        assertEquals("按键样式顺延到右下角", 8, PauseDialog.CELL_PAD_STYLE);
-        assertTrue("按键样式在最右列",
-                PauseDialog.centerX(PauseDialog.CELL_PAD_STYLE) > PauseDialog.centerX(PauseDialog.CELL_PHONE_PAD));
+        assertEquals("右下角已是空格", "", PauseDialog.layout()[8]);
         assertEquals(PauseDialog.centerY(PauseDialog.CELL_PHONE_PAD),
-                PauseDialog.centerY(PauseDialog.CELL_PAD_STYLE), 0.0001f);
+                PauseDialog.centerY(8), 0.0001f);
 
         PauseDialog dialog = new PauseDialog();
         dialog.open();
         dialog.setPad(true, true, true, true);
-        /* 两格的中心点必须各自命中自己，不能互相盖住。 */
+        /* 手机手柄格的中心点必须命中自己，右下角空格不响应。 */
         assertEquals(PauseDialog.CELL_PHONE_PAD,
                 dialog.itemAt(PauseDialog.centerX(PauseDialog.CELL_PHONE_PAD),
                         PauseDialog.centerY(PauseDialog.CELL_PHONE_PAD)));
-        assertEquals(PauseDialog.CELL_PAD_STYLE,
-                dialog.itemAt(PauseDialog.centerX(PauseDialog.CELL_PAD_STYLE),
-                        PauseDialog.centerY(PauseDialog.CELL_PAD_STYLE)));
-        assertEquals("按键样式", PauseDialog.layout()[PauseDialog.CELL_PAD_STYLE]);
+        assertEquals("右下角按钮样式格已移除", -1,
+                dialog.itemAt(PauseDialog.centerX(8), PauseDialog.centerY(8)));
     }
 
     @Test public void pausePhonePadCellOpensTheQrOverlay() {

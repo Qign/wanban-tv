@@ -86,6 +86,9 @@ public final class InputSpec {
     private final String secondaryKey;
     /** v0.5.2.2：虚拟手柄显示哪些键（dpad/a/b/x/y/l1/r1/l2/r2/start/select/back）。 */
     private final Set<String> buttons;
+    /** 分发声明 input.turbo：默认连发键 / 由核心按帧翻转的连发键（按键名）。 */
+    private final Set<String> turboDefault;
+    private final Set<String> turboCore;
 
     private InputSpec(Builder b) {
         this.gameId = b.gameId;
@@ -115,6 +118,8 @@ public final class InputSpec {
             resolvedButtons.addAll(deriveButtons(b.actions));
         }
         this.buttons = Collections.unmodifiableSet(resolvedButtons);
+        this.turboDefault = GameMetadata.turboNames(b.turboDefault);
+        this.turboCore = GameMetadata.turboNames(b.turboCore);
     }
 
     /** 未显式声明 {@code input.buttons} 时由动作推导：move→dpad、confirm→a、secondary→b、pause→start。 */
@@ -173,6 +178,12 @@ public final class InputSpec {
 
     /** 虚拟手柄要显示的按键名集合（顺序与声明一致）。 */
     public Set<String> buttons() { return buttons; }
+
+    /** 默认开启连发的按键名（input.turbo.default）。 */
+    public Set<String> turboDefault() { return turboDefault; }
+
+    /** 由核心按帧翻转连发的按键名（input.turbo.core）。 */
+    public Set<String> turboCore() { return turboCore; }
 
     public boolean hasButton(String name) { return name != null && buttons.contains(name); }
 
@@ -248,6 +259,8 @@ public final class InputSpec {
         b.secondaryKey = secondaryKey;
         b.buttons.addAll(buttons);
         b.buttonsDeclared = true;
+        b.turboDefault.addAll(turboDefault);
+        b.turboCore.addAll(turboCore);
         return b;
     }
 
@@ -298,6 +311,8 @@ public final class InputSpec {
         if (pad.has(GameMetadata.PAD_SELECT)) buttons.add("select");
         if (pad.has(GameMetadata.PAD_BACK)) buttons.add("back");
         b.buttons(buttons.toArray(new String[0]));
+        b.turboDefault(pad.turboDefault.toArray(new String[0]));
+        b.turboCore(pad.turboCore.toArray(new String[0]));
         b.pad(pad.empty() ? PAD_NONE : PAD_AUTO);
         return b.build();
     }
@@ -344,6 +359,8 @@ public final class InputSpec {
         private String secondaryKey = "b";
         private final Set<String> buttons = new LinkedHashSet<>();
         private boolean buttonsDeclared;
+        private final Set<String> turboDefault = new LinkedHashSet<>();
+        private final Set<String> turboCore = new LinkedHashSet<>();
 
         private Builder(String gameId) { this.gameId = gameId == null ? HALL : gameId; }
 
@@ -396,6 +413,28 @@ public final class InputSpec {
             buttonsDeclared = true;
             buttons.clear();
             if (keys != null) for (String key : keys) if (InputActions.isPadKey(key)) buttons.add(key);
+            return this;
+        }
+
+        /** 分发声明 input.turbo.default：默认开启连发的按键名。 */
+        public Builder turboDefault(String... keys) {
+            turboDefault.clear();
+            if (keys != null) for (String key : keys) {
+                if (key != null && GameMetadata.isTurboKey(key.trim().toLowerCase(java.util.Locale.US))) {
+                    turboDefault.add(key.trim().toLowerCase(java.util.Locale.US));
+                }
+            }
+            return this;
+        }
+
+        /** 分发声明 input.turbo.core：由核心按帧翻转连发的按键名。 */
+        public Builder turboCore(String... keys) {
+            turboCore.clear();
+            if (keys != null) for (String key : keys) {
+                if (key != null && GameMetadata.isTurboKey(key.trim().toLowerCase(java.util.Locale.US))) {
+                    turboCore.add(key.trim().toLowerCase(java.util.Locale.US));
+                }
+            }
             return this;
         }
 

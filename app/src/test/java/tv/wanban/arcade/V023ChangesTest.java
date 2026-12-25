@@ -72,7 +72,7 @@ public class V023ChangesTest {
         int cycle = NesGameModule.AUTOFIRE_HOLD_FRAMES + NesGameModule.AUTOFIRE_GAP_FRAMES;
 
         for (int frame = 0; frame < cycle * 3; frame++) {
-            int mask = NesGameModule.autofireMask(held, frame);
+            int mask = NesGameModule.autofireMask(held, frame, NesGameModule.BIT_B);
             boolean pressed = (mask & NesGameModule.BIT_B) != 0;
             assertEquals("frame " + frame + " B 节奏错位",
                     frame % cycle < NesGameModule.AUTOFIRE_HOLD_FRAMES, pressed);
@@ -84,11 +84,14 @@ public class V023ChangesTest {
         int aOnly = NesGameModule.BIT_A;
         for (int frame = 0; frame < 16; frame++) {
             assertEquals("没按 B 时必须原样透传",
-                    aOnly, NesGameModule.autofireMask(aOnly, frame));
+                    aOnly, NesGameModule.autofireMask(aOnly, frame, NesGameModule.BIT_B));
+            assertEquals("未声明核心连发键时原样透传",
+                    NesGameModule.BIT_A | NesGameModule.BIT_B,
+                    NesGameModule.autofireMask(NesGameModule.BIT_A | NesGameModule.BIT_B, frame, 0));
         }
         assertEquals("B 熄灭段仍然是有效的按键掩码",
                 NesGameModule.BIT_A, NesGameModule.autofireMask(NesGameModule.BIT_A
-                        | NesGameModule.BIT_B, NesGameModule.AUTOFIRE_HOLD_FRAMES));
+                        | NesGameModule.BIT_B, NesGameModule.AUTOFIRE_HOLD_FRAMES, NesGameModule.BIT_B));
     }
 
     /* ---------------- ④ 浮层三态 + 手柄判定 ---------------- */

@@ -159,7 +159,9 @@ public final class WebAppConfig {
             if (labels.containsKey(InputActions.PAUSE)) startLabel = labels.get(InputActions.PAUSE);
         }
         GameMetadata.Pad pad = GameMetadata.pad(padButtons, confirmLabel, secondLabel,
-                GameMetadata.SECOND_KEY_NONE, startLabel);
+                GameMetadata.SECOND_KEY_NONE, startLabel,
+                input == null ? java.util.Collections.<String>emptyList() : input.turboDefault(),
+                input == null ? java.util.Collections.<String>emptyList() : input.turboCore());
         return new GameMetadata(id, GameMetadata.KIND_WEB, name, icon, devices,
                 GameMetadata.LAYOUT_IMMERSIVE, required, RemoteGameModule.class, pad);
     }

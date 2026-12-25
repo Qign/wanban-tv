@@ -290,6 +290,12 @@ public final class SourceIndex {
                 List<String> buttons = MiniJson.strings(MiniJson.list(raw, "buttons"));
                 builder.buttons(buttons.toArray(new String[0]));
             }
+            /* 通用连发声明：默认连发键 / 由核心按帧翻转的连发键；宿主不再识别具体游戏类型。 */
+            Map<String, Object> turbo = MiniJson.obj(raw, "turbo");
+            if (turbo != null) {
+                builder.turboDefault(MiniJson.strings(MiniJson.list(turbo, "default")).toArray(new String[0]));
+                builder.turboCore(MiniJson.strings(MiniJson.list(turbo, "core")).toArray(new String[0]));
+            }
             Map<String, Object> keymap = MiniJson.obj(raw, "keymap");
             if (keymap != null) {
                 for (Map.Entry<String, Object> row : keymap.entrySet()) {

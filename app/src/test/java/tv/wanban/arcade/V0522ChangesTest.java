@@ -8,8 +8,11 @@ import static org.junit.Assert.assertTrue;
 
 import android.view.KeyEvent;
 
+import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -260,21 +263,50 @@ public class V0522ChangesTest {
         ((Set<Integer>) field.get(pad)).add(key);
     }
 
-    @Test public void consoleBCoreAutofireIsNotPulsedTwice() throws Exception {
+    @SuppressWarnings("unchecked")
+    @Test public void coreDeclaredTurboKeyIsNotPulsedTwice() throws Exception {
         VirtualPadInput pad = padWith(GameMetadata.PAD_CONFIRM | GameMetadata.PAD_SECOND);
-        Field console = VirtualPadInput.class.getDeclaredField("console");
-        console.setAccessible(true);
-        console.setBoolean(pad, true);
+        Field core = VirtualPadInput.class.getDeclaredField("coreTurbo");
+        core.setAccessible(true);
+        ((Set<Integer>) core.get(pad)).add(KeyEvent.KEYCODE_BUTTON_B);
         addTurbo(pad, KeyEvent.KEYCODE_BUTTON_B);
 
         Collect sink = new Collect();
         long t = 5000;
         assertTrue(down(pad, 1, f(pad, "secondX"), f(pad, "secondY"), t, sink));
         assertEquals(Arrays.asList("D" + KeyEvent.KEYCODE_BUTTON_B), sink.events);
-        assertFalse("FC 的 B 连发交给核心帧翻转，本类不再脉冲", pad.tick(t + 71, sink));
+        assertFalse("input.turbo.core 声明的键由核心帧翻转，本类不再脉冲", pad.tick(t + 71, sink));
         assertEquals(1, sink.events.size());
         up(pad, 1, t + 100, sink);
         assertEquals("U" + KeyEvent.KEYCODE_BUTTON_B, sink.events.get(1));
+    }
+
+    @Test public void turboPresetComesFromGameDeclarationNotGameKind() throws Exception {
+        /* 同类 KIN_APP 游戏：声明了 turbo.default 才带默认连发，没声明就为空。 */
+        GameMetadata declared = new GameMetadata("app.turbo", GameMetadata.KIND_APP, "连发小应用", "连",
+                GameMetadata.DEV_GAMEPAD, GameMetadata.LAYOUT_IMMERSIVE, GameMetadata.NEED_CONFIRM,
+                null, GameMetadata.pad(GameMetadata.PAD_CONFIRM | GameMetadata.PAD_SECOND,
+                        "A", "B", GameMetadata.SECOND_KEY_B, "", "b", "b"));
+        assertTrue(declared.pad.turboDefault.contains("b"));
+        assertTrue(declared.pad.turboCore.contains("b"));
+        InputSpec fromMeta = InputSpec.fromMetadata(declared);
+        assertTrue(fromMeta.turboDefault().contains("b"));
+        assertTrue(fromMeta.turboCore().contains("b"));
+
+        GameMetadata plain = new GameMetadata("app.plain", GameMetadata.KIND_APP, "普通小应用", "普",
+                GameMetadata.DEV_GAMEPAD, GameMetadata.LAYOUT_IMMERSIVE, GameMetadata.NEED_CONFIRM,
+                null, GameMetadata.pad(GameMetadata.PAD_CONFIRM | GameMetadata.PAD_SECOND,
+                        "A", "B", GameMetadata.SECOND_KEY_B, ""));
+        assertTrue(plain.pad.turboDefault.isEmpty());
+        assertTrue(plain.pad.turboCore.isEmpty());
+
+        /* 分发清单 input.turbo 解析：未知键名丢弃。 */
+        Map<String, Object> raw = MiniJson.parseObject(
+                "{\"actions\":[\"confirm\",\"secondary\"],\"turbo\":{\"default\":[\"b\",\"bogus\"],\"core\":[\"b\"]}}");
+        InputSpec parsed = SourceIndex.buildInput(raw, new ArrayList<>(), "demo");
+        assertNotNull(parsed);
+        assertEquals(new HashSet<>(Arrays.asList("b")), parsed.turboDefault());
+        assertEquals(new HashSet<>(Arrays.asList("b")), parsed.turboCore());
     }
 
     @Test public void turboOnlyAppliesToDeclaredFaceAndShoulderKeys() throws Exception {
@@ -369,5 +401,127 @@ public class V0522ChangesTest {
                 SettingsPage.pluginLayoutValue(false, false, 0, "1.0.0", "1.0.1", "网络不可用"));
         assertEquals("内置版", SettingsPage.pluginLayoutResetValue(false, ""));
         assertEquals("插件 v1.0.0", SettingsPage.pluginLayoutResetValue(true, "1.0.0"));
+    }
+
+    /* ---------------- v0.6：layout v2 多样式 + 顶部切换键 ---------------- */
+
+    private static final String V2_LAYOUT = "{\"version\":2,\"name\":\"双样式\",\"styles\":["
+            + "{\"id\":\"stick\",\"name\":\"左摇杆\",\"mode\":\"stick\",\"elements\":{"
+            + "\"stick\":{\"anchor\":\"left-bottom\",\"x\":180,\"y\":200,\"size\":130,\"thumb\":56}}},"
+            + "{\"id\":\"dpad\",\"name\":\"方向键\",\"mode\":\"dpad\",\"elements\":{"
+            + "\"dpad\":{\"anchor\":\"left-bottom\",\"x\":180,\"y\":200,\"size\":96,\"arm\":100}}},"
+            + "{\"id\":\"bad\",\"mode\":\"nope\"},"
+            + "{\"id\":\"stick\",\"mode\":\"dpad\"}"
+            + "],\"switch\":{\"anchor\":\"center-top\",\"x\":0,\"y\":30,\"size\":28}}";
+
+    @Test public void padLayoutV2ParsesStylesAndIgnoresBadOnes() {
+        List<String> warnings = new ArrayList<>();
+        PadLayout layout = PadLayoutParser.parse(V2_LAYOUT, warnings);
+        assertNotNull(layout);
+        assertEquals(2, layout.styleCount());
+        assertEquals("stick", layout.style(0).id);
+        assertTrue("第一套样式默认左摇杆", layout.style(0).isStick());
+        assertEquals("dpad", layout.style(1).id);
+        assertNotNull(layout.switchElement);
+        assertEquals(28f, layout.switchElement.size, 0.001f);
+        assertTrue("坏样式 / 重复 id 被跳过并记 warning", warnings.size() >= 2);
+
+        /* 只有一套样式的 v2 合法；没有可用样式仍整份拒收。 */
+        assertNotNull(PadLayoutParser.parse(
+                "{\"version\":2,\"styles\":[{\"id\":\"only\",\"mode\":\"dpad\"}]}"));
+        assertNull(PadLayoutParser.parse("{\"version\":2,\"styles\":[]}"));
+        assertNull(PadLayoutParser.parse("{\"version\":2,\"styles\":[{\"id\":\"x\",\"mode\":\"bad\"}]}"));
+
+        /* 旧 v1 单布局自动展开成「左摇杆 / 方向键」两套样式，共用同一份元素表。 */
+        PadLayout v1 = PadLayoutParser.parse("{\"version\":1,\"elements\":{\"a\":{\"x\":100,\"y\":100,\"size\":80}}}");
+        assertNotNull(v1);
+        assertEquals(2, v1.styleCount());
+        assertEquals("stick", v1.style(0).id);
+        assertEquals("dpad", v1.style(1).id);
+        assertEquals(80f, v1.style(1).element("a").size, 0.001f);
+    }
+
+    @Test public void switchKeyCyclesStylesAndPersistsSelection() throws Exception {
+        VirtualPadInput pad = padWith(GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM);
+        PadLayout layout = PadLayoutParser.parse(V2_LAYOUT);
+        final String[] saved = new String[]{null};
+        pad.setStyleListener(new VirtualPadInput.StyleListener() {
+            @Override public void onStyleChanged(String styleId) { saved[0] = styleId; }
+        });
+        pad.setLayout(layout);
+        pad.updateLayout(W, H, 2f, 0, 0, 0, 0);
+        assertEquals("默认第一套样式 = 左摇杆", VirtualPadInput.MODE_JOYSTICK, pad.mode());
+        assertEquals("stick", pad.styleId());
+        assertEquals("切换键位置来自布局包", W / 2f, f(pad, "switchX"), 0.5f);
+        assertEquals(0.06f * H + 30f, f(pad, "switchY"), 0.5f);
+        assertEquals(28f, f(pad, "switchR"), 0.5f);
+
+        Collect sink = new Collect();
+        long t = 1000;
+        assertTrue("点到顶部切换键", down(pad, 1, f(pad, "switchX"), f(pad, "switchY"), t, sink));
+        assertTrue("切换不出游戏按键", sink.events.isEmpty());
+        assertEquals(VirtualPadInput.MODE_DPAD, pad.mode());
+        assertEquals("dpad", pad.styleId());
+        assertEquals("选中样式回调给宿主落盘", "dpad", saved[0]);
+        up(pad, 1, t + 10, sink);
+
+        float dpadCx = f(pad, "dpadCx"), dpadCy = f(pad, "dpadCy");
+        assertEquals("切换后方向键立即按 dpad 样式响应", KeyEvent.KEYCODE_DPAD_UP,
+                keysAt(pad, dpadCx, dpadCy - f(pad, "arm"))[0]);
+
+        t += 100;
+        assertTrue(down(pad, 2, f(pad, "switchX"), f(pad, "switchY"), t, sink));
+        assertEquals("再点回到左摇杆", "stick", pad.styleId());
+        assertEquals(VirtualPadInput.MODE_JOYSTICK, pad.mode());
+        up(pad, 2, t + 10, sink);
+
+        /* 落盘的样式 id 在重新进游戏 / 重新应用布局时仍生效。 */
+        VirtualPadInput restored = padWith(GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM);
+        restored.setPreferredStyleId("dpad");
+        restored.setLayout(layout);
+        restored.updateLayout(W, H, 2f, 0, 0, 0, 0);
+        assertEquals("dpad", restored.styleId());
+        assertEquals(VirtualPadInput.MODE_DPAD, restored.mode());
+    }
+
+    @Test public void singleStyleLayoutDrawsNoSwitchKey() throws Exception {
+        VirtualPadInput pad = padWith(GameMetadata.PAD_CONFIRM);
+        PadLayout single = PadLayoutParser.parse(
+                "{\"version\":2,\"styles\":[{\"id\":\"only\",\"mode\":\"dpad\",\"elements\":{}}]}");
+        assertNotNull(single);
+        pad.setLayout(single);
+        pad.updateLayout(W, H, 2f, 0, 0, 0, 0);
+        Collect sink = new Collect();
+        float x = W / 2f, y = 0.06f * H + 36f;
+        assertFalse("只有一套样式时顶部切换键不出现", down(pad, 1, x, y, 100, sink));
+        assertFalse("cycleStyle 也只有多样式才生效", pad.cycleStyle(120, sink));
+        assertEquals("only", pad.styleId());
+    }
+
+    private static String readSource(String relative) throws Exception {
+        for (String base : new String[] {"", "app/"}) {
+            File f = new File(base + relative);
+            if (f.exists()) {
+                return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            }
+        }
+        throw new IllegalStateException("missing " + relative);
+    }
+
+    @Test public void turboVisualKeepsMOnRingAndOnlyADotOnTurboKeys() throws Exception {
+        String src = readSource("src/main/java/tv/wanban/core/input/VirtualPadInput.java");
+        String drawTurbo = src.substring(src.indexOf("private void drawTurbo("),
+                src.indexOf("private void drawStick("));
+        assertTrue("M 键外圈在任一键开连发时仍用提示色区分",
+                drawTurbo.contains("any ? TURBO_MARK : EDGE"));
+        assertFalse("旧「连」字角标已删除", src.contains("turboBadge"));
+
+        String button = src.substring(src.indexOf("private void button("),
+                src.indexOf("private void turboDot("));
+        assertTrue("连发按键不换色，只加小点", button.contains("turboDot(c, cx, cy, r)"));
+        String dot = src.substring(src.indexOf("private void turboDot("),
+                src.indexOf("private void label("));
+        assertTrue("小点用提示色且尺寸很小", dot.contains("TURBO_MARK") && dot.contains("r * 0.12f"));
+        assertFalse("小点不带文字", dot.contains("label("));
     }
 }
