@@ -123,8 +123,8 @@ public class V0268ChangesTest {
 
         String up = methodBody(model, "void moveUp()");
         int rowZero = up.indexOf("row > 0");
-        int toTab = up.indexOf("tabFocused = true");
-        assertTrue("「第一行再按 ↑ 才进 tab」的语义保持不变", rowZero >= 0 && toTab > rowZero);
+        int toTab = up.lastIndexOf("tabFocused = true");
+        assertTrue("「第一行再按 ↑ 才进 tab」的兜底语义保持在 row > 0 分支之后", rowZero >= 0 && toTab > rowZero);
     }
 
     /* ---------- 反馈 2：真联网查最新版本 ---------- */

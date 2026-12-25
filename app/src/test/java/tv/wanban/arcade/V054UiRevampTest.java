@@ -65,13 +65,17 @@ public class V054UiRevampTest {
         assertEquals("清空", SearchModel.keyLabel(SearchModel.KEY_CLEAR));
         assertEquals("搜索", SearchModel.keyLabel(SearchModel.KEY_SEARCH));
         assertEquals(29, SearchModel.KEY_COUNT);
-        assertEquals(6, SearchModel.keyCol(SearchModel.KEY_DELETE));
-        assertEquals(2, SearchModel.keyRow(SearchModel.KEY_DELETE));
+        /* 0.5.2.5 反馈 6：7 列 × 4 行字母（A–G / H–N / O–U / V–Z），第 5 行独立功能键。 */
+        assertEquals(7, SearchModel.KEY_COLS);
+        assertEquals(0, SearchModel.keyCol(SearchModel.KEY_DELETE));
+        assertEquals(4, SearchModel.keyRow(SearchModel.KEY_DELETE));
+        assertEquals(2, SearchModel.keyCol(SearchModel.KEY_SEARCH));
         assertEquals("A 按上出界停住", SearchModel.KEY_A, SearchModel.moveKey(SearchModel.KEY_A, 0, -1));
         assertEquals("A 按右到 B", 1, SearchModel.moveKey(SearchModel.KEY_A, 1, 0));
-        assertEquals("第 0 行第 9 列（J）按下到第 1 行第 9 列（T）", 19, SearchModel.moveKey(9, 0, 1));
-        assertEquals("T 再按下到末行：第 9 列无键落到末行最后一格「搜索」",
-                SearchModel.KEY_SEARCH, SearchModel.moveKey(19, 0, 1));
+        assertEquals("第 1 行第 2 列（J）按下到第 2 行第 2 列（Q）", 16, SearchModel.moveKey(9, 0, 1));
+        assertEquals("第 2 行末列（U=20）右移停住不跨界", 20, SearchModel.moveKey(20, 1, 0));
+        assertEquals("第 2 行第 5 列（T=19）按下到第 3 行末键 Z", 25, SearchModel.moveKey(19, 0, 1));
+        assertEquals("第 3 行第 3 列（X=24）按下到功能行映射到清空键", SearchModel.KEY_CLEAR, SearchModel.moveKey(24, 0, 1));
     }
 
     /* ---------------- 二、自定义源 tabs 解析 ---------------- */

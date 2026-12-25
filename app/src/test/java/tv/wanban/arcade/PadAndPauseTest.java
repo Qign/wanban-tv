@@ -93,25 +93,26 @@ public class PadAndPauseTest {
         PauseDialog dialog = new PauseDialog();
         dialog.open();
         assertTrue(dialog.visible());
-        assertEquals("default focus must sit on 继续游戏", PauseDialog.CELL_CONTINUE, dialog.selected());
-        assertEquals("继续游戏", dialog.label(PauseDialog.CELL_CONTINUE));
+        assertEquals("default focus must sit on 继续", PauseDialog.CELL_CONTINUE, dialog.selected());
+        assertEquals("继续", dialog.label(PauseDialog.CELL_CONTINUE));
         assertEquals("重新开始", dialog.label(PauseDialog.CELL_RESTART));
         assertEquals("返回大厅·保留", dialog.label(PauseDialog.CELL_SAVE_EXIT));
-        assertEquals("返回大厅·重新", dialog.label(PauseDialog.CELL_FRESH_EXIT));
+        assertEquals("返回大厅", dialog.label(PauseDialog.CELL_FRESH_EXIT));
         assertEquals("虚拟按键", dialog.label(PauseDialog.CELL_PAD));
         assertFalse("音效 is a cell, not a gap", dialog.isEmpty(PauseDialog.CELL_SOUND));
-        assertTrue("top right corner is empty", dialog.isEmpty(2));
-        /* v0.3.0.1: 左下角空位改成「手机手柄」扫码入口，右下角仍是虚拟按键样式开关。 */
+        assertTrue("top right corner (slot 2) is a 可扩展 placeholder", dialog.isEmpty(2));
+        /* 0.5.2.5 按 DS-05 槽位摆放：左下 6 = 手机手柄，中下 7 = 虚拟按键，右下 8 为占位格。 */
         assertFalse("bottom left is the handheld handset entry",
                 dialog.isEmpty(PauseDialog.CELL_PHONE_PAD));
         assertTrue("手机手柄 entry is always clickable",
                 dialog.cellEnabled(PauseDialog.CELL_PHONE_PAD));
         assertEquals("手机手柄", dialog.labelOf(PauseDialog.CELL_PHONE_PAD));
-        assertFalse("bottom right no longer hosts a pad style switch",
-                dialog.cellEnabled(8));
+        assertFalse("bottom right is empty placeholder", dialog.cellEnabled(8));
         assertTrue("bottom right is empty now", dialog.isEmpty(8));
         assertFalse("音乐控制 is gone from the panel",
                 dialog.label(PauseDialog.CELL_RESTART).contains("音乐"));
+        dialog.setPad(true, true, true, false);
+        assertTrue("电视布局下虚拟按键格不可用（保持原电视口径）", dialog.isEmpty(PauseDialog.CELL_PAD));
         dialog.close();
         assertFalse(dialog.visible());
     }
@@ -122,24 +123,26 @@ public class PadAndPauseTest {
         dialog.move(0, -1);
         assertEquals(PauseDialog.CELL_RESTART, dialog.selected());
         dialog.move(1, 0);
-        assertEquals("right of 重新开始 is a gap, focus must stay", PauseDialog.CELL_RESTART, dialog.selected());
+        assertEquals("right of 重新开始 is slot 2 placeholder, focus must stay", PauseDialog.CELL_RESTART, dialog.selected());
         dialog.move(0, 1);
         assertEquals(PauseDialog.CELL_CONTINUE, dialog.selected());
-        dialog.move(0, 1);
-        assertEquals(PauseDialog.CELL_PAD, dialog.selected());
         dialog.move(1, 0);
-        assertEquals("right of 虚拟按键 is empty now, focus stays", PauseDialog.CELL_PAD, dialog.selected());
-        dialog.move(-1, 0);
-        assertEquals("left of 虚拟按键 is the handheld entry", PauseDialog.CELL_PHONE_PAD, dialog.selected());
+        assertEquals(PauseDialog.CELL_FRESH_EXIT, dialog.selected());
         dialog.move(0, -1);
-        assertEquals(PauseDialog.CELL_SAVE_EXIT, dialog.selected());
+        assertEquals("up from 返回大厅 crosses slot 2 placeholder and stops at top edge",
+                PauseDialog.CELL_FRESH_EXIT, dialog.selected());
         dialog.move(-1, 0);
-        assertEquals("left edge does not wrap to the right edge",
-                PauseDialog.CELL_SAVE_EXIT, dialog.selected());
-        dialog.move(0, -1);
+        assertEquals(PauseDialog.CELL_CONTINUE, dialog.selected());
+        dialog.move(-1, 0);
         assertEquals(PauseDialog.CELL_SOUND, dialog.selected());
+        dialog.move(0, 1);
+        assertEquals(PauseDialog.CELL_PHONE_PAD, dialog.selected());
+        dialog.move(0, 1);
+        assertEquals("bottom edge does not wrap", PauseDialog.CELL_PHONE_PAD, dialog.selected());
         dialog.move(-1, 0);
-        assertEquals("音效 is already the top left corner", PauseDialog.CELL_SOUND, dialog.selected());
+        assertEquals("left edge does not wrap to the right edge", PauseDialog.CELL_PHONE_PAD, dialog.selected());
+        dialog.move(1, 0);
+        assertEquals(PauseDialog.CELL_PAD, dialog.selected());
     }
 
     @Test public void pausePanelActivateReturnsTheMatchingResult() {
@@ -186,14 +189,17 @@ public class PadAndPauseTest {
     @Test public void pausePanelHitTestsTheGridCentres() {
         PauseDialog dialog = new PauseDialog();
         dialog.open();
-        assertEquals(PauseDialog.CELL_SOUND, dialog.itemAt(430f, 270f));
-        assertEquals(PauseDialog.CELL_RESTART, dialog.itemAt(640f, 270f));
-        assertEquals(PauseDialog.CELL_SAVE_EXIT, dialog.itemAt(430f, 406f));
-        assertEquals(PauseDialog.CELL_CONTINUE, dialog.itemAt(640f, 406f));
-        assertEquals(PauseDialog.CELL_FRESH_EXIT, dialog.itemAt(850f, 406f));
-        assertEquals(PauseDialog.CELL_PHONE_PAD, dialog.itemAt(430f, 542f));
-        assertEquals(PauseDialog.CELL_PAD, dialog.itemAt(640f, 542f));
-        assertEquals("right-bottom cell removed", -1, dialog.itemAt(850f, 542f));
+        assertEquals(PauseDialog.CELL_SAVE_EXIT, dialog.itemAt(PauseDialog.centerX(0), PauseDialog.centerY(0)));
+        assertEquals(PauseDialog.CELL_RESTART, dialog.itemAt(PauseDialog.centerX(1), PauseDialog.centerY(1)));
+        assertEquals(PauseDialog.CELL_SOUND, dialog.itemAt(PauseDialog.centerX(3), PauseDialog.centerY(3)));
+        assertEquals(PauseDialog.CELL_CONTINUE, dialog.itemAt(PauseDialog.centerX(4), PauseDialog.centerY(4)));
+        assertEquals(PauseDialog.CELL_FRESH_EXIT, dialog.itemAt(PauseDialog.centerX(5), PauseDialog.centerY(5)));
+        assertEquals(PauseDialog.CELL_PHONE_PAD, dialog.itemAt(PauseDialog.centerX(6), PauseDialog.centerY(6)));
+        assertEquals(PauseDialog.CELL_PAD, dialog.itemAt(PauseDialog.centerX(7), PauseDialog.centerY(7)));
+        assertEquals("slot 2 placeholder hits nothing", -1,
+                dialog.itemAt(PauseDialog.centerX(2), PauseDialog.centerY(2)));
+        assertEquals("slot 8 placeholder hits nothing", -1,
+                dialog.itemAt(PauseDialog.centerX(8), PauseDialog.centerY(8)));
         assertEquals("outside the panel hits nothing", -1, dialog.itemAt(12f, 12f));
     }
 

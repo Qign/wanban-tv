@@ -102,15 +102,15 @@ public final class UiTokens {
         /** 遮罩基色：只按 §1.7 百分比使用。 */
         public static final int OVERLAY_SCRIM = 0xFF000000;
 
-        /** 回退色板 8 对：暗色作背景块、亮色作图标底（顺序固定，哈希取模用）。 */
+        /** 回退色板 8 对：低饱和暗色作背景块、柔和偏暗色作图标底（顺序固定，哈希取模用）。 */
         public static final int[] FALLBACK_PLATE = {
-                0xFF3D48B5, 0xFF5C3EA2, 0xFF1B7A63, 0xFF2A62C4,
-                0xFFB96A2E, 0xFF1B7A90, 0xFFA63E77, 0xFFB8473F,
+                0xFF262C3B, 0xFF2A283B, 0xFF243334, 0xFF242F3D,
+                0xFF35302A, 0xFF233338, 0xFF312933, 0xFF342B2B,
         };
-        /** 回退色板亮色（图标底），与 {@link #FALLBACK_PLATE} 一一对应。 */
+        /** 回退色板图标底：降饱和、偏暗的柔和色（白字对比度 ≥ 4.5），与 {@link #FALLBACK_PLATE} 一一对应。 */
         public static final int[] FALLBACK_ICON = {
-                0xFF7C8AFF, 0xFFA583EB, 0xFF2FB483, 0xFF6CA4F5,
-                0xFFF2AC5C, 0xFF4EBBD0, 0xFFEC82B4, 0xFFF09080,
+                0xFF56648C, 0xFF6B5E8C, 0xFF467265, 0xFF4C6D94,
+                0xFF8A6B4A, 0xFF46727F, 0xFF87607A, 0xFF8C605B,
         };
         /** 回退色板名称（与下标一一对应，供文档与测试核对）。 */
         public static final String[] FALLBACK_NAMES = {

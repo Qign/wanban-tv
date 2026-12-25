@@ -425,13 +425,14 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
     private boolean moveHome(int dy, int dx) {
         if (SettingsPage.isCategoryFocus(focus)) {
-            if (dx < 0 || dy == 0) return true;
+            /* 左栏按右键直接进入右侧第一行（修复 dy == 0 提前返回挡住右键的问题）。 */
             if (dx > 0) {
                 category = focus;
                 focus = SettingsPage.focusOfRow(0);
                 view.invalidate();
                 return true;
             }
+            if (dx < 0 || dy == 0) return true;
             int next = SettingsPage.movedCategory(category, dy);
             if (next != category) {
                 category = next;

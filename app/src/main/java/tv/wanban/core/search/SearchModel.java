@@ -1,30 +1,38 @@
 package tv.wanban.core.search;
 
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * v2 搜索页的纯逻辑（规范 §14.10 / DS-07）：关键词缓冲、最近搜索、匹配规则、A–Z 软键盘布局。
+ * 搜索页的纯逻辑：关键词缓冲、最近搜索、拼音首字母匹配、左侧多行软键盘布局与左右穿透映射。
  *
- * <p>不碰 Android，单测直接构造。匹配口径（规范 §14.9 待定项的本期落地）：
- * 对条目名称与字符串 id 做不区分大小写的子串匹配；拼音首字母 / 别名 / 模糊容错仍待拍板。
+ * <p>键盘布局（0.5.2.5 反馈 6）：左侧输入框 + 字母键区（7 列 × 4 行：A–G / H–N / O–U / V–Z），
+ * 「删除 / 清空 / 搜索」单独占第 5 行；「最近搜索」移到右侧竖排。
+ * 匹配口径：名称 / id 不区分大小写子串（空格分词 AND）之外，支持中文名称拼音首字母（如 tkdz 命中坦克大战）。
  */
 public final class SearchModel {
-    /** 最近搜索保留条数（稿面 4 枚）。 */
     public static final int RECENT_MAX = 4;
-    /** 首次使用（或最近为空）时的示例 chips（稿面 §14.10 原文）。 */
     public static final String[] DEFAULT_RECENT = {"贪吃蛇", "坦克大战", "音乐播放器", "俄罗斯方块"};
 
-    /** A–Z 26 键软键盘的键序；末行 3 个功能键：删除 / 清空 / 搜索。 */
+    /** 26 字母键 + 末行 3 个功能键：删除 / 清空 / 搜索。 */
     public static final int KEY_A = 0;
     public static final int KEY_DELETE = 26;
     public static final int KEY_CLEAR = 27;
     public static final int KEY_SEARCH = 28;
     public static final int KEY_COUNT = 29;
     public static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    /** 软键盘列数。 */
-    public static final int KEY_COLS = 10;
+    /** 字母区列数（7 列 × 4 行字母 + 1 行功能键）。 */
+    public static final int KEY_COLS = 7;
+
+    /* GB2312 一级字库按拼音排序的声母边界（啊芭擦搭蛾发噶哈击喀垃妈拿哦啪期然撒他挖昔压匝）。 */
+    private static final int[] PY_BOUNDARY = {
+            1601, 1637, 1833, 2078, 2274, 2302, 2433, 2594, 2787, 3106, 3212, 3472,
+            3635, 3722, 3730, 3858, 4027, 4086, 4391, 4558, 4684, 4925, 5249,
+    };
+    private static final String PY_LETTERS = "ABCDEFGHJKLMNOPQRSTWXYZ";
+    private static final Charset GB2312 = Charset.forName("GB2312");
 
     private String query = "";
     private final List<String> recent = new ArrayList<String>();
@@ -33,9 +41,6 @@ public final class SearchModel {
         for (String word : DEFAULT_RECENT) recent.add(word);
     }
 
-    /**
-     * 从落盘串恢复最近搜索（逗号分隔）；null / 空串 → 退回示例 chips。
-     */
     public static SearchModel fromStored(String stored) {
         SearchModel model = new SearchModel();
         if (stored == null || stored.isEmpty()) return model;
@@ -62,7 +67,6 @@ public final class SearchModel {
 
     public List<String> recent() { return recent; }
 
-    /** 成功打开某条结果后写入：去重、最近优先、上限 {@link #RECENT_MAX}。 */
     public void addRecent(String keyword) {
         String word = keyword == null ? "" : keyword.trim();
         if (word.isEmpty()) return;
@@ -95,19 +99,56 @@ public final class SearchModel {
     public boolean hasQuery() { return !query.trim().isEmpty(); }
 
     /**
-     * 匹配规则：条目的名称或 id 不区分大小写包含关键词（空格视为 AND 分片）。
+     * 匹配规则（空格分词 AND）：每个分片命中「名称 / id 子串」或「名称拼音首字母串」任一即可。
+     * 例：tkdz、tk 都能命中「坦克大战」，tank 命中名称或 id。
      */
     public static boolean matches(String name, String id, String rawQuery) {
         String q = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
         if (q.isEmpty()) return false;
-        String haystack = ((name == null ? "" : name) + "\n" + (id == null ? "" : id)).toLowerCase(Locale.ROOT);
+        String safeName = name == null ? "" : name;
+        String haystack = (safeName + "\n" + (id == null ? "" : id)).toLowerCase(Locale.ROOT);
+        String initials = null;
         for (String token : q.split("\\s+")) {
-            if (!token.isEmpty() && !haystack.contains(token)) return false;
+            if (token.isEmpty()) continue;
+            if (haystack.contains(token)) continue;
+            if (initials == null) initials = pinyinInitials(safeName);
+            if (!initials.contains(token)) return false;
         }
         return true;
     }
 
-    /** 软键盘第 i 个键的文案（A–Z / 删除 / 清空 / 搜索）。 */
+    /** 中文名称 → 小写拼音首字母串（非一级汉字处插空格分隔，避免跨字误拼）。 */
+    public static String pinyinInitials(String name) {
+        if (name == null || name.isEmpty()) return "";
+        StringBuilder out = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char ch = name.charAt(i);
+            if (ch >= 'A' && ch <= 'Z') out.append((char) (ch - 'A' + 'a'));
+            else if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) out.append(ch);
+            else {
+                char initial = pinyinInitialOf(ch);
+                out.append(initial > 0 ? Character.toLowerCase(initial) : ' ');
+            }
+        }
+        return out.toString();
+    }
+
+    /** 单个汉字的声母大写字母；非 GB2312 一级汉字返回 0。 */
+    public static char pinyinInitialOf(char ch) {
+        byte[] bytes = String.valueOf(ch).getBytes(GB2312);
+        if (bytes == null || bytes.length != 2) return 0;
+        int b0 = bytes[0] & 0xFF, b1 = bytes[1] & 0xFF;
+        if (b0 < 0xB0 || b0 > 0xD7 || b1 < 0xA1) return 0;
+        int code = (b0 - 160) * 100 + (b1 - 160);
+        if (code < PY_BOUNDARY[0]) return 0;
+        int idx = 0;
+        for (int i = 1; i < PY_BOUNDARY.length; i++) {
+            if (code < PY_BOUNDARY[i]) break;
+            idx = i;
+        }
+        return PY_LETTERS.charAt(idx);
+    }
+
     public static String keyLabel(int key) {
         if (key < 0 || key >= KEY_COUNT) return "";
         if (key < 26) return String.valueOf(ALPHABET.charAt(key));
@@ -116,48 +157,88 @@ public final class SearchModel {
         return "搜索";
     }
 
-    /** 键在软键盘里的列（0..9）与行（0..2）。 */
+    /** 键所在列：字母行 0..6（第 4 行 V–Z 为 0..4）；功能行 0..2。 */
     public static int keyCol(int key) {
-        if (key < 10) return key;
-        if (key < 20) return key - 10;
-        if (key < 26) return key - 20;
-        return 6 + (key - 26); // 删除 / 清空 / 搜索 → 第 6、7、8 列
+        if (key < 0 || key >= KEY_COUNT) return -1;
+        if (key < 26) return key % KEY_COLS;
+        return key - KEY_DELETE;
     }
 
+    /** 键所在行：字母 4 行（0..3）+ 功能键第 5 行（4）。 */
     public static int keyRow(int key) {
-        if (key < 10) return 0;
-        if (key < 20) return 1;
-        return 2;
+        if (key < 0) return 0;
+        if (key < 7) return 0;
+        if (key < 14) return 1;
+        if (key < 21) return 2;
+        if (key < 26) return 3;
+        return 4;
     }
 
-    /** 同行里第 col 列是否有键；没有返回 -1（末行只有 9 列）。 */
+    public static int rowFirstKey(int row) {
+        switch (row) {
+            case 0: return 0;
+            case 1: return 7;
+            case 2: return 14;
+            case 3: return 21;
+            case 4: return KEY_DELETE;
+            default: return -1;
+        }
+    }
+
+    public static int rowLastKey(int row) {
+        switch (row) {
+            case 0: return 6;
+            case 1: return 13;
+            case 2: return 20;
+            case 3: return 25;
+            case 4: return KEY_SEARCH;
+            default: return -1;
+        }
+    }
+
     public static int keyAt(int row, int col) {
-        if (col < 0 || col >= KEY_COLS) return -1;
-        if (row == 0) return col;
-        if (row == 1) return 10 + col;
-        if (row == 2) return col <= 5 ? 20 + col : (col <= 8 ? 26 + (col - 6) : -1);
+        if (col < 0) return -1;
+        if (row >= 0 && row <= 2) return col < KEY_COLS ? row * KEY_COLS + col : -1;
+        if (row == 3) return col < 5 ? 21 + col : -1;
+        if (row == 4) return col < 3 ? KEY_DELETE + col : -1;
         return -1;
     }
 
     /**
-     * 软键盘方向移动：返回新键号；到边界返回原值。
-     * 第 0 行再按上由调用方决定是否回到最近搜索 chips。
+     * 键盘内部方向移动（边界停住；左右穿透与右侧最近搜索跨区由调用方结合 chips 数处理）。
      */
     public static int moveKey(int key, int dx, int dy) {
         if (key < 0 || key >= KEY_COUNT) return key;
         int row = keyRow(key), col = keyCol(key);
-        int nr = row + dy, nc = col + dx;
-        if (dy != 0) {
-            if (nr < 0 || nr > 2) return key;
-            int target = keyAt(nr, nc);
-            if (target < 0 && nr == 2) target = keyAt(2, 8); // 9 列末行 → 落到最后一格
+        if (dx != 0) {
+            int target = keyAt(row, col + dx);
             return target < 0 ? key : target;
         }
-        if (dx != 0) {
-            int target = keyAt(row, nc);
-            if (target < 0 && row == 2 && nc >= 9) target = KEY_SEARCH;
+        if (dy != 0) {
+            int nr = row + dy;
+            if (nr < 0 || nr > 4) return key;
+            if (nr == 4) return keyAt(4, col * 3 / 7);
+            if (nr == 3) {
+                int lc = row == 4 ? (col == 0 ? 0 : (col == 1 ? 2 : 4)) : Math.min(col, 4);
+                return keyAt(3, lc);
+            }
+            int target = keyAt(nr, col);
             return target < 0 ? key : target;
         }
         return key;
+    }
+
+    /** 从字母键按右穿透到右侧「最近搜索」的目标下标；无最近项返回 -1。 */
+    public static int chipForKey(int key, int chipCount) {
+        if (chipCount <= 0) return -1;
+        if (key >= KEY_DELETE) return 0;
+        return Math.min(keyRow(key), chipCount - 1);
+    }
+
+    /** 从右侧「最近搜索」按左穿透回键盘对应字母行末键（与 chipForKey 互逆）。 */
+    public static int keyForChip(int chipIndex, int chipCount) {
+        if (chipCount <= 0) return KEY_A;
+        int row = Math.max(0, Math.min(3, chipIndex));
+        return rowLastKey(row);
     }
 }

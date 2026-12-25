@@ -284,6 +284,8 @@ public final class ArcadeView extends View {
     private boolean searchResultsMode;
     /** 输入态：0..chips-1 是最近搜索，其后为软键盘键 0..28；结果态：结果卡下标。 */
     private int searchFocus;
+    /** 输入态最近停留的键盘键，从结果态 Back 回来时回到该键。 */
+    private int searchLastKey = SearchModel.KEY_A;
     private final java.util.List<String> searchInstalledMatches = new java.util.ArrayList<String>();
     private final java.util.List<String> searchMarketMatches = new java.util.ArrayList<String>();
     private String searchScopeText = "";
@@ -401,6 +403,10 @@ public final class ArcadeView extends View {
         hallFocus = new HallFocusModel(hall, new HallFocusModel.Host() {
             @Override public int tabAt(float x, float y) { return hallTabAt(x, y); }
             @Override public boolean searchAt(float x, float y) { return hallSearchAt(x, y); }
+            @Override public boolean sourceButtonAt(float x, float y) {
+                return hall.tab() == HallModel.TAB_MARKET && marketSourceButtonAt(x, y);
+            }
+            @Override public void activateSourceButton() { openMarketPicker(); }
             @Override public int sourceTabAt(float x, float y) { return marketSourceTabAt(x, y); }
             @Override public int sourceTabCount() {
                 MarketLayout.Tab[] tabs = currentSourceTabs();
@@ -415,6 +421,7 @@ public final class ArcadeView extends View {
                 if (hall.tab() == HallModel.TAB_MARKET && !hall.tabFocused()
                         && currentSourceTabs() != null && hall.sourceTab() != appliedSourceTab) {
                     applyMarketPlan();
+                    menuScroll = 0f;
                 }
                 selected = hall.cardIndex();
                 invalidate();
@@ -650,7 +657,9 @@ public final class ArcadeView extends View {
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
             float left = navItemLeft(i), w = navItemWidth(i);
             boolean on = hall.tab() == i;
-            boolean focused = on && hall.tabFocused() && !hall.searchFocused();
+            /* 反馈 1：焦点框跟着 focusedTab 走，当前页面下划线只留在 hall.tab() 上。 */
+            boolean focused = hall.tabFocused() && !hall.searchFocused() && hall.focusedTab() == i;
+            boolean highlight = on || focused;
             if (focused) {
                 float focusLeft = left - pad, focusTop = (TOPBAR_H - TOPBAR_SEARCH_H) / 2f;
                 float focusRight = left + w + pad, focusBottom = focusTop + TOPBAR_SEARCH_H;
@@ -666,9 +675,9 @@ public final class ArcadeView extends View {
                         UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
                 p.setStyle(Paint.Style.FILL);
             }
-            text(c, HallModel.title(i), left, barBaseline(on ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE),
-                    on ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE,
-                    on ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, on ? 600 : 500);
+            text(c, HallModel.title(i), left, barBaseline(highlight ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE),
+                    highlight ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE,
+                    highlight ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, highlight ? 600 : 500);
             if (on) {
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(Colors.BRAND_PRIMARY);
@@ -748,9 +757,9 @@ public final class ArcadeView extends View {
         for (int i = 0; i < tabs.length; i++) {
             float x = CONTENT_LEFT + i * (SOURCE_TAB_W + SOURCE_TAB_GAP);
             boolean selected = i == hall.sourceTab();
-            boolean focused = selected && hall.sourceTabFocused();
+            boolean focused = hall.sourceTabFocused() && i == hall.focusedSourceTab();
             p.setStyle(Paint.Style.FILL);
-            p.setColor(selected ? Colors.BRAND_PRIMARY : Colors.BG_SURFACE_ALT);
+            p.setColor(selected ? Colors.BRAND_PRIMARY : (focused ? Colors.BG_SELECTED : Colors.BG_SURFACE_ALT));
             c.drawRoundRect(x, y, x + SOURCE_TAB_W, y + SOURCE_TAB_H, UiTokens.Shape.PILL,
                     UiTokens.Shape.PILL, p);
             if (!selected) {
@@ -772,7 +781,7 @@ public final class ArcadeView extends View {
             UiTokens.TypeToken type = selected ? SOURCE_TAB_TYPE.withWeight(600) : SOURCE_TAB_TYPE;
             textCenteredAt(c, tabs[i].label, x + SOURCE_TAB_W / 2f,
                     y + (SOURCE_TAB_H - type.lineHeight()) / 2f + type.baseline(0f),
-                    type, selected ? Colors.BG_BASE : Colors.TEXT_SECONDARY, type.weight);
+                    type, selected ? Colors.BG_BASE : (focused ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY), type.weight);
         }
     }
 
@@ -861,57 +870,62 @@ public final class ArcadeView extends View {
         c.drawRect(CONTENT_LEFT, PAGE_LINE_Y, CONTENT_RIGHT, PAGE_LINE_Y + PAGE_LINE_H, p);
     }
 
-    /* 页头按钮几何（画板 px）：y=142 高 56；源按钮右缘 1648、配置按钮右缘 1792。 */
+    /* 页头源切换按钮几何（画板 px）：y=142 高 56，右缘对齐内容区右缘 1792（配置按钮已按反馈 3 移除）。 */
     private static final float HEAD_BTN_Y = 142f * BOARD_TO_DESIGN;
     private static final float HEAD_BTN_H = 56f * BOARD_TO_DESIGN;
-    private static final float HEAD_BTN_SRC_RIGHT = 1648f * BOARD_TO_DESIGN;
+    private static final float HEAD_BTN_SRC_RIGHT = 1792f * BOARD_TO_DESIGN;
     private static final float HEAD_BTN_SRC_MIN_W = 260f * BOARD_TO_DESIGN;
     private static final float HEAD_BTN_SRC_MAX_W = 420f * BOARD_TO_DESIGN;
-    private static final float HEAD_BTN_CFG_RIGHT = 1792f * BOARD_TO_DESIGN;
-    private static final float HEAD_BTN_CFG_W = 132f * BOARD_TO_DESIGN;
     private static final UiTokens.TypeToken HEAD_BTN_TYPE = UiTokens.Type.TV_LABEL_M;
 
-    /** 市场页头两个按钮（§14.10）：`市场源：X ▾`（260×56，源名长时加宽）+ `配置`（132×56）。 */
+    /** 市场页头源切换按钮：`市场源：X ▾`（260×56，源名长时加宽，上限 420），右对齐内容区右缘。 */
     private void drawMarketHeadButtons(Canvas c) {
+        String label = "市场源：" + marketSourceName() + " ▾";
+        float srcW = marketSourceBtnWidth();
+        float srcX = HEAD_BTN_SRC_RIGHT - srcW;
+        drawHeadButton(c, srcX, srcW, label, hall.sourceButtonFocused());
+        marketSourceBtnLeft = srcX;
+        marketSourceBtnW = srcW;
+    }
+
+    private float marketSourceBtnWidth() {
         String label = "市场源：" + marketSourceName() + " ▾";
         p.setTextSize(HEAD_BTN_TYPE.size());
         p.setTypeface(HEAD_BTN_TYPE.typeface());
         float need = p.measureText(label) + 40f * BOARD_TO_DESIGN;
-        float srcW = Math.max(HEAD_BTN_SRC_MIN_W, Math.min(HEAD_BTN_SRC_MAX_W, need));
-        float srcX = HEAD_BTN_SRC_RIGHT - srcW;
-        drawHeadButton(c, srcX, srcW, label);
-        drawHeadButton(c, HEAD_BTN_CFG_RIGHT - HEAD_BTN_CFG_W, HEAD_BTN_CFG_W, "配置");
-        marketSourceBtnLeft = srcX;
-        marketSourceBtnW = srcW;
+        return Math.max(HEAD_BTN_SRC_MIN_W, Math.min(HEAD_BTN_SRC_MAX_W, need));
     }
 
     /* 最近一次绘制得到的源按钮几何（Canvas 单位），供命中判定复用。 */
     private float marketSourceBtnLeft = HEAD_BTN_SRC_RIGHT - HEAD_BTN_SRC_MIN_W;
     private float marketSourceBtnW = HEAD_BTN_SRC_MIN_W;
 
-    private void drawHeadButton(Canvas c, float x, float w, String label) {
+    private void drawHeadButton(Canvas c, float x, float w, String label, boolean focused) {
         float y = HEAD_BTN_Y, h = HEAD_BTN_H, r = UiTokens.Shape.HEADER_BUTTON;
         p.setStyle(Paint.Style.FILL);
-        p.setColor(Colors.BG_SURFACE);
+        p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_SURFACE);
         c.drawRoundRect(x, y, x + w, y + h, r, r, p);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1f);
-        p.setColor(Colors.BORDER_OUTLINE);
-        c.drawRoundRect(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f, r, r, p);
+        p.setStrokeWidth(focused ? FOCUS_STROKE : 1f);
+        p.setColor(focused ? Colors.BRAND_PRIMARY : Colors.BORDER_OUTLINE);
+        c.drawRoundRect(x - (focused ? FOCUS_STROKE / 2f : -0.5f), y - (focused ? FOCUS_STROKE / 2f : -0.5f),
+                x + w + (focused ? FOCUS_STROKE / 2f : -0.5f), y + h + (focused ? FOCUS_STROKE / 2f : -0.5f), r, r, p);
         p.setStyle(Paint.Style.FILL);
         p.setTextSize(HEAD_BTN_TYPE.size());
         p.setTypeface(HEAD_BTN_TYPE.typeface());
         float tw = p.measureText(label);
         text(c, label, x + (w - tw) / 2f,
                 y + (h - HEAD_BTN_TYPE.lineHeight()) / 2f + HEAD_BTN_TYPE.baseline(0f),
-                HEAD_BTN_TYPE, Colors.TEXT_SECONDARY, 500);
+                HEAD_BTN_TYPE, focused ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, focused ? 600 : 500);
     }
 
     /** 页头源按钮命中（含滚动偏移；只有页头还在屏幕内才可能命中）。 */
     private boolean marketSourceButtonAt(float x, float y) {
         float yy = y + menuScroll;
         if (yy < HEAD_BTN_Y || yy > HEAD_BTN_Y + HEAD_BTN_H) return false;
-        return x >= marketSourceBtnLeft && x <= marketSourceBtnLeft + marketSourceBtnW;
+        float w = marketSourceBtnWidth();
+        float left = HEAD_BTN_SRC_RIGHT - w;
+        return x >= left && x <= left + w;
     }
 
     /* ---------------- 市场源切换弹层（§13.4 单按钮 + 弹层，v2 样式） ---------------- */
@@ -942,10 +956,11 @@ public final class ArcadeView extends View {
         java.util.List<String> ids = marketSourceIds();
         marketPickerOpen = true;
         marketPickerIndex = Math.max(0, ids.indexOf(marketSourceId == null ? MarketLayout.ALL : marketSourceId));
+        hall.setSourceButtonFocused(true);
         invalidate();
     }
 
-    /** 选中源：落盘、回顶、重建市场分节（源页签回到第一个页签）。 */
+    /** 选中源：落盘、回顶、重建市场分节（源页签回到第一个页签），焦点留在源切换按钮。 */
     private void applyMarketSource(String id) {
         marketSourceId = id == null ? MarketLayout.ALL : id;
         prefs.edit().putString("market_source", marketSourceId).apply();
@@ -954,6 +969,7 @@ public final class ArcadeView extends View {
         hall.setMarketTabs(null, 0);
         hall.setCardIndex(0);
         hallRefresh();
+        hall.setSourceButtonFocused(true);
         invalidate();
     }
 
@@ -1024,10 +1040,68 @@ public final class ArcadeView extends View {
         java.util.List<String> ids = marketSourceIds();
         float top = pickerTop(ids.size());
         float left = pickerLeft();
-        if (x < left || x > left + PICKER_W) { marketPickerOpen = false; invalidate(); return; }
+        if (x < left || x > left + PICKER_W) {
+            marketPickerOpen = false;
+            hall.setSourceButtonFocused(true);
+            invalidate();
+            return;
+        }
         int row = (int) Math.floor((y - (top + PICKER_HEAD)) / PICKER_ROW_H);
-        if (row < 0 || row >= ids.size()) { marketPickerOpen = false; invalidate(); return; }
+        if (row < 0 || row >= ids.size()) {
+            marketPickerOpen = false;
+            hall.setSourceButtonFocused(true);
+            invalidate();
+            return;
+        }
         applyMarketSource(ids.get(row));
+    }
+
+    /** 遥控器/键盘在源切换弹层内导航：上下循环选源，OK 应用并回焦点到源切换按钮，Back 只关弹层。 */
+    private boolean handleMarketPickerKey(int keyCode, KeyEvent event) {
+        boolean repeat = event != null && event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (!repeat) {
+                marketPickerOpen = false;
+                hall.setSourceButtonFocused(true);
+                invalidate();
+            }
+            return true;
+        }
+        java.util.List<String> ids = marketSourceIds();
+        int n = ids.size();
+        if (n <= 0) { marketPickerOpen = false; invalidate(); return true; }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (!repeat) {
+                int delta = keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
+                marketPickerIndex = ((marketPickerIndex + delta) % n + n) % n;
+                invalidate();
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (!repeat) applyMarketSource(ids.get(marketPickerIndex));
+            return true;
+        }
+        return true; /* 其余按键一律由模态弹层吃掉，不穿透到背后卡片 */
+    }
+
+    /** 源切换弹层悬停：只更新弹层内高亮行，不让背后大厅模型移动焦点。 */
+    private boolean handleMarketPickerHover(float x, float y) {
+        java.util.List<String> ids = marketSourceIds();
+        float top = pickerTop(ids.size());
+        float left = pickerLeft();
+        int row = -1;
+        if (x >= left && x <= left + PICKER_W) {
+            int r = (int) Math.floor((y - (top + PICKER_HEAD)) / PICKER_ROW_H);
+            if (r >= 0 && r < ids.size()) row = r;
+        }
+        if (row >= 0 && row != marketPickerIndex) {
+            marketPickerIndex = row;
+            invalidate();
+        }
+        updatePointerIcon(row >= 0);
+        return true;
     }
 
     /** 页头右侧辅助文案（§14.7：市场 = 共 N 款内容 · 下载后进入「我的」；「我的」不显示数量）。 */
@@ -1087,7 +1161,8 @@ public final class ArcadeView extends View {
      * 状态只留：可更新 12px 红点、下载中底部 200×5 进度条、失败 20px 红底 !。
      */
     private void drawUnifiedCard(Canvas c, int index, String gameId) {
-        boolean focus = !hall.tabFocused() && !hall.sourceTabFocused() && hall.cardIndex() == index;
+        boolean focus = !hall.tabFocused() && !hall.sourceTabFocused()
+                && !hall.sourceButtonFocused() && hall.cardIndex() == index;
         float x = hall.cardX(index);
         float y = hall.cardY(index) - (focus ? FOCUS_LIFT : 0f);
         drawUnifiedCardAt(c, gameId, x, y, focus);
@@ -1320,7 +1395,7 @@ public final class ArcadeView extends View {
      * v2 搜索页（§14.10 / DS-07）：输入态 / 结果态 / 空态
      * ===================================================================== */
 
-    /** 进入搜索页：重置输入、焦点落最近搜索第 1 项（无最近项时落字母键 A）。 */
+    /** 进入搜索页：重置输入，焦点默认落左侧键盘首键 A（无右侧最近项时同样可立即输入）。 */
     private void openSearchPage() {
         if (searchModel == null) {
             searchModel = SearchModel.fromStored(prefs.getString("search_recent", ""));
@@ -1331,7 +1406,8 @@ public final class ArcadeView extends View {
         searchOpen = true;
         searchResultsMode = false;
         int chips = searchModel.recent().size();
-        searchFocus = chips > 0 ? 0 : chips + SearchModel.KEY_A;
+        searchLastKey = SearchModel.KEY_A;
+        searchFocus = chips + SearchModel.KEY_A;
         searchRefreshMatches();
         invalidate();
     }
@@ -1428,7 +1504,7 @@ public final class ArcadeView extends View {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
-                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
             if (!repeat) searchActivate();
             return true;
         }
@@ -1465,13 +1541,21 @@ public final class ArcadeView extends View {
         if (searchResultsMode) {
             searchResultsMode = false;
             int chips = searchChipCount();
-            searchFocus = chips + (searchModel.hasQuery() ? 0 : SearchModel.KEY_CLEAR);
+            int key = (searchLastKey >= 0 && searchLastKey < SearchModel.KEY_COUNT)
+                    ? searchLastKey : SearchModel.KEY_A;
+            searchFocus = chips + key;
             invalidate();
             return;
         }
         closeSearchPage();
     }
 
+    /**
+     * 输入态方向移动（反馈 6）：
+     * - 键盘区 7 列多行自由移动，功能键「删除 / 清空 / 搜索」单独一行；
+     * - 左右穿透：字母行首按左绕到本行末键；行末按右穿透到右侧「最近搜索」对应行（无最近项则本行环绕）；
+     * - 最近搜索列按左穿透回键盘对应行末键，按右穿透回键盘对应行首键，上下在最近项内移动。
+     */
     private void searchMove(int dx, int dy) {
         if (searchResultsMode) {
             searchMoveResult(dx, dy);
@@ -1479,26 +1563,46 @@ public final class ArcadeView extends View {
         }
         int chips = searchChipCount();
         if (searchFocus < chips) {
-            /* 最近搜索 chips 行。 */
-            if (dx != 0) {
-                int next = Math.max(0, Math.min(chips - 1, searchFocus + dx));
-                if (next != searchFocus) { searchFocus = next; invalidate(); }
-            } else if (dy > 0) {
-                searchFocus = chips + SearchModel.KEY_A;
-                invalidate();
+            if (dy != 0) {
+                searchFocus = Math.max(0, Math.min(chips - 1, searchFocus + dy));
+            } else if (dx < 0) {
+                int key = SearchModel.keyForChip(searchFocus, chips);
+                searchLastKey = key;
+                searchFocus = chips + key;
+            } else if (dx > 0) {
+                int row = Math.max(0, Math.min(3, searchFocus));
+                int key = SearchModel.rowFirstKey(row);
+                searchLastKey = key;
+                searchFocus = chips + key;
             }
-            return;
-        }
-        int key = searchFocus - chips;
-        if (dy < 0 && SearchModel.keyRow(key) == 0 && chips > 0) {
-            int chip = Math.min(SearchModel.keyCol(key), chips - 1);
-            searchFocus = chip;
             invalidate();
             return;
         }
-        int next = SearchModel.moveKey(key, dx, dy);
-        if (next != key) {
-            searchFocus = chips + next;
+        int key = searchFocus - chips;
+        if (key < 0 || key >= SearchModel.KEY_COUNT) key = SearchModel.KEY_A;
+        int row = SearchModel.keyRow(key);
+        int nextKey;
+        if (dx < 0) {
+            nextKey = SearchModel.keyCol(key) == 0 ? SearchModel.rowLastKey(row)
+                    : SearchModel.moveKey(key, -1, 0);
+        } else if (dx > 0) {
+            if (key == SearchModel.rowLastKey(row) && chips > 0) {
+                int chip = SearchModel.chipForKey(key, chips);
+                if (chip >= 0) {
+                    searchLastKey = key;
+                    searchFocus = chip;
+                    invalidate();
+                    return;
+                }
+            }
+            nextKey = key == SearchModel.rowLastKey(row) ? SearchModel.rowFirstKey(row)
+                    : SearchModel.moveKey(key, 1, 0);
+        } else {
+            nextKey = SearchModel.moveKey(key, 0, dy);
+        }
+        if (nextKey != key || searchFocus != chips + nextKey) {
+            searchLastKey = nextKey;
+            searchFocus = chips + nextKey;
             invalidate();
         }
     }
@@ -1594,6 +1698,7 @@ public final class ArcadeView extends View {
             searchAfterQueryEdit();
         } else if (key == SearchModel.KEY_SEARCH) {
             if (searchModel.hasQuery()) {
+                searchLastKey = key;
                 searchResultsMode = true;
                 searchFocus = 0;
                 searchRefreshMatches();
@@ -1604,23 +1709,59 @@ public final class ArcadeView extends View {
 
     /* ---------------- 搜索页触摸（点击 chip / 键 / 结果卡） ---------------- */
 
+    private static final float SEARCH_LEFT_W = 1056f * BOARD_TO_DESIGN;
+    private static final float SEARCH_KB_Y = 332f * BOARD_TO_DESIGN;
+    private static final float SEARCH_KEY_H = 80f * BOARD_TO_DESIGN;
+    private static final float SEARCH_STEP_Y = 92f * BOARD_TO_DESIGN;
+    private static final float SEARCH_GAP_X = 12f * BOARD_TO_DESIGN;
+    private static final float SEARCH_FN_GAP_X = 16f * BOARD_TO_DESIGN;
+    private static final float SEARCH_RECENT_X = 1232f * BOARD_TO_DESIGN;
+    private static final float SEARCH_RECENT_W = 560f * BOARD_TO_DESIGN;
+
+    private float searchKeyW(int key) {
+        if (key >= SearchModel.KEY_DELETE) return (SEARCH_LEFT_W - 2f * SEARCH_FN_GAP_X) / 3f;
+        return (SEARCH_LEFT_W - (SearchModel.KEY_COLS - 1) * SEARCH_GAP_X) / SearchModel.KEY_COLS;
+    }
+
+    private float searchKeyLeft(int key) {
+        float w = searchKeyW(key);
+        float gap = key >= SearchModel.KEY_DELETE ? SEARCH_FN_GAP_X : SEARCH_GAP_X;
+        return CONTENT_LEFT + SearchModel.keyCol(key) * (w + gap);
+    }
+
+    private float searchKeyTop(int key) {
+        return SEARCH_KB_Y + SearchModel.keyRow(key) * SEARCH_STEP_Y;
+    }
+
+    private float searchChipLeft() { return SEARCH_RECENT_X; }
+
+    private float searchChipTop(int chip) { return SEARCH_KB_Y + chip * SEARCH_STEP_Y; }
+
+    private int searchChipAt(float x, float y) {
+        int chips = searchChipCount();
+        float left = searchChipLeft();
+        if (x < left || x > left + SEARCH_RECENT_W) return -1;
+        for (int i = 0; i < chips; i++) {
+            float top = searchChipTop(i);
+            if (y >= top && y <= top + SEARCH_KEY_H) return i;
+        }
+        return -1;
+    }
+
     private boolean handleSearchTouch(MotionEvent event, float x, float y) {
         if (event.getActionMasked() != MotionEvent.ACTION_UP) return true;
         if (!searchResultsMode) {
             int chips = searchChipCount();
-            for (int i = 0; i < chips; i++) {
-                float left = CONTENT_LEFT + i * (180f + 16f) * BOARD_TO_DESIGN;
-                float top = 400f * BOARD_TO_DESIGN;
-                if (x >= left && x <= left + 180f * BOARD_TO_DESIGN
-                        && y >= top && y <= top + 56f * BOARD_TO_DESIGN) {
-                    searchFocus = i;
-                    searchActivate();
-                    return true;
-                }
+            int chip = searchChipAt(x, y);
+            if (chip >= 0) {
+                searchFocus = chip;
+                searchActivate();
+                return true;
             }
             int key = searchKeyAt(x, y);
             if (key >= 0) {
                 searchFocus = chips + key;
+                searchLastKey = key;
                 searchActivate();
             }
             return true;
@@ -1639,30 +1780,12 @@ public final class ArcadeView extends View {
     }
 
     private int searchKeyAt(float x, float y) {
-        float kx0 = CONTENT_LEFT, ky0 = 504f * BOARD_TO_DESIGN;
-        float kh = 84f * BOARD_TO_DESIGN;
         for (int key = 0; key < SearchModel.KEY_COUNT; key++) {
-            float left = kx0 + searchKeyX(key);
-            float top = ky0 + SearchModel.keyRow(key) * 96f * BOARD_TO_DESIGN;
+            float left = searchKeyLeft(key), top = searchKeyTop(key);
             if (x >= left && x <= left + searchKeyW(key)
-                    && y >= top && y <= top + kh) return key;
+                    && y >= top && y <= top + SEARCH_KEY_H) return key;
         }
         return -1;
-    }
-
-    /** 键的 x 偏移（Canvas 相对键盘容器左缘）。 */
-    private float searchKeyX(int key) {
-        int col = SearchModel.keyCol(key);
-        float unit = 155.6f * BOARD_TO_DESIGN, gap = 12f * BOARD_TO_DESIGN;
-        if (key < 26) return col * (unit + gap);
-        /* 末行：6 个字母后接 删除 / 清空 / 搜索（211.47 宽）。 */
-        float afterLetters = 6f * (unit + gap);
-        return afterLetters + (col - 6) * (211.47f * BOARD_TO_DESIGN + gap);
-    }
-
-    private float searchKeyW(int key) {
-        float unit = 155.6f * BOARD_TO_DESIGN;
-        return key < 26 ? unit : (key == SearchModel.KEY_SEARCH ? 211.46f * BOARD_TO_DESIGN : 211.47f * BOARD_TO_DESIGN);
     }
 
     /* ---------------- 搜索页绘制 ---------------- */
@@ -1685,7 +1808,8 @@ public final class ArcadeView extends View {
 
     private void drawSearchField(Canvas c) {
         float fx = CONTENT_LEFT, fy = 220f * BOARD_TO_DESIGN;
-        float fw = UiTokens.CONTENT_W, fh = 88f * BOARD_TO_DESIGN, r = UiTokens.Shape.CARD;
+        float fw = searchResultsMode ? UiTokens.CONTENT_W : SEARCH_LEFT_W;
+        float fh = 88f * BOARD_TO_DESIGN, r = UiTokens.Shape.CARD;
         p.setStyle(Paint.Style.FILL);
         p.setColor(Colors.BG_SURFACE);
         c.drawRoundRect(fx, fy, fx + fw, fy + fh, r, r, p);
@@ -1700,7 +1824,7 @@ public final class ArcadeView extends View {
         float base = fy + (fh - bodyType.lineHeight()) / 2f + bodyType.baseline(0f);
         String q = searchModel == null ? "" : searchModel.query();
         if (q.isEmpty()) {
-            text(c, "搜索已安装与市场的应用、游戏", tx, base, bodyType, Colors.TEXT_MUTED, 400);
+            text(c, "搜索应用与游戏（支持拼音首字母）", tx, base, bodyType, Colors.TEXT_MUTED, 400);
         } else {
             text(c, q, tx, base, bodyType, Colors.TEXT_PRIMARY, 400);
             p.setTextSize(bodyType.size());
@@ -1712,76 +1836,94 @@ public final class ArcadeView extends View {
                     tx + tw + 8f * BOARD_TO_DESIGN,
                     fy + (fh + 40f * BOARD_TO_DESIGN) / 2f, 1f, 1f, p);
         }
+        /* 输入框右端常驻首字母提示（仅在输入态放得下时绘制）。 */
+        if (!searchResultsMode) {
+            UiTokens.TypeToken tipType = UiTokens.Type.TV_BODY_S;
+            String tip = "支持首字母，如 tkdz";
+            p.setTextSize(tipType.size());
+            p.setTypeface(tipType.typeface());
+            float tw = p.measureText(tip);
+            if (q.isEmpty()) {
+                text(c, tip, fx + fw - tw - 32f * BOARD_TO_DESIGN, base,
+                        tipType, Colors.TEXT_TERTIARY, 400);
+            }
+        }
     }
 
     private void drawSearchInput(Canvas c) {
         int chips = searchChipCount();
         UiTokens.TypeToken secType = UiTokens.Type.TV_TITLE_M.withWeight(700);
-        text(c, "最近搜索", CONTENT_LEFT, secType.baseline(344f * BOARD_TO_DESIGN),
+        float headBoxTop = 220f * BOARD_TO_DESIGN, headBoxH = 88f * BOARD_TO_DESIGN;
+        text(c, "最近搜索", searchChipLeft(),
+                headBoxTop + (headBoxH - secType.lineHeight()) / 2f + secType.baseline(0f),
                 secType, Colors.TEXT_PRIMARY, 700);
+        float left = searchChipLeft(), w = SEARCH_RECENT_W, h = SEARCH_KEY_H, r = UiTokens.Shape.GRID_CELL;
         for (int i = 0; i < chips; i++) {
-            float left = CONTENT_LEFT + i * (180f + 16f) * BOARD_TO_DESIGN;
-            float top = 400f * BOARD_TO_DESIGN, w = 180f * BOARD_TO_DESIGN, h = 56f * BOARD_TO_DESIGN;
+            float top = searchChipTop(i);
             boolean focused = searchFocus == i;
             p.setStyle(Paint.Style.FILL);
             p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_SURFACE_ALT);
-            c.drawRoundRect(left, top, left + w, top + h, UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            c.drawRoundRect(left, top, left + w, top + h, r, r, p);
             if (focused) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(FOCUS_STROKE);
                 p.setColor(Colors.BRAND_PRIMARY);
                 c.drawRoundRect(left - FOCUS_STROKE / 2f, top - FOCUS_STROKE / 2f,
-                        left + w + FOCUS_STROKE / 2f, top + h + FOCUS_STROKE / 2f,
-                        UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+                        left + w + FOCUS_STROKE / 2f, top + h + FOCUS_STROKE / 2f, r, r, p);
             } else {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(1f);
                 p.setColor(Colors.BORDER_OUTLINE);
-                c.drawRoundRect(left + 0.5f, top + 0.5f, left + w - 0.5f, top + h - 0.5f,
-                        UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+                c.drawRoundRect(left + 0.5f, top + 0.5f, left + w - 0.5f, top + h - 0.5f, r, r, p);
             }
             p.setStyle(Paint.Style.FILL);
-            UiTokens.TypeToken chipType = UiTokens.Type.TV_LABEL_M;
-            String label = fitTextTypeface(searchModel.recent().get(i), chipType, w - 24f * BOARD_TO_DESIGN);
-            textCenteredAt(c, label, left + w / 2f,
+            UiTokens.TypeToken chipType = UiTokens.Type.TV_BODY_M;
+            String label = fitTextTypeface(searchModel.recent().get(i), chipType, w - 48f * BOARD_TO_DESIGN);
+            text(c, label, left + 24f * BOARD_TO_DESIGN,
                     top + (h - chipType.lineHeight()) / 2f + chipType.baseline(0f),
                     chipType, focused ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, focused ? 600 : 500);
         }
+        if (chips == 0) {
+            text(c, "暂无最近搜索", left, searchChipTop(0) + h / 2f + 8f,
+                    UiTokens.Type.TV_BODY_S, Colors.TEXT_MUTED, 400);
+        }
+        /* 与「删除 / 清空 / 搜索」同一行高度的右侧操作提示。 */
+        UiTokens.TypeToken subHint = UiTokens.Type.TV_BODY_S;
+        float hintBoxTop = SEARCH_KB_Y + 4 * SEARCH_STEP_Y;
+        text(c, "Enter 搜索 · ← 返回键盘", left + 8f * BOARD_TO_DESIGN,
+                hintBoxTop + (h - subHint.lineHeight()) / 2f + subHint.baseline(0f),
+                subHint, Colors.TEXT_MUTED, 400);
+
         drawSearchKeyboard(c);
         UiTokens.TypeToken hintType = UiTokens.Type.TV_BODY_S;
-        textCenteredAt(c, "方向键 移动焦点 · Enter 输入 · Back 收起键盘", W / 2f,
+        textCenteredAt(c, "方向键 移动焦点 · ←/→ 穿透最近搜索 · Enter 确认 · Back 返回", W / 2f,
                 hintType.baseline(806f * BOARD_TO_DESIGN), hintType, Colors.TEXT_MUTED, 400);
     }
 
     private void drawSearchKeyboard(Canvas c) {
-        float kx0 = CONTENT_LEFT, ky0 = 504f * BOARD_TO_DESIGN;
-        float kh = 84f * BOARD_TO_DESIGN, rad = UiTokens.Shape.GRID_CELL;
+        float kh = SEARCH_KEY_H, rad = UiTokens.Shape.GRID_CELL;
         int chips = searchChipCount();
         for (int key = 0; key < SearchModel.KEY_COUNT; key++) {
-            float left = kx0 + searchKeyX(key);
-            float top = ky0 + SearchModel.keyRow(key) * 96f * BOARD_TO_DESIGN;
-            float w = searchKeyW(key);
+            float left = searchKeyLeft(key), top = searchKeyTop(key), w = searchKeyW(key);
             boolean focused = searchFocus == chips + key;
             boolean primary = key == SearchModel.KEY_SEARCH;
-            boolean fn = key >= 26;
+            boolean fn = key >= SearchModel.KEY_DELETE;
+            p.setStyle(Paint.Style.FILL);
             if (primary) {
-                p.setStyle(Paint.Style.FILL);
                 p.setColor(Colors.BRAND_PRIMARY);
             } else if (fn) {
-                p.setStyle(Paint.Style.FILL);
                 p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_SURFACE_ALT);
             } else {
-                p.setStyle(Paint.Style.FILL);
                 p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_ELEVATED);
             }
             c.drawRoundRect(left, top, left + w, top + kh, rad, rad, p);
             if (focused) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(FOCUS_STROKE);
-                p.setColor(Colors.BRAND_PRIMARY);
+                p.setColor(primary ? Colors.TEXT_PRIMARY : Colors.BRAND_PRIMARY);
                 c.drawRoundRect(left - FOCUS_STROKE / 2f, top - FOCUS_STROKE / 2f,
                         left + w + FOCUS_STROKE / 2f, top + kh + FOCUS_STROKE / 2f, rad, rad, p);
-            } else if (fn && !primary) {
+            } else if (fn) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(1f);
                 p.setColor(Colors.BORDER_OUTLINE);
@@ -1789,7 +1931,7 @@ public final class ArcadeView extends View {
             }
             p.setStyle(Paint.Style.FILL);
             UiTokens.TypeToken type = fn ? UiTokens.Type.TV_LABEL_M : UiTokens.Type.TV_TITLE_S.withWeight(600);
-            int color = primary ? Colors.BG_BASE : (fn ? Colors.TEXT_SECONDARY : Colors.TEXT_PRIMARY);
+            int color = primary ? Colors.BG_BASE : Colors.TEXT_PRIMARY;
             textCenteredAt(c, SearchModel.keyLabel(key), left + w / 2f,
                     top + (kh - type.lineHeight()) / 2f + type.baseline(0f), type, color, type.weight);
         }
@@ -2763,6 +2905,7 @@ public final class ArcadeView extends View {
          * v0.3.0.5：手机来源的返回键不归浮层管——它是通用手柄的 BACK，照常打游戏出暂停面板。 */
         if (marketPickerOpen) {
             marketPickerOpen = false;
+            hall.setSourceButtonFocused(true);
             invalidate();
             return true;
         }
@@ -2834,6 +2977,7 @@ public final class ArcadeView extends View {
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(keyCode,event);
         if(hallExit.isVisible()){handleHallExitKey(keyCode,event);return true;}
         if(cardMenu.visible()){handleCardMenuKey(keyCode,event);return true;}
+        if(marketPickerOpen)return handleMarketPickerKey(keyCode,event);
         if(searchOpen)return handleSearchKeyDown(keyCode,event);
         if(detailOpen)return handleDetailKeyDown(keyCode,event);
         /* v0.2.5.2(1219 定义): 大厅菜单键只弹卡片详情，不再切加速通道；未下载的市场卡不响应。 */
@@ -3142,6 +3286,8 @@ public final class ArcadeView extends View {
     /** 大厅卡片激活：把焦点落到该卡并走既有 startSelected（含市场未下载 → 介绍卡）。 */
     private void activateHallCard(int card) {
         hall.setTabFocused(false);
+        hall.setSourceButtonFocused(false);
+        hall.setSourceTabFocused(false);
         hall.setCardIndex(card);
         selected = card;
         startSelected();
@@ -3278,7 +3424,20 @@ public final class ArcadeView extends View {
         if(searchOpen || detailOpen)return;
         if(marketPickerOpen){applyMarketSource(marketSourceIds().get(marketPickerIndex));return;}
         if(intro.visible()){handleIntroAction();return;}
-        if(hall.tabFocused()){hall.setTabFocused(false);scrollToSelected();invalidate();return;}
+        if(hall.tabFocused()){
+            if(hall.searchFocused()){hall.setTabFocused(false);openSearchPage();return;}
+            selectHallTab(hall.focusedTab());
+            return;
+        }
+        if(hall.sourceButtonFocused()){openMarketPicker();return;}
+        if(hall.sourceTabFocused()){
+            hall.selectSourceTab(hall.focusedSourceTab());
+            hall.setSourceTabFocused(false);
+            applyMarketPlan();
+            menuScroll=0f;
+            invalidate();
+            return;
+        }
         if(hall.tab()==HallModel.TAB_SETTINGS){
             settingsScreen().dispatchKey(KeyEvent.KEYCODE_DPAD_CENTER);
             scrollToSelected();
@@ -3287,7 +3446,7 @@ public final class ArcadeView extends View {
         }
         String id=hall.selectedId();
         if(id==null||id.isEmpty())return;
-        /* FR-62 应用详情入口：只作用于已下载应用；未安装与下载流程保持不变。 */
+        /* FR-62 应用详情入口：只作用于已下载应用；未安装统一走小应用详情卡（反馈 4）。 */
         if(isInstalledEntry(id)){
             if(DetailPage.opensDetailForInstalled(detailAppEntryMode(), isUpdatableEntry(id))){
                 openDetailPage(id);
@@ -3296,25 +3455,12 @@ public final class ArcadeView extends View {
             }
             return;
         }
-        if(RomLibrary.isFc(id)&&library.state(id)!=HallCardText.READY){
-            /* v0.2.5.1: 没下载先进介绍卡，不再直接跳进模拟器报「ROM 不存在」。 */
-            intro.open(id,library.state(id));
-            intro.sync(library.state(id),library.percent(id),library.error(id));
-            invalidate();
-            return;
-        }
-        if(dexRuntime.isApp(id)){
-            int appState=appLibrary.state(id);
-            if(appState!=HallCardText.READY){
-                /* 未安装/安装中/失败/可更新都先进介绍卡；可更新态（市场与「我的游戏」都一样）
-                   先弹详情卡，让用户选「立即更新」或「进入游戏」直接玩旧版。 */
-                intro.open(id,appState);
-                /* 从「我的游戏」点进来本意是玩：默认落在「进入游戏」；市场卡默认落在「立即更新」。 */
-                if(appState==HallCardText.UPDATABLE&&hall.tab()==HallModel.TAB_MINE)intro.focus(1);
-                intro.sync(appState,appLibrary.percent(id),appLibrary.error(id));
-                invalidate();
-                return;
-            }
+        if(RomLibrary.isFc(id)){
+            /* 反馈 4：市场未下载 FC 卡不再弹旧介绍卡，统一打开详情卡（MODE_DOWNLOAD）。 */
+            if(library.state(id)!=HallCardText.READY){openDetailPage(id);return;}
+        }else if(dexRuntime.isApp(id)){
+            /* 未安装 / 安装中 / 失败统一进详情卡；可更新态已在上方 isInstalledEntry 分支处理。 */
+            if(appLibrary.state(id)!=HallCardText.READY){openDetailPage(id);return;}
         }
         startGame(id);
     }
@@ -3445,7 +3591,7 @@ public final class ArcadeView extends View {
          * v0.2.6.6（1220 反馈 1）：焦点往上顶到头部 tab 时，整列视图也得跟着回到顶部，
          * 否则焦点在 tab 上、画面还停在下面几栏，看不见自己选到哪儿。
          */
-        if(hall.tabFocused()){ menuScroll=0f; return; }
+        if(hall.tabFocused() || hall.sourceButtonFocused()){ menuScroll=0f; return; }
         /* v0.4.2：设置模块是固定 1080p 设计稿布局，整页不滚动。 */
         if(hall.tab()==HallModel.TAB_SETTINGS){ menuScroll=0f; return; }
         float top=hall.cardY(hall.cardIndex());
@@ -3467,6 +3613,7 @@ public final class ArcadeView extends View {
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(key,event);
         if(hallExit.isVisible())return true;
         if(cardMenu.visible())return true;
+        if(marketPickerOpen)return true;
         if(searchOpen || detailOpen)return true;
         /* v0.2.5.4: 手柄 A 抬起 —— 没触发长按才算"单击进入游戏"，长按已经弹过卡片详情。 */
         if(inMenu()&&key==KeyEvent.KEYCODE_BUTTON_A&&cardHoldArmed&&!cardHoldTouch){
@@ -3581,6 +3728,7 @@ public final class ArcadeView extends View {
                 DeviceProfile.MOUSE,x,y,now);
         /* v0.3.0.1：扫码浮层只做展示，悬停不穿透到下面。 */
         if(phonePadDialog.visible()){updatePointerIcon(false);return true;}
+        if(marketPickerOpen)return handleMarketPickerHover(x,y);
         if(hallExit.isVisible()){
             int hit=hallExitFocus.hit(x,y);
             inputRouter.route(move,hallExitFocus);
@@ -3629,7 +3777,7 @@ public final class ArcadeView extends View {
         if(inMenu()&&marketPickerOpen){handleMarketPickerTouch(event,x,y);return true;}
         /* v2 市场页头「市场源」按钮：触摸 / 鼠标点开切换弹层。 */
         if(inMenu()&&hall.tab()==HallModel.TAB_MARKET&&event.getActionMasked()==MotionEvent.ACTION_DOWN
-                &&marketSourceButtonAt(x,y)){openMarketPicker();return true;}
+                &&marketSourceButtonAt(x,y)){hall.setSourceButtonFocused(true);openMarketPicker();return true;}
         /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。
            v0.4：虚拟按键直接吃屏幕坐标（与 viewport 无关），不再传 viewport。 */
         if(phonePadVisible()&&virtualPad.handleTouch(event,virtualSink))return true;
@@ -3778,22 +3926,17 @@ public final class ArcadeView extends View {
      * 1219 定义：大厅里菜单键只用来打开「已安装游戏」的卡片详情。
      * 未下载 / 下载中的市场卡片不响应；介绍卡、退出提示开着时也不抢焦点。
      */
+    /**
+     * 0.5.2.5 反馈 5：我的与市场页按菜单键（含长按）统一打开新的小应用详情卡，
+     * 不再弹旧的卡片菜单，也不再限制只有已下载卡片才能呼出。
+     */
     private void openCardMenu() {
-        if (intro.visible() || hallExit.isVisible()) return;
+        if (intro.visible() || hallExit.isVisible() || searchOpen || detailOpen || pauseDialog.visible()) return;
         if (hall.tab() == HallModel.TAB_SETTINGS) return;
-        if (hall.tabFocused()) return;
+        if (hall.tabFocused() || hall.sourceButtonFocused()) return;
         String id = hall.selectedId();
-        if (id == null || id.isEmpty() || metaOf(id) == null) return;
-        if (RomLibrary.isFc(id) && library.state(id) != HallCardText.READY) return;
-        if (dexRuntime.isApp(id)){
-            /* 已装旧版但可更新也能呼出详情（收藏 / 进入 / 移除），只有未安装才不响应。 */
-            int appState=appLibrary.state(id);
-            if(appState!=HallCardText.READY&&appState!=HallCardText.UPDATABLE)return;
-        }
-        cardMenu.open(id);
-        /* v0.2.5.5: 记下呼出时刻，紧跟其后的那次抬手不算"点空白关闭"。 */
-        cardMenuOpenedAt = SystemClock.uptimeMillis();
-        invalidate();
+        if (id == null || id.isEmpty()) return;
+        openDetailPage(id);
     }
 
     /** 卡片详情弹窗按键路径：归一成语义动作后交给 InputRouter → FocusModel。 */

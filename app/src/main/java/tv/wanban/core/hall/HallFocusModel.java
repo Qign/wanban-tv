@@ -3,17 +3,19 @@ package tv.wanban.core.hall;
 import tv.wanban.core.input.FocusModel;
 
 /**
- * 大厅顶栏（我的 / 市场 / 设置 / 搜索）+ 市场源页签行 + 卡片网格的 {@link FocusModel} 适配器。
+ * 大厅顶栏（我的 / 市场 / 设置 / 搜索）+ 市场源切换按钮 + 市场源页签行 + 卡片网格的 {@link FocusModel} 适配器。
  *
- * <p>索引空间固定为四段：{@code 0..TAB_COUNT-1} 顶栏 Tab、{@code TAB_COUNT} 搜索按钮、
- * 其后 {@code sourceTabCount()} 个市场源页签、最后是卡片（{@code TOP_ITEM_COUNT + sourceTabCount() + cardIndex}）。
- * 焦点仍存回 {@link HallModel}（{@code tabFocused/searchFocused/sourceTabFocused/cardIndex}），
- * 绘制与既有方向键导航零改动；方向移动、指针悬停与点击、滚轮共用同一套状态。
+ * <p>索引空间：{@code 0..TAB_COUNT-1} 顶栏 Tab、{@code TAB_COUNT} 搜索按钮；
+ * 市场 Tab 下随后 1 个槽位是「源切换」按钮；再往后是 {@code sourceTabCount()} 个市场源页签；
+ * 最后是卡片。顶栏与源页签的左右移动只改焦点（{@code focusedTab / focusedSourceTab}），
+ * 按确认键（或鼠标点击抬起）才真正切换页面 / 源页签。
  */
 public final class HallFocusModel implements FocusModel {
     public interface Host {
         int tabAt(float x, float y);
         boolean searchAt(float x, float y);
+        boolean sourceButtonAt(float x, float y);
+        void activateSourceButton();
         int sourceTabAt(float x, float y);
         int sourceTabCount();
         int cardAt(float x, float y);
@@ -37,17 +39,20 @@ public final class HallFocusModel implements FocusModel {
         this.host = host;
     }
 
-    private int sourceBase() { return TOP_ITEM_COUNT; }
+    private boolean hasSourceButton() { return hall.tab() == HallModel.TAB_MARKET; }
 
-    private int cardBase() { return TOP_ITEM_COUNT + host.sourceTabCount(); }
+    private int sourceTabBase() { return TOP_ITEM_COUNT + (hasSourceButton() ? 1 : 0); }
+
+    private int cardBase() { return sourceTabBase() + host.sourceTabCount(); }
 
     @Override public int count() {
         return cardBase() + hall.cardCount();
     }
 
     @Override public int focus() {
-        if (hall.tabFocused()) return hall.searchFocused() ? SEARCH_INDEX : hall.tab();
-        if (hall.sourceTabFocused()) return sourceBase() + hall.sourceTab();
+        if (hall.tabFocused()) return hall.searchFocused() ? SEARCH_INDEX : hall.focusedTab();
+        if (hall.sourceButtonFocused()) return hasSourceButton() ? TOP_ITEM_COUNT : -1;
+        if (hall.sourceTabFocused()) return sourceTabBase() + hall.focusedSourceTab();
         int card = hall.cardIndex();
         if (card < 0 || card >= hall.cardCount()) return -1;
         return cardBase() + card;
@@ -56,15 +61,15 @@ public final class HallFocusModel implements FocusModel {
     @Override public void focus(int index) {
         if (index < 0 || index >= count()) return;
         int before = focus();
-        if (index < HallModel.TAB_COUNT) {
-            hall.focusTop(index);
-        } else if (index == SEARCH_INDEX) {
-            hall.focusTop(SEARCH_INDEX);
-        } else if (index < cardBase()) {
-            hall.setTabFocused(false);
-            hall.selectSourceTab(index - sourceBase());
+        if (index < HallModel.TAB_COUNT || index == SEARCH_INDEX) {
+            hall.focusTop(index); /* 只切焦点，不切页面 */
+        } else if (hasSourceButton() && index == TOP_ITEM_COUNT) {
+            hall.setSourceButtonFocused(true);
+        } else if (index >= sourceTabBase() && index < cardBase()) {
+            hall.focusSourceTab(index - sourceTabBase());
         } else {
             hall.setSourceTabFocused(false);
+            hall.setSourceButtonFocused(false);
             hall.setTabFocused(false);
             hall.setCardIndex(index - cardBase());
         }
@@ -85,6 +90,7 @@ public final class HallFocusModel implements FocusModel {
     @Override public boolean activate(int index) {
         if (index < 0 || index >= count()) return false;
         if (index < HallModel.TAB_COUNT) {
+            hall.focusTop(index);
             host.activateTab(index);
             host.changed();
             return true;
@@ -93,9 +99,16 @@ public final class HallFocusModel implements FocusModel {
             host.activateSearch();
             return true;
         }
-        if (index < cardBase()) {
-            hall.setTabFocused(false);
-            hall.selectSourceTab(index - sourceBase());
+        if (hasSourceButton() && index == TOP_ITEM_COUNT) {
+            hall.setSourceButtonFocused(true);
+            host.activateSourceButton();
+            host.changed();
+            return true;
+        }
+        if (index >= sourceTabBase() && index < cardBase()) {
+            hall.selectSourceTab(index - sourceTabBase());
+            hall.setSourceTabFocused(false);
+            hall.setCardIndex(0);
             host.changed();
             return true;
         }
@@ -111,8 +124,9 @@ public final class HallFocusModel implements FocusModel {
         int tab = host.tabAt(x, y);
         if (tab >= 0) return tab;
         if (host.searchAt(x, y)) return SEARCH_INDEX;
+        if (hasSourceButton() && host.sourceButtonAt(x, y)) return TOP_ITEM_COUNT;
         int sub = host.sourceTabAt(x, y);
-        if (sub >= 0) return sourceBase() + sub;
+        if (sub >= 0) return sourceTabBase() + sub;
         int card = host.cardAt(x, y);
         return card >= 0 ? cardBase() + card : -1;
     }
