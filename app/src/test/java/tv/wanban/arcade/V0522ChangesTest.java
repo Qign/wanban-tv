@@ -379,12 +379,11 @@ public class V0522ChangesTest {
     /* ---------------- 设置 › 扩展与插件：布局包行 ---------------- */
 
     @Test public void settingsExposeLayoutPluginRows() {
-        assertEquals(5, SettingsPage.PLUGIN_ROW_COUNT);
+        assertEquals(3, SettingsPage.PLUGIN_ROW_COUNT);
         assertEquals("虚拟手柄布局", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_LAYOUT));
-        assertEquals("恢复内置布局", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_LAYOUT_RESET));
+        assertEquals("模拟器核心", SettingsPage.pluginRowTitle(SettingsPage.PLUGIN_ROW_CORE));
         assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT));
-        assertTrue(SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_LAYOUT_RESET));
-        assertFalse("模拟器核心仍为占位", SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_CORE));
+        assertTrue("核心行可打开「暂未开放」弹窗", SettingsPage.pluginRowEnabled(SettingsPage.PLUGIN_ROW_CORE));
 
         assertEquals("内置版", SettingsPage.pluginLayoutValue(false, false, 0, "", "", ""));
         assertEquals("可更新 v1.0.0",

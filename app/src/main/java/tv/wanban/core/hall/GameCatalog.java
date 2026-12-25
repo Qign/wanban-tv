@@ -8,9 +8,12 @@ import tv.wanban.core.ui.UiTokens;
  *
  * <p>There is exactly one data path for a card: {@link #metaOfSlot(int)} resolves
  * the hall position to its registry entry, and every visible attribute (name,
- * glyph, device badges, capability) is read from that entry. No parallel arrays,
- * no per-position name tables, so re-ordering the hall cannot desynchronise a
- * card from the game it launches.
+ * icon, capability) is read from that entry. No parallel arrays, no per-position
+ * name tables, so re-ordering the hall cannot desynchronise a card from the game
+ * it launches.
+ *
+ * <p>v2 完整稿（D-049 / 规范 §14）：统一图标卡、6 列栅格——长条背景块 240×136 r32，
+ * 方形图标 112 r28，名称在块下 16、字号 28（{@code type/tv/title-s}），行高 196。
  */
 public final class GameCatalog {
     public static final int REMOTE = GameMetadata.DEV_REMOTE, KEYBOARD = GameMetadata.DEV_KEYBOARD,
@@ -40,64 +43,74 @@ public final class GameCatalog {
         return metadata == null ? 0 : metadata.devices;
     }
 
-    /* ---------------- hall layout ---------------- */
+    /* ---------------- hall layout（v2 统一图标卡 · 规范 §14.2 / §14.3） ---------------- */
 
-    /**
-     * v0.2.6.6（1220 反馈 2）：取消右侧滚动条后，一行放五张，横向仍铺满 128→1792 画板区间。
-     */
-    public static final int COLUMNS = 5;
-    /*
-     * v4（C 板 322×253）：卡片 322×253 画板 px，封面 306×172，卡与卡横向 24、纵向 54。
-     * v0.2.6.6：五列后卡片宽度由内容区反算 —— (1920 − 128×2 − 24×4) ÷ 5 = 313.6 画板 px，
-     * 封面宽度跟着卡片内缩两倍 CARD_PAD 走，高度仍是 172。
-     */
-    public static final float CARD_W = ((1920f - 2f * 128f - (COLUMNS - 1) * 24f) / COLUMNS)
-            * UiTokens.BOARD_TO_DESIGN;
-    public static final float CARD_H = 253f * UiTokens.BOARD_TO_DESIGN;
-    /* 卡片行起点：第一区标题 (128,194)，卡片行 (128,224)。 */
+    /** §14.3：6 列栅格。 */
+    public static final int COLUMNS = 6;
+
+    /** 列间距（画板 px）；6 列栅格沿用 24 槽距（§14.3 v2.3）。 */
+    public static final float COL_GAP = 24f * UiTokens.BOARD_TO_DESIGN;
+    /** 列宽 257.33 = (1664 − 5×24) / 6。 */
+    public static final float CELL_W = 257.33333f * UiTokens.BOARD_TO_DESIGN;
+    /** 列步距 281.33 = 列宽 + 列间距。 */
+    public static final float PITCH_X = CELL_W + COL_GAP;
+    /** 长条背景块 240×136（画板 px）。 */
+    public static final float PLATE_W = 240f * UiTokens.BOARD_TO_DESIGN;
+    public static final float PLATE_H = 136f * UiTokens.BOARD_TO_DESIGN;
+    /** 行高 196（画板 px）。 */
+    public static final float ROW_H = 196f * UiTokens.BOARD_TO_DESIGN;
+    /** 块在列内的水平缩进 = (列宽 − 块宽) / 2 = 8.67 画板 px。 */
+    public static final float PLATE_INSET = (CELL_W - PLATE_W) / 2f;
+
+    /** 卡片可点区域（背景块）宽高——命中测试以块为准，名称行不参与命中。 */
+    public static final float CARD_W = PLATE_W;
+    public static final float CARD_H = PLATE_H;
+    /** 内容区左线 128（画板 px）。 */
     public static final float CARD_LEFT = 128f * UiTokens.BOARD_TO_DESIGN;
-    /* v0.2.6.4（1220 反馈 3）：顶部导航画进滚动内容里，卡片区整体下移一个 TOPBAR_H，避免被导航压住。
-       v0.2.6.6（1220 反馈 3）：标题与分区标签原来贴得太靠上，整块再下移 16 画板 px（224 → 240）。 */
-    public static final float CARD_TOP = UiTokens.TOPBAR_H + 240f * UiTokens.BOARD_TO_DESIGN;
-    public static final float CARD_GAP_X = 24f * UiTokens.BOARD_TO_DESIGN;
-    public static final float CARD_GAP_Y = 54f * UiTokens.BOARD_TO_DESIGN;
-    /** 分区标题基线与卡片行之间留白：画板 194 → 224。 */
-    static final float SECTION_HEAD_GAP = 30f * UiTokens.BOARD_TO_DESIGN;
-    /** 卡片内边距：封面相对卡内 (8,8)。 */
-    static final float CARD_PAD = 8f * UiTokens.BOARD_TO_DESIGN;
-    /** 封面 306×172，圆角 14，16:9 cover 居中裁切。v0.2.6.6：宽度跟随五列卡片内缩。 */
-    static final float COVER_W = CARD_W - 2f * CARD_PAD;
-    static final float COVER_H = 172f * UiTokens.BOARD_TO_DESIGN;
-    static final float COVER_RADIUS = 14f * UiTokens.BOARD_TO_DESIGN;
-    /** 分类角标：相对卡内 (14,14)、96×24，胶囊形。 */
-    static final float BADGE_X = 14f * UiTokens.BOARD_TO_DESIGN;
-    static final float BADGE_Y = 14f * UiTokens.BOARD_TO_DESIGN;
-    static final float BADGE_W = 96f * UiTokens.BOARD_TO_DESIGN;
-    static final float BADGE_H = 24f * UiTokens.BOARD_TO_DESIGN;
-    static final float BADGE_TEXT = 26f * UiTokens.BOARD_TO_DESIGN;
-    /** 卡内文字：游戏名 (22,194)、元信息 (22,224)（相对卡片左上角）。 */
-    static final float CARD_NAME_X = 22f * UiTokens.BOARD_TO_DESIGN;
-    static final float CARD_NAME_Y = 194f * UiTokens.BOARD_TO_DESIGN;
-    static final float CARD_NAME_SIZE = 30f * UiTokens.BOARD_TO_DESIGN;
-    static final float CARD_META_Y = 224f * UiTokens.BOARD_TO_DESIGN;
-    static final float CARD_META_SIZE = 22f * UiTokens.BOARD_TO_DESIGN;
-    /** 无封面水印：封面内基线 y=56 画板 px，字号 48。 */
-    /* v0.2.6.4（1220 反馈 2）：无图模式的水印名原来贴着封面上沿，反馈要求往下，压到封面竖向中部。 */
-    public static final float COVER_NAME_Y = 96f * UiTokens.BOARD_TO_DESIGN;
-    static final float COVER_NAME_SIZE = 48f * UiTokens.BOARD_TO_DESIGN;
-    /** 支持方式图标组：32×32、间距 6，右下距封面边 10。 */
-    static final float DEVICE_ICON = 32f * UiTokens.BOARD_TO_DESIGN;
-    static final float DEVICE_GAP = 6f * UiTokens.BOARD_TO_DESIGN;
-    static final float DEVICE_INSET = 10f * UiTokens.BOARD_TO_DESIGN;
-    /** 分区标题字号：画板 24。 */
-    static final float SECTION_TITLE_SIZE = 34f * UiTokens.BOARD_TO_DESIGN;
-    /** 分区计数标签字号：画板 18。 */
-    static final float SECTION_COUNT_SIZE = 26f * UiTokens.BOARD_TO_DESIGN;
+    /** 第一行卡片的顶边（画板 336）；注意它已是页面绝对坐标（顶栏 0–88、标题 132–244 之后）。 */
+    public static final float CARD_TOP = 336f * UiTokens.BOARD_TO_DESIGN;
+    /** 块间距 41.33（= 24 + 8.67×2）。 */
+    public static final float CARD_GAP_X = PITCH_X - PLATE_W;
+    /** 块与下一行之间的空隙 = 行高 − 块高 = 60（画板 px）。 */
+    public static final float CARD_GAP_Y = ROW_H - PLATE_H;
+    /** 分区标题顶边到第一行卡片的距离 64（画板 px）：272 → 336。 */
+    static final float SECTION_HEAD_GAP = 64f * UiTokens.BOARD_TO_DESIGN;
+    /** 一节最后一行到下一节标题的间距 44（画板 px）：336+196+44 = 576。 */
+    static final float SECTION_TAIL_GAP = 44f * UiTokens.BOARD_TO_DESIGN;
+    /** 有页签行时内容起点下移到 352（画板 px，§14.12）。 */
+    public static final float ROW_TOP_WITH_TABS = 352f * UiTokens.BOARD_TO_DESIGN;
+    /** 无分区标题的平铺首行 top（画板 336 / 有页签 352，由 HallModel 决定）。 */
+    public static final float ROW_TOP = CARD_TOP;
+
+    /** 长条背景块圆角 32（§3.2 组件例外档）。 */
+    public static final float PLATE_RADIUS = UiTokens.Shape.CARD_PLATE;
+    /** 方形图标 112×112、圆角 28（块内居中：块内 x=64、y=12）。 */
+    public static final float ICON_SIZE = 112f * UiTokens.BOARD_TO_DESIGN;
+    public static final float ICON_RADIUS = UiTokens.Shape.CARD_ICON;
+    /** 名称在块下 16。 */
+    public static final float NAME_GAP = 16f * UiTokens.BOARD_TO_DESIGN;
+    /** 名称字阶：type/tv/title-s（28 / 40，画板 px）。 */
+    public static final UiTokens.TypeToken NAME_TYPE = UiTokens.Type.TV_TITLE_S;
+    /** 回退首字：60px / 行高 72（§14.5）。 */
+    public static final float FALLBACK_LETTER_SIZE = 60f * UiTokens.BOARD_TO_DESIGN;
+    /** 自带图标两层素材不存在时的回退：仍用中性面 + 无首字（由绘制层判断）。 */
+    /** 状态标记（§14.6）：可更新红点 12、右上内距上 10 / 右 20。 */
+    public static final float DOT_SIZE = 12f * UiTokens.BOARD_TO_DESIGN;
+    public static final float DOT_INSET_TOP = 10f * UiTokens.BOARD_TO_DESIGN;
+    public static final float DOT_INSET_RIGHT = 20f * UiTokens.BOARD_TO_DESIGN;
+    /** 下载中进度条 200×5、距块底 6。 */
+    public static final float BAR_W = 200f * UiTokens.BOARD_TO_DESIGN;
+    public static final float BAR_H = 5f * UiTokens.BOARD_TO_DESIGN;
+    public static final float BAR_INSET_BOTTOM = 6f * UiTokens.BOARD_TO_DESIGN;
+    /** 失败标记 20px 圆 + 白色 !（14px / 700），右上内距上 10 / 右 19。 */
+    public static final float FAIL_SIZE = 20f * UiTokens.BOARD_TO_DESIGN;
+    public static final float FAIL_INSET_RIGHT = 19f * UiTokens.BOARD_TO_DESIGN;
+    public static final float FAIL_TEXT_SIZE = 14f * UiTokens.BOARD_TO_DESIGN;
 
     /**
      * Hall display order: the registry order (which ends with the online whitelist).
      * Rebuilt lazily because the whitelist registers its cards after the activity is
-     * created. v0.4.0.3 起内置 FC 已下线，不再有"内置优先"的前置段。
+     * created.
      */
     private static int[] order;
     private static int orderSize = -1;
@@ -106,9 +119,8 @@ public final class GameCatalog {
         java.util.List<GameMetadata> all = GameRegistry.get().all();
         int n = all.size();
         int[] out = new int[n];
-        boolean[] used = new boolean[n];
         int cursor = 0;
-        for (int i = 0; i < n && cursor < n; i++) if (!used[i]) out[cursor++] = i;
+        for (int i = 0; i < n && cursor < n; i++) out[cursor++] = i;
         return out;
     }
 
@@ -128,7 +140,7 @@ public final class GameCatalog {
         orderSize = -1;
     }
 
-    /** Number of hall cards; a slot is the position in {@link #ORDER}. */
+    /** Number of hall cards; a slot is the position in the registry order. */
     public static int slots() { return orderCache().length; }
 
     /** The registry entry a hall position shows; the only card data path. */
@@ -158,9 +170,15 @@ public final class GameCatalog {
 
     private static int clampSlot(int slot) { return Math.max(0, Math.min(orderCache().length - 1, slot)); }
 
-    public static float cardX(int slot) { return CARD_LEFT + slot % COLUMNS * (CARD_W + CARD_GAP_X); }
+    /** 槽位 0 所在列的块左边（供单测与旧接口用；网格排布以 {@code HallModel} 为准）。 */
+    public static float cardX(int slot) {
+        return CARD_LEFT + PLATE_INSET + (slot % COLUMNS) * PITCH_X;
+    }
 
-    public static float cardY(int slot) { return CARD_TOP + slot / COLUMNS * (CARD_H + CARD_GAP_Y); }
+    /** 槽位 0 所在行的块顶边。 */
+    public static float cardY(int slot) {
+        return CARD_TOP + (slot / COLUMNS) * ROW_H;
+    }
 
     /** Total height of the card stack; the hall scrolls when it exceeds the viewport. */
     static float contentHeight() {

@@ -101,6 +101,13 @@ public final class GitHubUpdater {
         return channel == UpdateChannel.BETA ? RELEASES_URL : LATEST_URL;
     }
 
+    /** 按版本号取对应 Release（含当前已安装版本的更新说明，FR-63）。 */
+    public static String tagUrl(String version) {
+        String v = version == null ? "" : version.trim();
+        if (v.startsWith("v")) v = v.substring(1);
+        return "https://api.github.com/repos/Qign/wanban-tv/releases/tags/v" + v;
+    }
+
     /** 是否还有一次检查在途。 */
     boolean isChecking() { return running.get(); }
 

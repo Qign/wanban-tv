@@ -81,40 +81,52 @@ public class V0266ChangesTest {
     @Test public void fiveCardsPerRowFillTheContentWidth() throws Exception {
         Class<?> catalog = Class.forName("tv.wanban.core.hall.GameCatalog");
         Class<?> hallModel = Class.forName("tv.wanban.core.hall.HallModel");
-        assertEquals("大厅一排五张", 5, readStaticInt(catalog, "COLUMNS"));
-        assertEquals("大厅与卡片钟点必须同列数", 5, readStaticInt(hallModel, "COLUMNS"));
+        /* v2.3（§14.3）：6 列 × 257.33 + 5 × 24 列间距 ≈ 1664；块宽 240（列内左右各 8.67），块间距 41.33。 */
+        assertEquals("大厅一排六张", 6, readStaticInt(catalog, "COLUMNS"));
+        assertEquals("大厅与卡片钟点必须同列数", 6, readStaticInt(hallModel, "COLUMNS"));
 
         float scale = readStaticFloat(Class.forName("tv.wanban.core.ui.UiTokens"), "BOARD_TO_DESIGN");
-        float cardW = readStaticFloat(catalog, "CARD_W");
-        float gap = readStaticFloat(catalog, "CARD_GAP_X");
+        float cellW = readStaticFloat(catalog, "CELL_W");
+        float plateW = readStaticFloat(catalog, "PLATE_W");
         float left = readStaticFloat(catalog, "CARD_LEFT");
-        /* 五列铺满：128 + 5×313.6 + 4×24 = 1792，右边距仍是 128。 */
-        assertEquals(1792f * scale, left + 5f * cardW + 4f * gap, 0.5f);
-        assertEquals("右侧留白回到设计稿边距", 128f * scale, 1920f * scale - (left + 5f * cardW + 4f * gap), 0.5f);
+        float colGap = readStaticFloat(catalog, "COL_GAP");
+        float pitch = readStaticFloat(catalog, "PITCH_X");
+        float gapX = readStaticFloat(catalog, "CARD_GAP_X");
+        assertEquals("列宽 257.33 = (1664 − 5×24) ÷ 6", 257.33333f * scale, cellW, 0.01f);
+        assertEquals("背景块宽 240 画板 px", 240f * scale, plateW, 0.01f);
+        assertEquals("列间距 24 画板 px", 24f * scale, colGap, 0.01f);
+        assertEquals("6 列 + 5 列间距铺满 1664", 1664f * scale, 6f * cellW + 5f * colGap, 0.5f);
+        assertEquals("列步距 = 列宽 + 列间距", cellW + colGap, pitch, 0.01f);
+        assertEquals("块间距 41.33 = 24 + 8.67×2", 41.33333f * scale, gapX, 0.05f);
+        assertEquals("块间距 = 列步距 − 块宽", pitch - plateW, gapX, 0.01f);
+        assertEquals("左侧留白 128", 128f * scale, left, 0.5f);
+        assertEquals("列内缩进 = (列宽 − 块宽) ÷ 2", (cellW - plateW) / 2f,
+                readStaticFloat(catalog, "PLATE_INSET"), 0.01f);
     }
 
     /* ---------- 反馈 3：标签别贴着顶上，「全部」改「其余」 ---------- */
 
     @Test public void pageHeadAndSectionLabelsSitLower() {
         String view = read(ARCADE_VIEW);
-        assertTrue("大标题下移到画板 120", view.contains("TOPBAR_H + 120f"));
-        assertTrue("副标题跟着下移", view.contains("TOPBAR_H + 168f"));
+        /* v2（§14.3）：标题顶边 132、分割线 244、第一节标题 272、第一行 336。 */
+        assertTrue("标题顶边按画板 132", view.contains("PAGE_TITLE_TOP = 132f * BOARD_TO_DESIGN"));
+        assertTrue("页头分割线按画板 244", view.contains("PAGE_LINE_Y = 244f * BOARD_TO_DESIGN"));
         String catalog = read(GAME_CATALOG);
-        assertTrue("卡片行随标签一起下移到画板 240", catalog.contains("UiTokens.TOPBAR_H + 240f"));
+        assertTrue("卡片首行按画板 336", catalog.contains("CARD_TOP = 336f * UiTokens.BOARD_TO_DESIGN"));
 
         String model = read(HALL_MODEL);
-        assertTrue("收藏区标题按画板 210", model.contains("SECTION_Y_0 = 210f * UiTokens.BOARD_TO_DESIGN"));
-        assertTrue("其余区标题按画板 517", model.contains("SECTION_Y_1 = 517f * UiTokens.BOARD_TO_DESIGN"));
+        assertTrue("第一节标题按画板 272", model.contains("SECTION_Y_0 = 272f * UiTokens.BOARD_TO_DESIGN"));
+        assertTrue("第二节标题按画板 576", model.contains("SECTION_Y_1 = 576f * UiTokens.BOARD_TO_DESIGN"));
     }
 
-    @Test public void secondSectionIsCalledTheRest() throws Exception {
+    @Test public void secondSectionIsCalledAll() throws Exception {
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         java.lang.reflect.Field titles = c.getDeclaredField("SECTION_TITLES");
         titles.setAccessible(true);
         String[] arr = (String[]) titles.get(null);
         assertEquals("收藏", arr[0]);
-        assertEquals("其余", arr[1]);
-        assertFalse("不再出现「全部」这种含糊叫法", read(HALL_MODEL).contains("\"收藏\", \"全部\""));
+        assertEquals("v2 第二区「其余」改回「全部」（§14.7）", "全部", arr[1]);
+        assertTrue(read(HALL_MODEL).contains("\"收藏\", \"全部\""));
     }
 
     /* ---------- 反馈 4：打包图标换成 FigCraft 的 logo.svg ---------- */

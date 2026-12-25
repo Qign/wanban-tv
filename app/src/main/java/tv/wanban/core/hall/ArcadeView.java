@@ -33,13 +33,17 @@ import tv.wanban.core.input.Keymap;
 import tv.wanban.core.input.VirtualPadInput;
 import tv.wanban.core.input.KeyDiagnostics;
 import tv.wanban.core.input.TvPadPolicy;
+import tv.wanban.core.search.SearchModel;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.core.ui.GameViewport;
 import tv.wanban.core.ui.BackLayerStack;
 import tv.wanban.core.settings.SettingsScreen;
 import tv.wanban.core.settings.SettingsPage;
 import tv.wanban.service.nes.NesGameModule;
+import tv.wanban.service.rom.RomEntry;
 import tv.wanban.service.rom.RomLibrary;
+import tv.wanban.service.market.MarketSources;
+import tv.wanban.service.market.SourceIndex;
 import tv.wanban.service.apps.AppLibrary;
 import tv.wanban.service.apps.DexRuntime;
 import tv.wanban.service.web.WebAppLibrary;
@@ -90,18 +94,23 @@ public final class ArcadeView extends View {
             MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
 
     /*
-     * v4（C 板）：大厅排版全部按画板坐标换算。页面标题 (128,104)、副标题 (128,152)，
-     * 卡片区从 SECTION_HEAD_GAP 之上开始。
-     *
-     * v0.2.6.4（1220 反馈 3）：顶部导航不再固定在画布上，而是跟着内容一起滚，
-     * 所以「标题 / 副标题 / 卡片」整块下移一个 TOPBAR_H，避免导航压住大标题。
+     * v2 完整稿（规范 §14 / §2.2 语义字阶）页面几何，单位均为画板 px × 2/3：
+     * 顶栏 0–88，页面主标题顶边 132（display-m 64/80），页头分割线 244，内容自 272 起。
      */
-    private static final float PAGE_TITLE_Y = TOPBAR_H + 120f * BOARD_TO_DESIGN;
-    private static final float PAGE_SUB_Y = TOPBAR_H + 168f * BOARD_TO_DESIGN;
-    private static final float PAGE_TITLE_SIZE = 56f * BOARD_TO_DESIGN;
-    private static final float PAGE_SUB_SIZE = 26f * BOARD_TO_DESIGN;
-    private static final float NAV_TEXT_SIZE = 32f * BOARD_TO_DESIGN;
-    private static final float BRAND_TEXT_SIZE = 34f * BOARD_TO_DESIGN;
+    private static final float PAGE_TITLE_TOP = 132f * BOARD_TO_DESIGN;
+    private static final float PAGE_LINE_Y = 244f * BOARD_TO_DESIGN;
+    private static final float PAGE_LINE_H = 1f;
+    private static final UiTokens.TypeToken PAGE_TITLE_TYPE = UiTokens.Type.TV_DISPLAY_M;
+    private static final UiTokens.TypeToken PAGE_SUB_TYPE = UiTokens.Type.TV_BODY_S;
+    private static final UiTokens.TypeToken NAV_TEXT_TYPE = UiTokens.Type.TV_TITLE_M;
+    private static final UiTokens.TypeToken NAV_TEXT_ON_TYPE = UiTokens.Type.TV_TITLE_M.withWeight(600);
+    private static final UiTokens.TypeToken BRAND_TYPE = UiTokens.Type.TV_TITLE_L.withWeight(700);
+    private static final UiTokens.TypeToken SEARCH_BTN_TYPE = UiTokens.Type.TV_BODY_S.withWeight(500);
+    private static final UiTokens.TypeToken SECTION_TITLE_TYPE = UiTokens.Type.TV_HEADLINE_M;
+    private static final UiTokens.TypeToken CLOCK_TYPE = UiTokens.Type.TV_BODY_S;
+    private static final float PAGE_TITLE_SIZE = PAGE_TITLE_TYPE.size();
+    private static final float NAV_TEXT_SIZE = NAV_TEXT_TYPE.size();
+    private static final float BRAND_TEXT_SIZE = BRAND_TYPE.size();
 
     /**
      * 当前 Tab 的滚动窗口上沿。
@@ -260,6 +269,29 @@ public final class ArcadeView extends View {
     private final DexRuntime dexRuntime;
     /* v0.2.5.1: 大厅三 Tab 的纯逻辑（Tab/焦点/收藏/命中），绘制与按键只做转发。 */
     private final HallModel hall;
+
+    /* v2 市场页（§14.1 / §14.10 / §14.12）：默认「全部」= 应用 / 游戏两节；也可切到单一市场源，由 MarketLayout 分节。 */
+    private MarketSources marketSources;
+    private String marketSourceId = MarketLayout.ALL;
+    /** 上次应用布局时选中的源页签下标（用于检测键盘/指针切换页签后重建布局）。 */
+    private int appliedSourceTab;
+    private boolean marketPickerOpen;
+    private int marketPickerIndex;
+    /* v2 搜索页（§14.10 / DS-07）：输入态（最近搜索 + A–Z 软键盘）/ 结果态 / 空态。 */
+    private boolean searchOpen;
+    private SearchModel searchModel;
+    /** false = 输入态（软键盘展开）；true = 结果/空态（软键盘收起）。 */
+    private boolean searchResultsMode;
+    /** 输入态：0..chips-1 是最近搜索，其后为软键盘键 0..28；结果态：结果卡下标。 */
+    private int searchFocus;
+    private final java.util.List<String> searchInstalledMatches = new java.util.ArrayList<String>();
+    private final java.util.List<String> searchMarketMatches = new java.util.ArrayList<String>();
+    private String searchScopeText = "";
+    /* v2 全屏应用详情页（§14.10 / DS-04）：九宫格三态（已安装 / 未安装 / 可更新）。 */
+    private boolean detailOpen;
+    private String detailGameId;
+    private int detailCell = DetailPage.CELL_PRIMARY;
+    private boolean detailRemoveConfirm;
     /* v0.2.5.1: 市场卡片的下载介绍卡（未下载/下载中/就绪/失败 四态）。 */
     private final DownloadIntroCard intro = new DownloadIntroCard();
     /* v0.2.5.2: 大厅菜单键呼出的卡片详情（收藏/取消收藏 · 进入游戏 · 移除游戏）。 */
@@ -361,14 +393,32 @@ public final class ArcadeView extends View {
             }
         });
         hall = new HallModel(prefs.getString("fav_ids", null));
+        /* v2 市场源：注册表来自 assets/market/sources.json；当前选中源落盘在 market_source（默认全部）。 */
+        marketSources = MarketSources.load(context);
+        String savedMarketSource = prefs.getString("market_source", MarketLayout.ALL);
+        marketSourceId = savedMarketSource == null ? MarketLayout.ALL : savedMarketSource;
         /* 大厅页 FocusModel 依赖 hall 实例，放在字段声明处会触发未初始化前向引用，故在构造器内装配。 */
         hallFocus = new HallFocusModel(hall, new HallFocusModel.Host() {
             @Override public int tabAt(float x, float y) { return hallTabAt(x, y); }
+            @Override public boolean searchAt(float x, float y) { return hallSearchAt(x, y); }
+            @Override public int sourceTabAt(float x, float y) { return marketSourceTabAt(x, y); }
+            @Override public int sourceTabCount() {
+                MarketLayout.Tab[] tabs = currentSourceTabs();
+                return tabs == null ? 0 : tabs.length;
+            }
             @Override public int cardAt(float x, float y) { return cardAtHall(x, y); }
             @Override public void activateTab(int tab) { selectHallTab(tab); }
+            @Override public void activateSearch() { openSearchPage(); }
             @Override public void activateCard(int card) { activateHallCard(card); }
             @Override public boolean scrollBy(float dy) { return scrollMenu(dy); }
-            @Override public void changed() { selected = hall.cardIndex(); invalidate(); }
+            @Override public void changed() {
+                if (hall.tab() == HallModel.TAB_MARKET && !hall.tabFocused()
+                        && currentSourceTabs() != null && hall.sourceTab() != appliedSourceTab) {
+                    applyMarketPlan();
+                }
+                selected = hall.cardIndex();
+                invalidate();
+            }
         });
         /* v0.2.5.6（1219 反馈 2）：全新安装默认静音。
          * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
@@ -493,6 +543,8 @@ public final class ArcadeView extends View {
             if (intro.visible()) drawIntroCard(raw);
             /* v0.2.5.2: 大厅卡片详情的覆盖层，画在介绍卡之后。 */
             if (cardMenu.visible()) drawCardMenu(raw);
+            /* v2 市场源切换弹层：画在卡片层之上、行内弹层同一层。 */
+            if (marketPickerOpen) drawMarketPicker(raw);
         }
         if (!inMenu() && GameCatalog.mouse(screen)) drawMouseButtons(raw);
         if (!screen.equals(padScreen)) {
@@ -536,37 +588,56 @@ public final class ArcadeView extends View {
 
     private void drawMenu(Canvas c) {
         hallRefresh();
+        if (searchOpen) {
+            drawSearch(c);
+            return;
+        }
+        if (detailOpen) {
+            drawDetail(c);
+            return;
+        }
         menuScroll = Math.max(0f, Math.min(menuLimit(), menuScroll));
         int stack = c.save();
-        c.clipRect(0f, menuTop(), W, MENU_BOTTOM);
-        c.translate(0f, -menuScroll);
-        /* v0.2.6.4（1220 反馈 3）：顶栏画在滚动内容里，往下翻时跟着一起往上滚走，不再常驻置顶。 */
-        drawTopBar(c);
+        c.clipRect(0f, 0f, W, MENU_BOTTOM);
         if (hall.tab() == HallModel.TAB_SETTINGS) {
-            /* v0.4.2：设置模块按设计稿自绘页头、左导航与行列表，不再复用大厅页头。 */
+            /* v2：设置四页全屏、不带头部 Tab 栏（§14.1），整页固定不滚动。 */
             drawSettingsRows(c);
             c.restoreToCount(stack);
             syncIntroCard();
             if (!hallWarning.isEmpty()) drawMenuFooter(c);
             return;
         }
+        /*
+         * v2 补充口径：我的 / 市场页往下滑时顶部 Tab 一起收起，不常驻固定。
+         * 顶栏按 topBarOffset() 上移（0 → −TOPBAR_H），滚过顶栏高度即完全收起；
+         * 回到顶部（或上滑回顶）重新展开。
+         */
+        c.save();
+        c.translate(0f, topBarOffset());
+        drawTopBar(c);
+        c.restore();
+        c.save();
+        c.translate(0f, -menuScroll);
         drawPageHead(c);
         if (hall.tab() == HallModel.TAB_MINE) drawSections(c);
-        else drawMarketGrid(c);
+        else {
+            drawSourceTabs(c);
+            drawMarketGrid(c);
+        }
+        c.restore();
         c.restoreToCount(stack);
-        /* v0.2.6.6（1220 反馈 2）：不再画右侧滚动条，滚动只靠方向键与拖动。 */
         /* v0.2.5.2: 下载在后台跑完也要把介绍卡/卡片状态拉齐，不能停在「下载中」。 */
         syncIntroCard();
     }
 
+    /** 顶栏收起位移：0（展开）→ −TOPBAR_H（完全收起），随滚动量线性收起。 */
+    private float topBarOffset() {
+        return -Math.min(Math.max(0f, menuScroll), TOPBAR_H);
+    }
+
     /**
-     * v4（C 板）：顶部 88px 横向导航。
-     *
-     * <p>品牌字 + 三项一级入口 + 右上时钟；选中项白字 + 48×3 主色下划线，
-     * 焦点用中性浮起底托住，不再整块主色实心，与 v4 语言一致。
-     *
-     * <p>v0.2.6.4（1220 反馈 3）：左侧 logo 方块整体去掉，品牌字贴左边距；
-     * 三项 tab 改成按字宽顺排，不再靠固定左线挤成一堆。
+     * 顶部导航栏（v2 §14.1）：品牌字标 + 我的 / 市场 / 设置 + 右侧「搜索」胶囊按钮 + 时钟。
+     * 选中的 tab 文字主色高亮 + 48×3 主色下划线；焦点落到 tab 时中性浮起底 + 4px 主色外描边。
      */
     private void drawTopBar(Canvas c) {
         p.setStyle(Paint.Style.FILL);
@@ -574,55 +645,173 @@ public final class ArcadeView extends View {
         c.drawRect(0f, 0f, W, TOPBAR_H, p);
         p.setColor(TOPBAR_LINE);
         c.drawRect(0f, TOPBAR_H - TOPBAR_LINE_H, W, TOPBAR_H, p);
-        text(c, "玩伴 TV", TOPBAR_BRAND_X, TOPBAR_TEXT_Y, BRAND_TEXT_SIZE, TEXT_PRIMARY, true);
+        text(c, "玩伴 TV", TOPBAR_BRAND_X, barBaseline(BRAND_TYPE), BRAND_TYPE, Colors.TEXT_PRIMARY, 700);
         float pad = TOPBAR_HIT_PAD;
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
             float left = navItemLeft(i), w = navItemWidth(i);
-            boolean on = hall.tab() == i, focused = on && hall.tabFocused();
+            boolean on = hall.tab() == i;
+            boolean focused = on && hall.tabFocused() && !hall.searchFocused();
             if (focused) {
-                /*
-                 * v0.2.6.7（B）：焦点落到 tab 时必须有明确焦点框。
-                 * 以前只铺 FOCUS_SURFACE(#1F2531) 底托，在 TOPBAR_BG(#0D1017) 上几乎和选中态分不出来，
-                 * 用户看不出焦点已经到了 tab。现在改为「比 SURFACE_ELEVATED 更亮的填充 + 主色描边」。
-                 */
-                float focusLeft = left - pad, focusTop = TOPBAR_TEXT_Y - NAV_TEXT_SIZE;
-                float focusRight = left + w + pad, focusBottom = TOPBAR_TEXT_Y + pad * 0.6f;
+                float focusLeft = left - pad, focusTop = (TOPBAR_H - TOPBAR_SEARCH_H) / 2f;
+                float focusRight = left + w + pad, focusBottom = focusTop + TOPBAR_SEARCH_H;
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(TOPBAR_TAB_FOCUS_FILL);
+                p.setColor(Colors.BG_SELECTED);
                 c.drawRoundRect(focusLeft, focusTop, focusRight, focusBottom,
-                        RADIUS_CARD, RADIUS_CARD, p);
+                        UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(TOPBAR_TAB_FOCUS_STROKE);
-                p.setColor(PRIMARY);
-                c.drawRoundRect(focusLeft, focusTop, focusRight, focusBottom,
-                        RADIUS_CARD, RADIUS_CARD, p);
+                p.setStrokeWidth(FOCUS_STROKE);
+                p.setColor(Colors.BRAND_PRIMARY);
+                c.drawRoundRect(focusLeft - FOCUS_STROKE / 2f, focusTop - FOCUS_STROKE / 2f,
+                        focusRight + FOCUS_STROKE / 2f, focusBottom + FOCUS_STROKE / 2f,
+                        UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
                 p.setStyle(Paint.Style.FILL);
             }
-            text(c, HallModel.title(i), left, TOPBAR_TEXT_Y, NAV_TEXT_SIZE,
-                    on ? TEXT_PRIMARY : TEXT_SECONDARY, on);
+            text(c, HallModel.title(i), left, barBaseline(on ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE),
+                    on ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE,
+                    on ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, on ? 600 : 500);
             if (on) {
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(PRIMARY);
+                p.setColor(Colors.BRAND_PRIMARY);
                 float ux = left + (w - TOPBAR_UNDERLINE_W) / 2f;
                 c.drawRoundRect(ux, TOPBAR_UNDERLINE_Y, ux + TOPBAR_UNDERLINE_W,
                         TOPBAR_UNDERLINE_Y + TOPBAR_UNDERLINE_H,
                         TOPBAR_UNDERLINE_H, TOPBAR_UNDERLINE_H, p);
             }
         }
-        drawClock(c, TOPBAR_CLOCK_RIGHT, TOPBAR_TEXT_Y);
+        drawSearchButton(c);
+        drawClock(c, TOPBAR_CLOCK_RIGHT, barBaseline(CLOCK_TYPE));
+    }
+
+    /** 文字在顶栏（或任意高度 h 的条）内垂直居中后的基线。 */
+    private float barBaseline(UiTokens.TypeToken t) {
+        return (TOPBAR_H - t.lineHeight()) / 2f + t.baseline(0f);
+    }
+
+    /** 导航条右侧「搜索」胶囊按钮：132×52 r26，bg/surface-alt + 1px border/outline，放大镜 24 + 「搜索」。 */
+    private void drawSearchButton(Canvas c) {
+        float sx = TOPBAR_SEARCH_RIGHT - TOPBAR_SEARCH_W;
+        float sy = TOPBAR_SEARCH_Y;
+        float sw = TOPBAR_SEARCH_W, sh = TOPBAR_SEARCH_H, sr = UiTokens.Shape.SEARCH_PILL;
+        boolean focused = hall.tabFocused() && hall.searchFocused();
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_SURFACE_ALT);
+        c.drawRoundRect(sx, sy, sx + sw, sy + sh, sr, sr, p);
+        if (focused) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(FOCUS_STROKE);
+            p.setColor(Colors.BRAND_PRIMARY);
+            c.drawRoundRect(sx - FOCUS_STROKE / 2f, sy - FOCUS_STROKE / 2f,
+                    sx + sw + FOCUS_STROKE / 2f, sy + sh + FOCUS_STROKE / 2f, sr, sr, p);
+        } else {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1f);
+            p.setColor(Colors.BORDER_OUTLINE);
+            c.drawRoundRect(sx + 0.5f, sy + 0.5f, sx + sw - 0.5f, sy + sh - 0.5f, sr, sr, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+        float cy = sy + sh / 2f;
+        int fg = focused ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY;
+        drawMagnifier(c, sx + 38f * BOARD_TO_DESIGN, cy - 2f * BOARD_TO_DESIGN,
+                24f * BOARD_TO_DESIGN, fg);
+        float base = sy + (sh - SEARCH_BTN_TYPE.lineHeight()) / 2f + SEARCH_BTN_TYPE.baseline(0f);
+        text(c, "搜索", sx + 56f * BOARD_TO_DESIGN, base, SEARCH_BTN_TYPE, fg, 500);
+    }
+
+    /* ---------------- 自定义源页签行（§14.12） ---------------- */
+
+    /** 页签胶囊画板几何：176×56 r999，间距 16，位于页头分割线下方 y=272。 */
+    private static final float SOURCE_TAB_Y = 272f * BOARD_TO_DESIGN;
+    private static final float SOURCE_TAB_W = 176f * BOARD_TO_DESIGN;
+    private static final float SOURCE_TAB_H = 56f * BOARD_TO_DESIGN;
+    private static final float SOURCE_TAB_GAP = 16f * BOARD_TO_DESIGN;
+    private static final UiTokens.TypeToken SOURCE_TAB_TYPE = UiTokens.Type.TV_BODY_S.withWeight(500);
+
+    /** 当前单源源配置声明的 tabs；未选单源或源未声明 → null。 */
+    private MarketLayout.Tab[] currentSourceTabs() {
+        if (marketSourceId == null || MarketLayout.ALL.equals(marketSourceId) || marketSources == null) {
+            return null;
+        }
+        MarketSources.Source s = marketSources.byId(marketSourceId);
+        if (s == null || !s.hasTabs()) return null;
+        MarketLayout.Tab[] out = new MarketLayout.Tab[s.tabs.length];
+        for (int i = 0; i < s.tabs.length; i++) {
+            MarketSources.Tab t = s.tabs[i];
+            out[i] = new MarketLayout.Tab(t.label, t.split, t.games);
+        }
+        return out;
+    }
+
+    private void drawSourceTabs(Canvas c) {
+        MarketLayout.Tab[] tabs = currentSourceTabs();
+        if (tabs == null || tabs.length == 0) return;
+        float y = SOURCE_TAB_Y;
+        for (int i = 0; i < tabs.length; i++) {
+            float x = CONTENT_LEFT + i * (SOURCE_TAB_W + SOURCE_TAB_GAP);
+            boolean selected = i == hall.sourceTab();
+            boolean focused = selected && hall.sourceTabFocused();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(selected ? Colors.BRAND_PRIMARY : Colors.BG_SURFACE_ALT);
+            c.drawRoundRect(x, y, x + SOURCE_TAB_W, y + SOURCE_TAB_H, UiTokens.Shape.PILL,
+                    UiTokens.Shape.PILL, p);
+            if (!selected) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1f);
+                p.setColor(Colors.BORDER_OUTLINE);
+                c.drawRoundRect(x + 0.5f, y + 0.5f, x + SOURCE_TAB_W - 0.5f, y + SOURCE_TAB_H - 0.5f,
+                        UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            }
+            if (focused) {
+                float s = FOCUS_STROKE;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(s);
+                p.setColor(Colors.BRAND_PRIMARY);
+                c.drawRoundRect(x - s / 2f, y - s / 2f, x + SOURCE_TAB_W + s / 2f, y + SOURCE_TAB_H + s / 2f,
+                        UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            UiTokens.TypeToken type = selected ? SOURCE_TAB_TYPE.withWeight(600) : SOURCE_TAB_TYPE;
+            textCenteredAt(c, tabs[i].label, x + SOURCE_TAB_W / 2f,
+                    y + (SOURCE_TAB_H - type.lineHeight()) / 2f + type.baseline(0f),
+                    type, selected ? Colors.BG_BASE : Colors.TEXT_SECONDARY, type.weight);
+        }
+    }
+
+    /** 页签行命中（含滚动偏移）：返回页签下标，未命中 -1。 */
+    private int marketSourceTabAt(float x, float y) {
+        MarketLayout.Tab[] tabs = currentSourceTabs();
+        if (tabs == null || tabs.length == 0) return -1;
+        float yy = y + menuScroll;
+        if (yy < SOURCE_TAB_Y || yy > SOURCE_TAB_Y + SOURCE_TAB_H) return -1;
+        for (int i = 0; i < tabs.length; i++) {
+            float left = CONTENT_LEFT + i * (SOURCE_TAB_W + SOURCE_TAB_GAP);
+            if (x >= left && x <= left + SOURCE_TAB_W) return i;
+        }
+        return -1;
+    }
+
+    /** 放大镜图标：圆环 + 45° 手柄（24px 基准，同 §14.10 空态放大镜比例）。 */
+    private void drawMagnifier(Canvas c, float cx, float cy, float size, int color) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(size * 0.11f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(color);
+        float r = size * 0.32f;
+        float ox = cx - size * 0.08f, oy = cy - size * 0.08f;
+        c.drawCircle(ox, oy, r, p);
+        float hx = ox + r * 0.72f, hy = oy + r * 0.72f;
+        c.drawLine(hx, hy, cx + size * 0.42f, cy + size * 0.42f, p);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
     }
 
     /** 导航项按实际文字量取宽，避免三项等宽时视觉间距不均。 */
     private float navItemWidth(int tab) {
-        p.setTextSize(NAV_TEXT_SIZE);
-        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        p.setTextSize(NAV_TEXT_TYPE.size());
+        p.setTypeface(NAV_TEXT_TYPE.typeface());
         return p.measureText(HallModel.title(tab));
     }
 
-    /**
-     * 导航项左线：v0.2.6.4（1220 反馈 3）按「首项左线 + 前面每项实测字宽 + 固定间距」顺排，
-     * 避免固定坐标把中文标题挤在一起。
-     */
+    /** 导航项左线：首项左线固定 + 每项实测字宽 + 固定间距顺排。 */
     private float navItemLeft(int tab) {
         int index = Math.max(0, Math.min(HallModel.TAB_COUNT - 1, tab));
         float x = TOPBAR_NAV_X;
@@ -632,9 +821,7 @@ public final class ArcadeView extends View {
 
     /**
      * 顶部导航命中：项宽度按实际文字量算，左右各留 TOPBAR_HIT_PAD；没命中返回 -1。
-     *
-     * <p>v0.2.6.4（1220 反馈 3）：顶栏已经跟着内容滚动，命中判定要把 menuScroll 加回去，
-     * 否则滚下去以后点到的是看不见的旧位置。
+     * 顶栏会随内容滚走，命中判定要把 menuScroll 加回去——滚下去后点不到看不见的 tab。
      */
     private int hallTabAt(float x, float y) {
         float yy = y + menuScroll;
@@ -646,133 +833,411 @@ public final class ArcadeView extends View {
         return -1;
     }
 
-    /** 页面标题 + 副标题：设置页不画副标题，其余页面按规格给计数文案。 */
-    private void drawPageHead(Canvas c) {
-        int tab = hall.tab();
-        text(c, HallModel.title(tab), CONTENT_LEFT, PAGE_TITLE_Y, PAGE_TITLE_SIZE, TEXT_PRIMARY, true);
-        String sub = pageSubtitle(tab);
-        if (!sub.isEmpty()) text(c, sub, CONTENT_LEFT, PAGE_SUB_Y, PAGE_SUB_SIZE, TEXT_SECONDARY, false);
+    /** 顶栏「搜索」胶囊按钮命中（同样按滚动后的内容坐标判定）。 */
+    private boolean hallSearchAt(float x, float y) {
+        float yy = y + menuScroll;
+        if (yy < 0f || yy > TOPBAR_H) return false;
+        float sx = TOPBAR_SEARCH_RIGHT - TOPBAR_SEARCH_W;
+        return x >= sx && x <= sx + TOPBAR_SEARCH_W
+                && yy >= TOPBAR_SEARCH_Y && yy <= TOPBAR_SEARCH_Y + TOPBAR_SEARCH_H;
     }
 
+    /** 页面标题 + 页头分割线（v2 §14.3：标题顶边 132、分割线 244）。 */
+    private void drawPageHead(Canvas c) {
+        int tab = hall.tab();
+        text(c, HallModel.title(tab), CONTENT_LEFT, PAGE_TITLE_TYPE.baseline(PAGE_TITLE_TOP),
+                PAGE_TITLE_TYPE, Colors.TEXT_PRIMARY, 700);
+        String sub = pageSubtitle(tab);
+        if (!sub.isEmpty()) {
+            p.setTextSize(PAGE_SUB_TYPE.size());
+            p.setTypeface(PAGE_SUB_TYPE.typeface());
+            float w = p.measureText(sub);
+            text(c, sub, CONTENT_RIGHT - w, PAGE_LINE_Y - 8f * BOARD_TO_DESIGN,
+                    PAGE_SUB_TYPE, Colors.TEXT_TERTIARY, 400);
+        }
+        if (tab == HallModel.TAB_MARKET) drawMarketHeadButtons(c);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Colors.BORDER_OUTLINE);
+        c.drawRect(CONTENT_LEFT, PAGE_LINE_Y, CONTENT_RIGHT, PAGE_LINE_Y + PAGE_LINE_H, p);
+    }
+
+    /* 页头按钮几何（画板 px）：y=142 高 56；源按钮右缘 1648、配置按钮右缘 1792。 */
+    private static final float HEAD_BTN_Y = 142f * BOARD_TO_DESIGN;
+    private static final float HEAD_BTN_H = 56f * BOARD_TO_DESIGN;
+    private static final float HEAD_BTN_SRC_RIGHT = 1648f * BOARD_TO_DESIGN;
+    private static final float HEAD_BTN_SRC_MIN_W = 260f * BOARD_TO_DESIGN;
+    private static final float HEAD_BTN_SRC_MAX_W = 420f * BOARD_TO_DESIGN;
+    private static final float HEAD_BTN_CFG_RIGHT = 1792f * BOARD_TO_DESIGN;
+    private static final float HEAD_BTN_CFG_W = 132f * BOARD_TO_DESIGN;
+    private static final UiTokens.TypeToken HEAD_BTN_TYPE = UiTokens.Type.TV_LABEL_M;
+
+    /** 市场页头两个按钮（§14.10）：`市场源：X ▾`（260×56，源名长时加宽）+ `配置`（132×56）。 */
+    private void drawMarketHeadButtons(Canvas c) {
+        String label = "市场源：" + marketSourceName() + " ▾";
+        p.setTextSize(HEAD_BTN_TYPE.size());
+        p.setTypeface(HEAD_BTN_TYPE.typeface());
+        float need = p.measureText(label) + 40f * BOARD_TO_DESIGN;
+        float srcW = Math.max(HEAD_BTN_SRC_MIN_W, Math.min(HEAD_BTN_SRC_MAX_W, need));
+        float srcX = HEAD_BTN_SRC_RIGHT - srcW;
+        drawHeadButton(c, srcX, srcW, label);
+        drawHeadButton(c, HEAD_BTN_CFG_RIGHT - HEAD_BTN_CFG_W, HEAD_BTN_CFG_W, "配置");
+        marketSourceBtnLeft = srcX;
+        marketSourceBtnW = srcW;
+    }
+
+    /* 最近一次绘制得到的源按钮几何（Canvas 单位），供命中判定复用。 */
+    private float marketSourceBtnLeft = HEAD_BTN_SRC_RIGHT - HEAD_BTN_SRC_MIN_W;
+    private float marketSourceBtnW = HEAD_BTN_SRC_MIN_W;
+
+    private void drawHeadButton(Canvas c, float x, float w, String label) {
+        float y = HEAD_BTN_Y, h = HEAD_BTN_H, r = UiTokens.Shape.HEADER_BUTTON;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Colors.BG_SURFACE);
+        c.drawRoundRect(x, y, x + w, y + h, r, r, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Colors.BORDER_OUTLINE);
+        c.drawRoundRect(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f, r, r, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setTextSize(HEAD_BTN_TYPE.size());
+        p.setTypeface(HEAD_BTN_TYPE.typeface());
+        float tw = p.measureText(label);
+        text(c, label, x + (w - tw) / 2f,
+                y + (h - HEAD_BTN_TYPE.lineHeight()) / 2f + HEAD_BTN_TYPE.baseline(0f),
+                HEAD_BTN_TYPE, Colors.TEXT_SECONDARY, 500);
+    }
+
+    /** 页头源按钮命中（含滚动偏移；只有页头还在屏幕内才可能命中）。 */
+    private boolean marketSourceButtonAt(float x, float y) {
+        float yy = y + menuScroll;
+        if (yy < HEAD_BTN_Y || yy > HEAD_BTN_Y + HEAD_BTN_H) return false;
+        return x >= marketSourceBtnLeft && x <= marketSourceBtnLeft + marketSourceBtnW;
+    }
+
+    /* ---------------- 市场源切换弹层（§13.4 单按钮 + 弹层，v2 样式） ---------------- */
+
+    private java.util.List<String> marketSourceIds() {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        out.add(MarketLayout.ALL);
+        if (marketSources != null) {
+            for (MarketSources.Source s : marketSources.all()) {
+                if (s.enabled && !s.devOnly) out.add(s.id);
+            }
+        }
+        return out;
+    }
+
+    private java.util.List<String> marketSourceLabels() {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        out.add(MarketLayout.TAB_ALL);
+        if (marketSources != null) {
+            for (MarketSources.Source s : marketSources.all()) {
+                if (s.enabled && !s.devOnly) out.add(s.name);
+            }
+        }
+        return out;
+    }
+
+    private void openMarketPicker() {
+        java.util.List<String> ids = marketSourceIds();
+        marketPickerOpen = true;
+        marketPickerIndex = Math.max(0, ids.indexOf(marketSourceId == null ? MarketLayout.ALL : marketSourceId));
+        invalidate();
+    }
+
+    /** 选中源：落盘、回顶、重建市场分节（源页签回到第一个页签）。 */
+    private void applyMarketSource(String id) {
+        marketSourceId = id == null ? MarketLayout.ALL : id;
+        prefs.edit().putString("market_source", marketSourceId).apply();
+        marketPickerOpen = false;
+        menuScroll = 0f;
+        hall.setMarketTabs(null, 0);
+        hall.setCardIndex(0);
+        hallRefresh();
+        invalidate();
+    }
+
+    /* 弹层几何（画板 px）：居中面板 520 宽，行高 72。 */
+    private static final float PICKER_W = 520f * BOARD_TO_DESIGN;
+    private static final float PICKER_ROW_H = 72f * BOARD_TO_DESIGN;
+    private static final float PICKER_PAD = 24f * BOARD_TO_DESIGN;
+    private static final float PICKER_HEAD = 88f * BOARD_TO_DESIGN;
+
+    private float pickerTop(int rows) {
+        float h = PICKER_HEAD + rows * PICKER_ROW_H + PICKER_PAD;
+        return (UiTokens.DESIGN_H - h) / 2f;
+    }
+
+    private float pickerLeft() { return (UiTokens.DESIGN_W - PICKER_W) / 2f; }
+
+    private void drawMarketPicker(Canvas c) {
+        java.util.List<String> ids = marketSourceIds();
+        java.util.List<String> labels = marketSourceLabels();
+        int rows = ids.size();
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(alpha(Colors.OVERLAY_SCRIM, 55f));
+        c.drawRect(0f, 0f, UiTokens.DESIGN_W, UiTokens.DESIGN_H, p);
+        float left = pickerLeft(), top = pickerTop(rows), w = PICKER_W;
+        float h = PICKER_HEAD + rows * PICKER_ROW_H + PICKER_PAD;
+        p.setColor(Colors.BG_SURFACE);
+        c.drawRoundRect(left, top, left + w, top + h, UiTokens.Shape.SHEET, UiTokens.Shape.SHEET, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Colors.BORDER_OUTLINE);
+        c.drawRoundRect(left + 0.5f, top + 0.5f, left + w - 0.5f, top + h - 0.5f,
+                UiTokens.Shape.SHEET, UiTokens.Shape.SHEET, p);
+        p.setStyle(Paint.Style.FILL);
+        text(c, "市场源", left + PICKER_PAD, top + (PICKER_HEAD - UiTokens.Type.TV_TITLE_M.lineHeight()) / 2f
+                + UiTokens.Type.TV_TITLE_M.baseline(0f), UiTokens.Type.TV_TITLE_M, Colors.TEXT_PRIMARY, 600);
+        for (int i = 0; i < rows; i++) {
+            float ry = top + PICKER_HEAD + i * PICKER_ROW_H;
+            boolean on = i == marketPickerIndex;
+            float rx = left + 16f * BOARD_TO_DESIGN, rw = w - 32f * BOARD_TO_DESIGN;
+            float r = UiTokens.Shape.GRID_CELL;
+            if (on) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Colors.BG_FOCUS);
+                c.drawRoundRect(rx, ry, rx + rw, ry + PICKER_ROW_H, r, r, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2f);
+                p.setColor(Colors.BRAND_PRIMARY);
+                c.drawRoundRect(rx, ry, rx + rw, ry + PICKER_ROW_H, r, r, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            boolean current = ids.get(i).equals(marketSourceId);
+            text(c, labels.get(i), rx + PICKER_PAD,
+                    ry + (PICKER_ROW_H - UiTokens.Type.TV_BODY_M.lineHeight()) / 2f
+                            + UiTokens.Type.TV_BODY_M.baseline(0f),
+                    UiTokens.Type.TV_BODY_M, on ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, on ? 600 : 400);
+            if (current) {
+                text(c, "✓", rx + rw - PICKER_PAD - 16f * BOARD_TO_DESIGN,
+                        ry + (PICKER_ROW_H - UiTokens.Type.TV_BODY_M.lineHeight()) / 2f
+                                + UiTokens.Type.TV_BODY_M.baseline(0f),
+                        UiTokens.Type.TV_BODY_M, Colors.BRAND_PRIMARY, 600);
+            }
+        }
+    }
+
+    private void handleMarketPickerTouch(MotionEvent event, float x, float y) {
+        int action = event.getActionMasked();
+        if (action != MotionEvent.ACTION_UP) return;
+        java.util.List<String> ids = marketSourceIds();
+        float top = pickerTop(ids.size());
+        float left = pickerLeft();
+        if (x < left || x > left + PICKER_W) { marketPickerOpen = false; invalidate(); return; }
+        int row = (int) Math.floor((y - (top + PICKER_HEAD)) / PICKER_ROW_H);
+        if (row < 0 || row >= ids.size()) { marketPickerOpen = false; invalidate(); return; }
+        applyMarketSource(ids.get(row));
+    }
+
+    /** 页头右侧辅助文案（§14.7：市场 = 共 N 款内容 · 下载后进入「我的」；「我的」不显示数量）。 */
     private String pageSubtitle(int tab) {
-        if (tab == HallModel.TAB_SETTINGS) return "";
         if (tab == HallModel.TAB_MARKET)
-            return "共 " + hall.ids().length + " 款游戏 · 下载后进入「我的游戏」";
-        int total = hall.ids().length, fav = hall.favoriteCount();
-        return "共 " + total + " 款游戏 · 收藏 " + fav + " 款 · 其余 " + (total - fav) + " 款";
+            return "共 " + hall.ids().length + " 款内容 · 下载后进入「我的」";
+        return "";
     }
 
     /* v0.2.6.4: 左侧竖排 rail 已被顶部横向导航取代，相关绘制整体移除。 */
 
-    /* v0.2.5.3: 网页游戏没有 ROM，卡片第二行写它们自己的操作方式。 */
+    /** 卡片副标题（旧封面卡的元信息行；v2 卡片层不再显示，保留给弹窗/详情使用）。 */
     private String cardSubtitle(String gameId) {
         if (WebGameModule.isWeb(gameId)) return WebGameModule.cardText(gameId);
         if (dexRuntime.isApp(gameId)) return appLibrary.cardText(gameId);
         return library.cardText(gameId);
     }
 
-    /**
-     * v4（C 板）：「我的游戏」页 —— 「收藏」置顶 + 「全部」两区，两区标题右侧都带数量。
-     * 收藏为空时整区不画，「全部」区直接上移到卡片区顶部。
-     */
+    /** 「我的」页（v2 §14.1）：收藏 → 全部两区，同一套 6 列统一图标卡栅格；标题不显示数量。 */
     private void drawSections(Canvas c) {
-        String[] ids = hall.ids();
-        if (ids.length == 0) {
-            text(c, "这一栏还是空的：到「市场」按 OK 下载游戏",
-                    CONTENT_LEFT, GameCatalog.CARD_TOP + 12f, TYPE_BODY, TEXT_SECONDARY, false);
-            return;
-        }
-        int fav = hall.favoriteCount();
-        if (fav > 0) {
-            drawSectionHead(c, HallModel.SECTION_FAVORITE, fav, "款 · 置顶显示");
-            for (int i = 0; i < fav; i++) drawHallCard(c, i, ids[i]);
-        }
-        drawSectionHead(c, HallModel.SECTION_ALL, ids.length - fav, "款 · 除收藏外");
-        for (int i = fav; i < ids.length; i++) drawHallCard(c, i, ids[i]);
+        drawHallSections(c, "这一栏还是空的：到「市场」下载内容");
     }
 
-    /** v4：市场页保持单一网格，不分收藏/全部。 */
+    /** 市场页（v2 §14.1 / §14.10 / §14.12）：多节（应用 / 游戏、单源分类、自定义源页签）共用同一绘制。 */
     private void drawMarketGrid(Canvas c) {
-        String[] ids = hall.ids();
-        if (ids.length == 0) {
-            text(c, "市场还没有可下载的游戏",
-                    CONTENT_LEFT, GameCatalog.CARD_TOP + 12f, TYPE_BODY, TEXT_SECONDARY, false);
-            return;
-        }
-        for (int i = 0; i < ids.length; i++) drawHallCard(c, i, ids[i]);
+        drawHallSections(c, "市场还没有可下载的内容");
     }
 
-    /** 分区标题 + 右侧数量：标题基线由 HallModel 给出，数量比标题低 4 画板 px。 */
-    private void drawSectionHead(Canvas c, int section, int count, String suffix) {
-        float y = hall.sectionHeaderY(section);
-        String title = HallModel.sectionTitle(section);
-        text(c, title, CONTENT_LEFT, y, GameCatalog.SECTION_TITLE_SIZE, TEXT_PRIMARY, true);
-        p.setTextSize(GameCatalog.SECTION_TITLE_SIZE);
-        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        float x = CONTENT_LEFT + p.measureText(title) + 14f;
-        text(c, count + " " + suffix, x, y + HallModel.SECTION_COUNT_DY,
-                GameCatalog.SECTION_COUNT_SIZE, TEXT_SECONDARY, false);
+    private void drawHallSections(Canvas c, String emptyHint) {
+        String[] ids = hall.ids();
+        if (ids.length == 0) {
+            drawEmptyHint(c, emptyHint);
+            return;
+        }
+        for (HallModel.Section s : hall.sections()) {
+            if (s.hasTitle()) drawSectionHead(c, s.title, s.titleY);
+            for (int i = s.start; i < s.start + s.count; i++) drawUnifiedCard(c, i, ids[i]);
+        }
+    }
+
+    private void drawEmptyHint(Canvas c, String hint) {
+        text(c, hint, CONTENT_LEFT, UiTokens.Type.TV_BODY_M.baseline(GameCatalog.ROW_TOP),
+                UiTokens.Type.TV_BODY_M, Colors.TEXT_SECONDARY, 400);
+    }
+
+    /** 分区标题（v2：type/tv/headline-m 40/56 600，不显示数量）。topY 为标题顶边。 */
+    private void drawSectionHead(Canvas c, String title, float topY) {
+        text(c, title, CONTENT_LEFT, SECTION_TITLE_TYPE.baseline(topY),
+                SECTION_TITLE_TYPE, Colors.TEXT_PRIMARY, 600);
     }
 
     /**
-     * v4 卡片：322×253、圆角 18；封面 306×172 内缩 8，左上分类角标，右下角叠支持方式图标组。
-     * 无真封面时按游戏名哈希取占位底色并居中写完整游戏名，不显示单字占位。
+     * v2 统一图标卡（§14.2 / §14.4 / §14.5 / §14.6）：
+     * 长条背景块 240×136 r32（中性面或回退深色 + 1px overlay/white @12% 内描边 + 投影），
+     * 方形图标 112 r28 居中（自带图标位图 / 回退亮色 + 名称首字 60px），
+     * 名称在块下 16（type/tv/title-s 28/40，默认 text/secondary 500、焦点 text/primary 600），
+     * 状态只留：可更新 12px 红点、下载中底部 200×5 进度条、失败 20px 红底 !。
      */
-    private void drawHallCard(Canvas c, int index, String gameId) {
+    private void drawUnifiedCard(Canvas c, int index, String gameId) {
+        boolean focus = !hall.tabFocused() && !hall.sourceTabFocused() && hall.cardIndex() == index;
+        float x = hall.cardX(index);
+        float y = hall.cardY(index) - (focus ? FOCUS_LIFT : 0f);
+        drawUnifiedCardAt(c, gameId, x, y, focus);
+    }
+
+    /** 统一图标卡绘制（显式坐标；搜索页结果卡也复用同一渲染）。 */
+    private void drawUnifiedCardAt(Canvas c, String gameId, float x, float y, boolean focus) {
         GameMetadata meta = metaOf(gameId);
         if (meta == null) return;
         String name = meta.name == null ? "" : meta.name;
-        boolean focus = !hall.tabFocused() && hall.cardIndex() == index;
-        float x = hall.cardX(index), y = hall.cardY(index) - (focus ? FOCUS_LIFT : 0f);
-        float w = GameCatalog.CARD_W, h = GameCatalog.CARD_H;
-        card(c, x, y, w, h, focus);
-        float cx = x + GameCatalog.CARD_PAD, cy = y + GameCatalog.CARD_PAD;
-        float cw = GameCatalog.COVER_W, ch = GameCatalog.COVER_H;
-        int base = placeholderColor(name);
-        /* v0.4.0：有真封面的应用优先画图，没有才退回"占位底色 + 水印名"（当前四款网页应用都走占位）。 */
-        android.graphics.Bitmap cover = coverBitmap(WebGameModule.coverAsset(gameId));
-        if (cover != null) {
-            drawBitmapInRoundRect(c, cover, cx, cy, cw, ch, GameCatalog.COVER_RADIUS, true);
+        float w = GameCatalog.PLATE_W, h = GameCatalog.PLATE_H, r = GameCatalog.PLATE_RADIUS;
+        android.graphics.Bitmap ownIcon = coverBitmap(WebGameModule.iconAsset(gameId));
+        boolean hasIcon = ownIcon != null;
+        int plate = hasIcon ? Colors.CARD_PLATE_NEUTRAL : UiTokens.fallbackPlate(name);
+
+        /* 1) 长条背景块：纯色；焦点带主色光晕（brand @36%）+ 投影。 */
+        if (focus) p.setShadowLayer(20f, 0f, 7f * BOARD_TO_DESIGN, alpha(Colors.BRAND_PRIMARY, 36f));
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(plate);
+        c.drawRoundRect(x, y, x + w, y + h, r, r, p);
+        if (focus) p.setShadowLayer(0f, 0f, 0f, 0);
+        /* 1px overlay/white @12% 内描边 */
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(alpha(Colors.OVERLAY_WHITE, 12f));
+        c.drawRoundRect(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f, r - 0.5f, r - 0.5f, p);
+        p.setStyle(Paint.Style.FILL);
+
+        /* 2) 方形图标 112×112 r28 居中（块内 x=64、y=12）。 */
+        float ix = x + (w - GameCatalog.ICON_SIZE) / 2f;
+        float iy = y + (h - GameCatalog.ICON_SIZE) / 2f;
+        float is = GameCatalog.ICON_SIZE, ir = GameCatalog.ICON_RADIUS;
+        if (hasIcon) {
+            drawBitmapInRoundRect(c, ownIcon, ix, iy, is, is, ir, false);
         } else {
             p.setStyle(Paint.Style.FILL);
-            p.setColor(base);
-            c.drawRoundRect(cx, cy, cx + cw, cy + ch,
-                    GameCatalog.COVER_RADIUS, GameCatalog.COVER_RADIUS, p);
-            drawCoverName(c, name, cx, cy, liftColor(base));
+            p.setColor(UiTokens.fallbackIcon(name));
+            c.drawRoundRect(ix, iy, ix + is, iy + is, ir, ir, p);
+            if (!name.isEmpty()) {
+                String letter = name.substring(0, 1);
+                UiTokens.TypeToken letterType = new UiTokens.TypeToken(600,
+                        GameCatalog.FALLBACK_LETTER_SIZE / BOARD_TO_DESIGN, 72f);
+                float base = iy + (is - letterType.lineHeight()) / 2f + letterType.baseline(0f);
+                textCenteredAt(c, letter, ix + is / 2f, base, letterType, Colors.TEXT_PRIMARY, 600);
+            }
         }
-        /* 封面 8% 黑蒙层：保证角标与水印名压在封面上仍然读得清。 */
+        /* 图标 1px overlay/white @20% 内描边（自带图标与回退都加）。 */
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(alpha(Colors.OVERLAY_WHITE, 20f));
+        c.drawRoundRect(ix + 0.5f, iy + 0.5f, ix + is - 0.5f, iy + is - 0.5f, ir - 0.5f, ir - 0.5f, p);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0x14000000);
-        c.drawRoundRect(cx, cy, cx + cw, cy + ch,
-                GameCatalog.COVER_RADIUS, GameCatalog.COVER_RADIUS, p);
-        /* 右上角小图标（512×512 素材），与左上分类角标对称。 */
-        android.graphics.Bitmap icon = coverBitmap(WebGameModule.iconAsset(gameId));
-        if (icon != null) {
-            float iconSize = CARD_ICON_SIZE;
-            drawBitmapInRoundRect(c, icon,
-                    cx + cw - GameCatalog.DEVICE_INSET - iconSize, cy + GameCatalog.DEVICE_INSET,
-                    iconSize, iconSize, iconSize * 0.24f, false);
+
+        /* 3) 状态标记（§14.6）：右上红点 / 进度条 / 失败圆点 !。 */
+        drawCardStatus(c, gameId, x, y, w, h);
+
+        /* 4) 焦点外描边 4px brand/primary（Outside）。 */
+        if (focus) {
+            float s = FOCUS_STROKE;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(s);
+            p.setColor(Colors.BRAND_PRIMARY);
+            c.drawRoundRect(x - s / 2f, y - s / 2f, x + w + s / 2f, y + h + s / 2f,
+                    r + s / 2f, r + s / 2f, p);
+            p.setStyle(Paint.Style.FILL);
         }
-        drawBadge(c, gameId, x + GameCatalog.BADGE_X, y + GameCatalog.BADGE_Y);
-        drawSupportIcons(c, meta.devices,
-                cx + cw - GameCatalog.DEVICE_INSET, cy + ch - GameCatalog.DEVICE_INSET);
-        float textW = w - GameCatalog.CARD_NAME_X * 2f;
-        text(c, fitText(name, GameCatalog.CARD_NAME_SIZE, textW),
-                x + GameCatalog.CARD_NAME_X, y + GameCatalog.CARD_NAME_Y,
-                GameCatalog.CARD_NAME_SIZE, TEXT_PRIMARY, focus);
-        /* 可更新时第二行文案以「可更新」开头并改用主色，避免被卡片宽度截断后看不出来。 */
-        int metaColor = dexRuntime.isApp(gameId)
-                && appLibrary.state(gameId) == HallCardText.UPDATABLE ? PRIMARY : TEXT_MUTED;
-        text(c, fitText(cardSubtitle(gameId), GameCatalog.CARD_META_SIZE, textW),
-                x + GameCatalog.CARD_NAME_X, y + GameCatalog.CARD_META_Y,
-                GameCatalog.CARD_META_SIZE, metaColor, false);
+
+        /* 5) 名称：块下 16，单行居中，超长单行省略（§15.2）。 */
+        UiTokens.TypeToken nameType = focus ? GameCatalog.NAME_TYPE.withWeight(600) : GameCatalog.NAME_TYPE;
+        String shown = fitTextTypeface(name, nameType, w);
+        float nameTop = y + h + GameCatalog.NAME_GAP;
+        textCenteredAt(c, shown, x + w / 2f, nameType.baseline(nameTop), nameType,
+                focus ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, nameType.weight);
+    }
+
+    /** 统一图标卡状态标记（§14.6）：未下载/已安装无标记；可更新红点、下载中进度条、失败 !。 */
+    private void drawCardStatus(Canvas c, String gameId, float x, float y, float w, float h) {
+        int state = cardState(gameId);
+        if (state == HallCardText.UPDATABLE) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Colors.STATUS_NOTIFY);
+            float d = GameCatalog.DOT_SIZE;
+            float cx = x + w - GameCatalog.DOT_INSET_RIGHT - d / 2f;
+            float cy = y + GameCatalog.DOT_INSET_TOP + d / 2f;
+            c.drawCircle(cx, cy, d / 2f, p);
+        } else if (state == HallCardText.DOWNLOADING) {
+            int pct = cardPercent(gameId);
+            float bw = GameCatalog.BAR_W, bh = GameCatalog.BAR_H;
+            float bx = x + (w - bw) / 2f;
+            float by = y + h - GameCatalog.BAR_INSET_BOTTOM - bh;
+            float br = bh / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(alpha(Colors.OVERLAY_WHITE, 16f));
+            c.drawRoundRect(bx, by, bx + bw, by + bh, br, br, p);
+            float fill = bw * Math.max(0, Math.min(100, pct)) / 100f;
+            if (fill > 0f) {
+                p.setColor(alpha(Colors.OVERLAY_WHITE, 100f));
+                c.drawRoundRect(bx, by, bx + Math.max(bh, fill), by + bh, br, br, p);
+            }
+        } else if (state == HallCardText.FAILED) {
+            float d = GameCatalog.FAIL_SIZE;
+            float cx = x + w - GameCatalog.FAIL_INSET_RIGHT - d / 2f;
+            float cy = y + GameCatalog.DOT_INSET_TOP + d / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Colors.STATUS_NOTIFY);
+            c.drawCircle(cx, cy, d / 2f, p);
+            UiTokens.TypeToken mark = new UiTokens.TypeToken(700, 14f, 14f);
+            textCenteredAt(c, "!", cx, cy + mark.size() * 0.36f, mark, Colors.TEXT_PRIMARY, 700);
+        }
+    }
+
+    /** 卡片状态（§14.6 口径）：小应用走 AppLibrary，FC 走 RomLibrary，其余内容视为就绪。 */
+    private int cardState(String gameId) {
+        if (dexRuntime.isApp(gameId)) return appLibrary.state(gameId);
+        if (RomLibrary.isFc(gameId)) return library.state(gameId);
+        return HallCardText.READY;
+    }
+
+    private int cardPercent(String gameId) {
+        if (dexRuntime.isApp(gameId)) return appLibrary.percent(gameId);
+        if (RomLibrary.isFc(gameId)) return library.percent(gameId);
+        return 0;
+    }
+
+    /** 按字族 + 样式宽度截断并追加省略号（单行）。 */
+    private String fitTextTypeface(String s, UiTokens.TypeToken type, float maxW) {
+        String str = s == null ? "" : s;
+        p.setTextSize(type.size());
+        p.setTypeface(type.typeface());
+        if (p.measureText(str) <= maxW) return str;
+        for (int n = str.length() - 1; n > 0; n--) {
+            String cut = str.substring(0, n) + "…";
+            if (p.measureText(cut) <= maxW) return cut;
+        }
+        return "…";
+    }
+
+    /** 按传入中心点横向居中的语义字阶文字。 */
+    private void textCenteredAt(Canvas c, String s, float centerX, float baseline,
+                                UiTokens.TypeToken type, int color, int weight) {
+        p.setColor(color);
+        p.setTextSize(type.size());
+        p.setTypeface(type == null ? UiTokens.typefaceForWeight(weight) : type.typeface());
+        c.drawText(s, centerX - p.measureText(s) / 2f, baseline, p);
     }
 
     /**
      * v0.3.0.11：把位图按圆角矩形裁切后画到指定位置。
      *
-     * @param crop true = 居中裁切（封面 1280×720 与 306×172 同比例，实际不会被裁）；
-     *             false = 直接缩放铺满（图标 512×512 的正方形）。
+     * @param crop true = 居中裁切；false = 直接缩放铺满（正方形图标）。
      */
     private void drawBitmapInRoundRect(Canvas c, android.graphics.Bitmap bmp,
                                        float x, float y, float w, float h,
@@ -783,8 +1248,6 @@ public final class ArcadeView extends View {
                 android.graphics.Path.Direction.CW);
         c.save();
         c.clipPath(path);
-        /* Canvas 只有 drawBitmap(Bitmap, Rect, Rect, Paint) 这一个戴 src/dst 的重载，
-           RectF 版本会编译不过，所以这里统一转成整数 Rect。 */
         android.graphics.Rect dst = new android.graphics.Rect(
                 Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
         float bw = bmp.getWidth(), bh = bmp.getHeight();
@@ -802,7 +1265,7 @@ public final class ArcadeView extends View {
         c.restore();
     }
 
-    /** 读 assets 里的封面/图标并按路径缓存；资源缺失或解码失败时静默退回占位绘制。 */
+    /** 读 assets 里的图标素材并按路径缓存；资源缺失或解码失败时静默退回占位绘制。 */
     private android.graphics.Bitmap coverBitmap(String assetPath) {
         if (assetPath == null || assetPath.isEmpty()) return null;
         android.graphics.Bitmap cached = coverCache.get(assetPath);
@@ -827,26 +1290,7 @@ public final class ArcadeView extends View {
         return null;
     }
 
-    /** 封面内水印名：居中写完整游戏名，宽度不够时先缩字号再截断。 */
-    private void drawCoverName(Canvas c, String name, float cx, float cy, int color) {
-        if (name.length() == 0) return;
-        float maxW = GameCatalog.COVER_W - 24f;
-        float size = GameCatalog.COVER_NAME_SIZE;
-        String shown = fitText(name, size, maxW);
-        /* 长名字优先缩字号，最低退到 70% 再截断。 */
-        while (shown.endsWith("…") && size > GameCatalog.COVER_NAME_SIZE * 0.7f) {
-            size -= 2f;
-            shown = fitText(name, size, maxW);
-        }
-        p.setTextSize(size);
-        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        p.setColor(color);
-        p.setStyle(Paint.Style.FILL);
-        c.drawText(shown, cx + (GameCatalog.COVER_W - p.measureText(shown)) / 2f,
-                cy + GameCatalog.COVER_NAME_Y, p);
-    }
-
-    /** 按可用宽度截断并追加省略号；只做度量，不改变调用方的绘制状态。 */
+    /** 按可用宽度截断并追加省略号；只做度量，不改变调用方的绘制状态（旧弹窗沿用）。 */
     private String fitText(String s, float size, float maxW) {
         String str = s == null ? "" : s;
         p.setTextSize(size);
@@ -860,95 +1304,1101 @@ public final class ArcadeView extends View {
         return "…";
     }
 
-    /** 无封面占位底色：按游戏名哈希取四档深色，同一款游戏每次一致。 */
-    private int placeholderColor(String name) {
-        int[] palette = {0xFF232A3C, 0xFF2A2440, 0xFF33281C, 0xFF1C3138};
-        int hash = name == null ? 0 : Math.abs(name.hashCode());
-        return palette[hash % palette.length];
-    }
-
-    /** 占位底色提亮 60，作为水印名字色，保证在深底上可读。 */
-    private int liftColor(int color) {
-        int r = Math.min(0xFF, ((color >> 16) & 0xFF) + 60);
-        int g = Math.min(0xFF, ((color >> 8) & 0xFF) + 60);
-        int b = Math.min(0xFF, (color & 0xFF) + 60);
-        return 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-
-    /** 分类角标：内置/FC 用主色、网页用成功绿、NES 与棋牌用强调橙，20% 同色底 + 同色字。 */
-    private void drawBadge(Canvas c, String gameId, float x, float y) {
-        int ink = badgeColor(HallModel.badgeKind(gameId));
-        float textSize = Math.min(GameCatalog.BADGE_TEXT, GameCatalog.BADGE_H * 0.8f);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor((ink & 0x00FFFFFF) | 0x33000000);
-        c.drawRoundRect(x, y, x + GameCatalog.BADGE_W, y + GameCatalog.BADGE_H,
-                GameCatalog.BADGE_H / 2f, GameCatalog.BADGE_H / 2f, p);
-        textCenter(c, HallModel.badgeText(gameId), x + GameCatalog.BADGE_W / 2f,
-                y + GameCatalog.BADGE_H / 2f + textSize * 0.36f, textSize, ink, true);
-    }
-
-    private int badgeColor(int kind) {
-        if (kind == HallModel.KIND_BOARD) return PRIMARY;
-        if (kind == HallModel.KIND_WEB || kind == HallModel.KIND_APP) return SUCCESS;
-        return ACCENT;
-    }
-
-    /**
-     * v4 支持方式图标组：顺序固定 遥控器 / 手柄 / 键盘 / 鼠标，每枚 32×32、间距 6，
-     * 右对齐到封面右下角内缩 DEVICE_INSET。
-     *
-     * <p>v0.2.6.4（1220 反馈 2）：只画亮起来的那几枚，没支持的图标不再画灰态占位，
-     * 于是某款游戏只支持遥控器时右下角就只有一枚遥控器图标。
-     */
-    private void drawSupportIcons(Canvas c, int mask, float right, float bottom) {
-        int[] kinds = {GameCatalog.REMOTE, GameCatalog.GAMEPAD,
-                GameCatalog.KEYBOARD, GameCatalog.MOUSE};
-        float icon = GameCatalog.DEVICE_ICON, gap = GameCatalog.DEVICE_GAP;
-        int lit = 0;
-        for (int i = 0; i < kinds.length; i++) {
-            if ((mask & kinds[i]) != 0) lit++;
-        }
-        if (lit == 0) return;
-        float left = right - (lit * icon + (lit - 1) * gap);
-        float top = bottom - icon;
-        int slot = 0;
-        for (int i = 0; i < kinds.length; i++) {
-            if ((mask & kinds[i]) == 0) continue;
-            drawSupportIcon(c, kinds[i], left + slot * (icon + gap), top, icon, true);
-            slot++;
-        }
-    }
-
-    /** 单枚支持方式图标：支持态主色 13% 填充 + 主色描边，不支持态深底 + 描边 + 灰色图形。 */
-    private void drawSupportIcon(Canvas c, int kind, float x, float y, float size, boolean on) {
-        float radius = size * 0.28f, u = size / 32f;
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(on ? ((PRIMARY & 0x00FFFFFF) | 0x22000000) : 0xFF1A1F29);
-        c.drawRoundRect(x, y, x + size, y + size, radius, radius, p);
-        float cx = x + size / 2f, cy = y + size / 2f;
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(1f, 2f * u));
-        p.setColor(on ? PRIMARY : 0xFF5F6A7D);
-        if (kind == GameCatalog.REMOTE) {
-            c.drawRoundRect(cx - 4 * u, cy - 8 * u, cx + 4 * u, cy + 8 * u, 3 * u, 3 * u, p);
-            c.drawCircle(cx, cy - 4 * u, 1.4f * u, p);
-        } else if (kind == GameCatalog.GAMEPAD) {
-            c.drawRoundRect(cx - 9 * u, cy - 4 * u, cx + 9 * u, cy + 7 * u, 5 * u, 5 * u, p);
-            c.drawLine(cx - 5 * u, cy + 1 * u, cx - 1 * u, cy + 1 * u, p);
-            c.drawLine(cx - 3 * u, cy - 1 * u, cx - 3 * u, cy + 3 * u, p);
-            c.drawCircle(cx + 5 * u, cy + 1 * u, 1.4f * u, p);
-        } else if (kind == GameCatalog.KEYBOARD) {
-            c.drawRoundRect(cx - 9 * u, cy - 5 * u, cx + 9 * u, cy + 5 * u, 2f * u, 2f * u, p);
-            c.drawLine(cx - 5 * u, cy, cx + 5 * u, cy, p);
-        } else {
-            c.drawRoundRect(cx - 5 * u, cy - 8 * u, cx + 5 * u, cy + 8 * u, 5 * u, 5 * u, p);
-            c.drawLine(cx, cy - 6 * u, cx, cy - 1 * u, p);
-        }
-        p.setStyle(Paint.Style.FILL);
+    /** 语义字阶文字：显式字重（覆盖 token 默认字重，如品牌字 700）。 */
+    private void text(Canvas c, String s, float x, float baseline, UiTokens.TypeToken type,
+                      int color, int weight) {
+        p.setColor(color);
+        p.setTextSize(type.size());
+        p.setTypeface(UiTokens.typefaceForWeight(weight));
+        c.drawText(s, x, baseline, p);
     }
 
     /* v0.2.6.4: 旧横排卡片（图标块 + 两行字 + 设备文字）已由 drawHallCard 的分区网格取代。 */
 
+
+    /* =====================================================================
+     * v2 搜索页（§14.10 / DS-07）：输入态 / 结果态 / 空态
+     * ===================================================================== */
+
+    /** 进入搜索页：重置输入、焦点落最近搜索第 1 项（无最近项时落字母键 A）。 */
+    private void openSearchPage() {
+        if (searchModel == null) {
+            searchModel = SearchModel.fromStored(prefs.getString("search_recent", ""));
+        }
+        searchModel.clear();
+        searchInstalledMatches.clear();
+        searchMarketMatches.clear();
+        searchOpen = true;
+        searchResultsMode = false;
+        int chips = searchModel.recent().size();
+        searchFocus = chips > 0 ? 0 : chips + SearchModel.KEY_A;
+        searchRefreshMatches();
+        invalidate();
+    }
+
+    private void closeSearchPage() {
+        searchOpen = false;
+        searchResultsMode = false;
+        invalidate();
+    }
+
+    /** 顶栏/搜索按钮打开搜索页后，若设置页焦点模型仍在，清掉它避免串页。 */
+    private void openSearchFromButton() {
+        hall.setTabFocused(false);
+        openSearchPage();
+    }
+
+    private int searchChipCount() { return searchModel == null ? 0 : searchModel.recent().size(); }
+
+    private int searchTotalResults() { return searchInstalledMatches.size() + searchMarketMatches.size(); }
+
+    /** 计算命中结果：已安装（「我的」可玩清单）在前、市场（全部源且未安装）在后。 */
+    private void searchRefreshMatches() {
+        searchInstalledMatches.clear();
+        searchMarketMatches.clear();
+        int installedTotal = hallMineIds().length;
+        if (searchModel != null && searchModel.hasQuery()) {
+            java.util.LinkedHashSet<String> installedSet = new java.util.LinkedHashSet<String>();
+            for (String id : hallMineIds()) {
+                String name = entryDisplayName(id);
+                if (SearchModel.matches(name, id, searchModel.query())) {
+                    installedSet.add(id);
+                    if (searchInstalledMatches.size() < 6) searchInstalledMatches.add(id);
+                }
+            }
+            java.util.LinkedHashSet<String> marketSet = new java.util.LinkedHashSet<String>();
+            for (MarketLayout.Entry e : marketEntries()) {
+                if (installedSet.contains(e.id) || marketSet.contains(e.id)) continue;
+                String name = entryDisplayName(e.id);
+                if (SearchModel.matches(name, e.id, searchModel.query())) {
+                    marketSet.add(e.id);
+                    if (searchMarketMatches.size() < 6) searchMarketMatches.add(e.id);
+                }
+            }
+        }
+        searchScopeText = "范围：已安装 " + installedTotal + " 个 · 市场 " + countMarketSources() + " 个源";
+    }
+
+    /** 条目展示名：优先注册表名称，小应用回退清单 name，FC 回退 RomEntry.name。 */
+    private String entryDisplayName(String id) {
+        GameMetadata meta = metaOf(id);
+        if (meta != null && meta.name != null && !meta.name.isEmpty()) return meta.name;
+        if (appLibrary != null) {
+            SourceIndex.Item it = appLibrary.item(id);
+            if (it != null && it.name != null && !it.name.isEmpty()) return it.name;
+        }
+        RomEntry re = RomLibrary.entry(id);
+        return re != null && re.name != null ? re.name : (id == null ? "" : id);
+    }
+
+    private int countMarketSources() {
+        int n = 0;
+        if (marketSources != null) {
+            for (MarketSources.Source s : marketSources.all()) {
+                if (s.enabled && !s.devOnly) n++;
+            }
+        }
+        return n;
+    }
+
+    /** 结果区可见的卡片 id（已安装在前、市场在后）。 */
+    private String searchResultId(int index) {
+        int n1 = searchInstalledMatches.size();
+        if (index < n1) return searchInstalledMatches.get(index);
+        int j = index - n1;
+        if (j >= 0 && j < searchMarketMatches.size()) return searchMarketMatches.get(j);
+        return null;
+    }
+
+    /* ---------------- 搜索页按键 ---------------- */
+
+    private boolean handleSearchKeyDown(int keyCode, KeyEvent event) {
+        if (searchModel == null) return true;
+        boolean repeat = event != null && event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (!repeat) searchBack();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (repeat) return true;
+            int dx = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : 0);
+            int dy = keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : (keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : 0);
+            searchMove(dx, dy);
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (!repeat) searchActivate();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL) {
+            if (!repeat) {
+                searchModel.deleteLast();
+                searchAfterQueryEdit();
+            }
+            return true;
+        }
+        if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z) {
+            if (!repeat) {
+                searchModel.append((char) ('A' + (keyCode - KeyEvent.KEYCODE_A)));
+                searchAfterQueryEdit();
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_SPACE && !repeat) {
+            searchModel.append(' ');
+            searchAfterQueryEdit();
+            return true;
+        }
+        return true;
+    }
+
+    /** 改词后：仍在输入态时只刷新命中数；物理键盘在结果态打字则回到输入态继续输入。 */
+    private void searchAfterQueryEdit() {
+        searchResultsMode = false;
+        searchRefreshMatches();
+        invalidate();
+    }
+
+    private void searchBack() {
+        if (searchResultsMode) {
+            searchResultsMode = false;
+            int chips = searchChipCount();
+            searchFocus = chips + (searchModel.hasQuery() ? 0 : SearchModel.KEY_CLEAR);
+            invalidate();
+            return;
+        }
+        closeSearchPage();
+    }
+
+    private void searchMove(int dx, int dy) {
+        if (searchResultsMode) {
+            searchMoveResult(dx, dy);
+            return;
+        }
+        int chips = searchChipCount();
+        if (searchFocus < chips) {
+            /* 最近搜索 chips 行。 */
+            if (dx != 0) {
+                int next = Math.max(0, Math.min(chips - 1, searchFocus + dx));
+                if (next != searchFocus) { searchFocus = next; invalidate(); }
+            } else if (dy > 0) {
+                searchFocus = chips + SearchModel.KEY_A;
+                invalidate();
+            }
+            return;
+        }
+        int key = searchFocus - chips;
+        if (dy < 0 && SearchModel.keyRow(key) == 0 && chips > 0) {
+            int chip = Math.min(SearchModel.keyCol(key), chips - 1);
+            searchFocus = chip;
+            invalidate();
+            return;
+        }
+        int next = SearchModel.moveKey(key, dx, dy);
+        if (next != key) {
+            searchFocus = chips + next;
+            invalidate();
+        }
+    }
+
+    private void searchMoveResult(int dx, int dy) {
+        int total = searchTotalResults();
+        if (total <= 0) return;
+        int index = Math.max(0, Math.min(total - 1, searchFocus));
+        int n1 = searchInstalledMatches.size(), n2 = searchMarketMatches.size();
+        int row = 0, col = 0;
+        boolean inInstalled;
+        if (index < n1) {
+            inInstalled = true;
+            row = index / 6;
+            col = index % 6;
+        } else {
+            inInstalled = false;
+            row = (index - n1) / 6;
+            col = (index - n1) % 6;
+        }
+        int rows1 = n1 <= 0 ? 0 : (n1 + 5) / 6;
+        int rows2 = n2 <= 0 ? 0 : (n2 + 5) / 6;
+        int next = index;
+        if (dx != 0) {
+            int c = col + dx;
+            if (inInstalled) {
+                int base = row * 6;
+                if (c >= 0 && base + c < n1) next = base + c;
+            } else {
+                int base = n1 + row * 6;
+                if (c >= 0 && row * 6 + c < n2) next = base + c;
+            }
+        } else if (dy != 0) {
+            if (inInstalled && rows1 > 0) {
+                int r = row + dy;
+                if (r >= 0 && r < rows1) {
+                    int target = r * 6 + col;
+                    if (target < n1) next = target;
+                } else if (r == rows1 && rows2 > 0) {
+                    int target = col < n2 ? n1 + col : n1;
+                    next = target;
+                }
+            } else if (rows2 > 0) {
+                int r = row + dy;
+                if (r >= 0 && r < rows2) {
+                    int target = n1 + r * 6 + col;
+                    if (row * 6 + r * 6 + col < n1 + n2 && (r * 6 + col) < n2) next = target;
+                } else if (r < 0 && rows1 > 0) {
+                    int target = (rows1 - 1) * 6 + col;
+                    while (target >= n1) target -= 6;
+                    if (target >= 0) next = target;
+                }
+            }
+        }
+        if (next != searchFocus) {
+            searchFocus = next;
+            invalidate();
+        }
+    }
+
+    private void searchActivate() {
+        if (searchResultsMode) {
+            if (searchTotalResults() <= 0) return;
+            String id = searchResultId(Math.max(0, Math.min(searchTotalResults() - 1, searchFocus)));
+            if (id == null) return;
+            if (searchModel.hasQuery()) {
+                searchModel.addRecent(searchModel.query());
+                prefs.edit().putString("search_recent", searchModel.persist()).apply();
+            }
+            searchOpen = false;
+            searchResultsMode = false;
+            openDetailPage(id);
+            return;
+        }
+        int chips = searchChipCount();
+        if (searchFocus < chips) {
+            searchModel.setQuery(searchModel.recent().get(searchFocus));
+            searchResultsMode = true;
+            searchFocus = 0;
+            searchRefreshMatches();
+            invalidate();
+            return;
+        }
+        int key = searchFocus - chips;
+        if (key < 26) {
+            searchModel.append((char) ('A' + key));
+            searchAfterQueryEdit();
+        } else if (key == SearchModel.KEY_DELETE) {
+            searchModel.deleteLast();
+            searchAfterQueryEdit();
+        } else if (key == SearchModel.KEY_CLEAR) {
+            searchModel.clear();
+            searchAfterQueryEdit();
+        } else if (key == SearchModel.KEY_SEARCH) {
+            if (searchModel.hasQuery()) {
+                searchResultsMode = true;
+                searchFocus = 0;
+                searchRefreshMatches();
+                invalidate();
+            }
+        }
+    }
+
+    /* ---------------- 搜索页触摸（点击 chip / 键 / 结果卡） ---------------- */
+
+    private boolean handleSearchTouch(MotionEvent event, float x, float y) {
+        if (event.getActionMasked() != MotionEvent.ACTION_UP) return true;
+        if (!searchResultsMode) {
+            int chips = searchChipCount();
+            for (int i = 0; i < chips; i++) {
+                float left = CONTENT_LEFT + i * (180f + 16f) * BOARD_TO_DESIGN;
+                float top = 400f * BOARD_TO_DESIGN;
+                if (x >= left && x <= left + 180f * BOARD_TO_DESIGN
+                        && y >= top && y <= top + 56f * BOARD_TO_DESIGN) {
+                    searchFocus = i;
+                    searchActivate();
+                    return true;
+                }
+            }
+            int key = searchKeyAt(x, y);
+            if (key >= 0) {
+                searchFocus = chips + key;
+                searchActivate();
+            }
+            return true;
+        }
+        int total = searchTotalResults();
+        for (int i = 0; i < total; i++) {
+            float left = searchCardX(i), top = searchCardY(i);
+            if (x >= left && x <= left + GameCatalog.CARD_W
+                    && y >= top && y <= top + GameCatalog.CARD_H) {
+                searchFocus = i;
+                searchActivate();
+                return true;
+            }
+        }
+        return true;
+    }
+
+    private int searchKeyAt(float x, float y) {
+        float kx0 = CONTENT_LEFT, ky0 = 504f * BOARD_TO_DESIGN;
+        float kh = 84f * BOARD_TO_DESIGN;
+        for (int key = 0; key < SearchModel.KEY_COUNT; key++) {
+            float left = kx0 + searchKeyX(key);
+            float top = ky0 + SearchModel.keyRow(key) * 96f * BOARD_TO_DESIGN;
+            if (x >= left && x <= left + searchKeyW(key)
+                    && y >= top && y <= top + kh) return key;
+        }
+        return -1;
+    }
+
+    /** 键的 x 偏移（Canvas 相对键盘容器左缘）。 */
+    private float searchKeyX(int key) {
+        int col = SearchModel.keyCol(key);
+        float unit = 155.6f * BOARD_TO_DESIGN, gap = 12f * BOARD_TO_DESIGN;
+        if (key < 26) return col * (unit + gap);
+        /* 末行：6 个字母后接 删除 / 清空 / 搜索（211.47 宽）。 */
+        float afterLetters = 6f * (unit + gap);
+        return afterLetters + (col - 6) * (211.47f * BOARD_TO_DESIGN + gap);
+    }
+
+    private float searchKeyW(int key) {
+        float unit = 155.6f * BOARD_TO_DESIGN;
+        return key < 26 ? unit : (key == SearchModel.KEY_SEARCH ? 211.46f * BOARD_TO_DESIGN : 211.47f * BOARD_TO_DESIGN);
+    }
+
+    /* ---------------- 搜索页绘制 ---------------- */
+
+    private void drawSearch(Canvas c) {
+        c.drawColor(Colors.BG_BASE);
+        UiTokens.TypeToken titleType = UiTokens.Type.TV_HEADLINE_L;
+        text(c, "搜索", CONTENT_LEFT, titleType.baseline(112f * BOARD_TO_DESIGN), titleType, Colors.TEXT_PRIMARY, 700);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Colors.BORDER_OUTLINE);
+        c.drawRect(CONTENT_LEFT, 196f * BOARD_TO_DESIGN, CONTENT_RIGHT, 196f * BOARD_TO_DESIGN + 1f, p);
+        drawSearchField(c);
+        if (searchResultsMode) {
+            if (searchTotalResults() > 0) drawSearchResults(c);
+            else drawSearchEmpty(c);
+        } else {
+            drawSearchInput(c);
+        }
+    }
+
+    private void drawSearchField(Canvas c) {
+        float fx = CONTENT_LEFT, fy = 220f * BOARD_TO_DESIGN;
+        float fw = UiTokens.CONTENT_W, fh = 88f * BOARD_TO_DESIGN, r = UiTokens.Shape.CARD;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Colors.BG_SURFACE);
+        c.drawRoundRect(fx, fy, fx + fw, fy + fh, r, r, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2f);
+        p.setColor(Colors.BRAND_PRIMARY);
+        c.drawRoundRect(fx + 1f, fy + 1f, fx + fw - 1f, fy + fh - 1f, r - 1f, r - 1f, p);
+        p.setStyle(Paint.Style.FILL);
+        drawMagnifier(c, fx + 48f * BOARD_TO_DESIGN, fy + fh / 2f, 32f * BOARD_TO_DESIGN, Colors.TEXT_SECONDARY);
+        UiTokens.TypeToken bodyType = UiTokens.Type.TV_BODY_M;
+        float tx = fx + 116f * BOARD_TO_DESIGN;
+        float base = fy + (fh - bodyType.lineHeight()) / 2f + bodyType.baseline(0f);
+        String q = searchModel == null ? "" : searchModel.query();
+        if (q.isEmpty()) {
+            text(c, "搜索已安装与市场的应用、游戏", tx, base, bodyType, Colors.TEXT_MUTED, 400);
+        } else {
+            text(c, q, tx, base, bodyType, Colors.TEXT_PRIMARY, 400);
+            p.setTextSize(bodyType.size());
+            p.setTypeface(UiTokens.typefaceForWeight(400));
+            float tw = p.measureText(q);
+            p.setColor(Colors.BRAND_PRIMARY);
+            c.drawRoundRect(tx + tw + 6f * BOARD_TO_DESIGN,
+                    fy + (fh - 40f * BOARD_TO_DESIGN) / 2f,
+                    tx + tw + 8f * BOARD_TO_DESIGN,
+                    fy + (fh + 40f * BOARD_TO_DESIGN) / 2f, 1f, 1f, p);
+        }
+    }
+
+    private void drawSearchInput(Canvas c) {
+        int chips = searchChipCount();
+        UiTokens.TypeToken secType = UiTokens.Type.TV_TITLE_M.withWeight(700);
+        text(c, "最近搜索", CONTENT_LEFT, secType.baseline(344f * BOARD_TO_DESIGN),
+                secType, Colors.TEXT_PRIMARY, 700);
+        for (int i = 0; i < chips; i++) {
+            float left = CONTENT_LEFT + i * (180f + 16f) * BOARD_TO_DESIGN;
+            float top = 400f * BOARD_TO_DESIGN, w = 180f * BOARD_TO_DESIGN, h = 56f * BOARD_TO_DESIGN;
+            boolean focused = searchFocus == i;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_SURFACE_ALT);
+            c.drawRoundRect(left, top, left + w, top + h, UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            if (focused) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(FOCUS_STROKE);
+                p.setColor(Colors.BRAND_PRIMARY);
+                c.drawRoundRect(left - FOCUS_STROKE / 2f, top - FOCUS_STROKE / 2f,
+                        left + w + FOCUS_STROKE / 2f, top + h + FOCUS_STROKE / 2f,
+                        UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            } else {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1f);
+                p.setColor(Colors.BORDER_OUTLINE);
+                c.drawRoundRect(left + 0.5f, top + 0.5f, left + w - 0.5f, top + h - 0.5f,
+                        UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            UiTokens.TypeToken chipType = UiTokens.Type.TV_LABEL_M;
+            String label = fitTextTypeface(searchModel.recent().get(i), chipType, w - 24f * BOARD_TO_DESIGN);
+            textCenteredAt(c, label, left + w / 2f,
+                    top + (h - chipType.lineHeight()) / 2f + chipType.baseline(0f),
+                    chipType, focused ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, focused ? 600 : 500);
+        }
+        drawSearchKeyboard(c);
+        UiTokens.TypeToken hintType = UiTokens.Type.TV_BODY_S;
+        textCenteredAt(c, "方向键 移动焦点 · Enter 输入 · Back 收起键盘", W / 2f,
+                hintType.baseline(806f * BOARD_TO_DESIGN), hintType, Colors.TEXT_MUTED, 400);
+    }
+
+    private void drawSearchKeyboard(Canvas c) {
+        float kx0 = CONTENT_LEFT, ky0 = 504f * BOARD_TO_DESIGN;
+        float kh = 84f * BOARD_TO_DESIGN, rad = UiTokens.Shape.GRID_CELL;
+        int chips = searchChipCount();
+        for (int key = 0; key < SearchModel.KEY_COUNT; key++) {
+            float left = kx0 + searchKeyX(key);
+            float top = ky0 + SearchModel.keyRow(key) * 96f * BOARD_TO_DESIGN;
+            float w = searchKeyW(key);
+            boolean focused = searchFocus == chips + key;
+            boolean primary = key == SearchModel.KEY_SEARCH;
+            boolean fn = key >= 26;
+            if (primary) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Colors.BRAND_PRIMARY);
+            } else if (fn) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_SURFACE_ALT);
+            } else {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(focused ? Colors.BG_SELECTED : Colors.BG_ELEVATED);
+            }
+            c.drawRoundRect(left, top, left + w, top + kh, rad, rad, p);
+            if (focused) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(FOCUS_STROKE);
+                p.setColor(Colors.BRAND_PRIMARY);
+                c.drawRoundRect(left - FOCUS_STROKE / 2f, top - FOCUS_STROKE / 2f,
+                        left + w + FOCUS_STROKE / 2f, top + kh + FOCUS_STROKE / 2f, rad, rad, p);
+            } else if (fn && !primary) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1f);
+                p.setColor(Colors.BORDER_OUTLINE);
+                c.drawRoundRect(left + 0.5f, top + 0.5f, left + w - 0.5f, top + kh - 0.5f, rad, rad, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            UiTokens.TypeToken type = fn ? UiTokens.Type.TV_LABEL_M : UiTokens.Type.TV_TITLE_S.withWeight(600);
+            int color = primary ? Colors.BG_BASE : (fn ? Colors.TEXT_SECONDARY : Colors.TEXT_PRIMARY);
+            textCenteredAt(c, SearchModel.keyLabel(key), left + w / 2f,
+                    top + (kh - type.lineHeight()) / 2f + type.baseline(0f), type, color, type.weight);
+        }
+    }
+
+    private float searchCardX(int index) {
+        int col = index % 6;
+        return CONTENT_LEFT + GameCatalog.PLATE_INSET + col * GameCatalog.PITCH_X;
+    }
+
+    private float searchCardY(int index) {
+        int n1 = searchInstalledMatches.size();
+        boolean installed = index < n1;
+        int local = installed ? index : index - n1;
+        int section = (installed ? 0 : 1);
+        boolean hasBoth = n1 > 0 && !searchMarketMatches.isEmpty();
+        float base;
+        if (!hasBoth) base = 412f * BOARD_TO_DESIGN;
+        else base = section == 0 ? 412f * BOARD_TO_DESIGN : 724f * BOARD_TO_DESIGN;
+        return base + (local / 6) * GameCatalog.ROW_H;
+    }
+
+    private void drawSearchResults(Canvas c) {
+        UiTokens.TypeToken scopeType = UiTokens.Type.TV_BODY_S;
+        p.setTextSize(scopeType.size());
+        p.setTypeface(scopeType.typeface());
+        float sw = p.measureText(searchScopeText);
+        text(c, searchScopeText, CONTENT_RIGHT - sw, scopeType.baseline(354f * BOARD_TO_DESIGN),
+                scopeType, Colors.TEXT_MUTED, 400);
+        int n1 = searchInstalledMatches.size(), n2 = searchMarketMatches.size();
+        UiTokens.TypeToken secType = UiTokens.Type.TV_TITLE_M.withWeight(700);
+        boolean hasBoth = n1 > 0 && n2 > 0;
+        float firstTitle = 348f * BOARD_TO_DESIGN;
+        float secondTitle = 660f * BOARD_TO_DESIGN;
+        float installedTitleY = n2 > 0 ? firstTitle : firstTitle;
+        float marketTitleY = n2 > 0 ? (hasBoth ? secondTitle : firstTitle) : secondTitle;
+        float installedRowBase = 412f * BOARD_TO_DESIGN;
+        float marketRowBase = hasBoth ? 724f * BOARD_TO_DESIGN : 412f * BOARD_TO_DESIGN;
+        if (n1 > 0) {
+            text(c, "已安装 · " + n1, CONTENT_LEFT, secType.baseline(installedTitleY),
+                    secType, Colors.TEXT_PRIMARY, 700);
+            for (int i = 0; i < n1; i++) {
+                boolean focus = searchResultsMode && searchFocus == i;
+                float y = installedRowBase + (i / 6) * GameCatalog.ROW_H - (focus ? FOCUS_LIFT : 0f);
+                drawUnifiedCardAt(c, searchInstalledMatches.get(i), searchCardX(i), y, focus);
+            }
+        }
+        if (n2 > 0) {
+            text(c, "市场 · " + n2, CONTENT_LEFT, secType.baseline(marketTitleY),
+                    secType, Colors.TEXT_PRIMARY, 700);
+            for (int i = 0; i < n2; i++) {
+                int index = n1 + i;
+                boolean focus = searchResultsMode && searchFocus == index;
+                float y = marketRowBase + (i / 6) * GameCatalog.ROW_H - (focus ? FOCUS_LIFT : 0f);
+                drawUnifiedCardAt(c, searchMarketMatches.get(i), searchCardX(index), y, focus);
+            }
+        }
+        UiTokens.TypeToken hintType = UiTokens.Type.TV_BODY_S;
+        textCenteredAt(c, "方向键 移动焦点 · Enter 打开详情 · Back 返回搜索", W / 2f,
+                hintType.baseline(806f * BOARD_TO_DESIGN), hintType, Colors.TEXT_MUTED, 400);
+    }
+
+    private void drawSearchEmpty(Canvas c) {
+        float cx = W / 2f;
+        drawMagnifier(c, cx, 364f * BOARD_TO_DESIGN, 96f * BOARD_TO_DESIGN, Colors.TEXT_MUTED);
+        UiTokens.TypeToken head = UiTokens.Type.TV_HEADLINE_S.withWeight(600);
+        String q = searchModel == null ? "" : searchModel.query();
+        textCenteredAt(c, "没有找到「" + q + "」", cx, head.baseline(470f * BOARD_TO_DESIGN),
+                head, Colors.TEXT_PRIMARY, 600);
+        UiTokens.TypeToken desc = UiTokens.Type.TV_BODY_S;
+        textCenteredAt(c, "换个关键词试试，或到市场浏览全部分类", cx, desc.baseline(536f * BOARD_TO_DESIGN),
+                desc, Colors.TEXT_SECONDARY, 400);
+        UiTokens.TypeToken hintType = UiTokens.Type.TV_BODY_S;
+        textCenteredAt(c, "Back 返回搜索 · 可按「清空」重新输入", cx,
+                hintType.baseline(806f * BOARD_TO_DESIGN), hintType, Colors.TEXT_MUTED, 400);
+    }
+
+    /* =====================================================================
+     * v2 全屏应用详情页（§14.10 / DS-04，画板 3982 / 4022 / 4060）
+     * ===================================================================== */
+
+    private static final float DETAIL_PANEL_X = 1108f;
+    private static final float DETAIL_PANEL_Y = 232f;
+
+    private void openDetailPage(String id) {
+        if (id == null || id.isEmpty()) return;
+        detailGameId = id;
+        detailOpen = true;
+        detailCell = DetailPage.CELL_PRIMARY;
+        detailRemoveConfirm = false;
+        if (intro.visible()) intro.close();
+        if (cardMenu.visible()) cardMenu.close();
+        hall.setTabFocused(false);
+        hall.setCardIndex(Math.max(0, hall.cardIndex()));
+        menuScroll = 0f;
+        invalidate();
+    }
+
+    private void closeDetailPage() {
+        detailOpen = false;
+        detailGameId = null;
+        detailRemoveConfirm = false;
+        hallRefresh();
+        invalidate();
+    }
+
+    private boolean isInstalledEntry(String id) {
+        if (id == null || id.isEmpty()) return false;
+        if (dexRuntime.isApp(id)) {
+            int s = appLibrary.state(id);
+            return s == HallCardText.READY || s == HallCardText.UPDATABLE;
+        }
+        if (RomLibrary.isFc(id)) {
+            int s = library.state(id);
+            return s == HallCardText.READY || s == HallCardText.UPDATABLE;
+        }
+        return true;
+    }
+
+    private boolean isUpdatableEntry(String id) {
+        if (dexRuntime.isApp(id)) return appLibrary.state(id) == HallCardText.UPDATABLE;
+        if (RomLibrary.isFc(id)) return library.state(id) == HallCardText.UPDATABLE;
+        return false;
+    }
+
+    private int detailModeOf(String id) {
+        if (id == null) return DetailPage.MODE_INSTALLED;
+        if (!isInstalledEntry(id)) return DetailPage.MODE_DOWNLOAD;
+        return isUpdatableEntry(id) ? DetailPage.MODE_UPDATE : DetailPage.MODE_INSTALLED;
+    }
+
+    private boolean detailDownloading(String id) {
+        if (id == null) return false;
+        if (dexRuntime.isApp(id)) return appLibrary.state(id) == HallCardText.DOWNLOADING;
+        if (RomLibrary.isFc(id)) return library.state(id) == HallCardText.DOWNLOADING;
+        return false;
+    }
+
+    private int detailPercent(String id) {
+        if (dexRuntime.isApp(id)) return appLibrary.percent(id);
+        return library.percent(id);
+    }
+
+    private boolean detailHasRemove(String id, int mode) {
+        return mode != DetailPage.MODE_DOWNLOAD && (dexRuntime.isApp(id) || RomLibrary.isFc(id));
+    }
+
+    private int detailAppEntryMode() {
+        return DetailPage.parseEntryMode(prefs.getString("app_entry_mode", null));
+    }
+
+    /** 供 SettingsScreen 读写 FR-62「应用详情入口」。 */
+    public int settingsAppEntryMode() { return detailAppEntryMode(); }
+
+    public void settingsSetAppEntryMode(int mode) {
+        prefs.edit().putString("app_entry_mode", DetailPage.entryModeKey(mode)).apply();
+        invalidate();
+    }
+
+    private String detailLatestVersion(String id) {
+        if (dexRuntime.isApp(id)) {
+            String v = appLibrary.latestVersion(id);
+            return v == null ? "" : v;
+        }
+        return "";
+    }
+
+    private String detailCurrentVersion(String id) {
+        if (dexRuntime.isApp(id)) {
+            String v = appLibrary.installedVersion(id);
+            return v == null || v.isEmpty() ? appLibrary.latestVersion(id) : v;
+        }
+        return "";
+    }
+
+    private long detailSizeBytes(String id) {
+        if (appLibrary != null) {
+            SourceIndex.Item it = appLibrary.item(id);
+            if (it != null && it.size > 0L) return it.size;
+        }
+        RomEntry re = RomLibrary.entry(id);
+        if (re != null && re.bytes > 0L) return re.bytes;
+        return 0L;
+    }
+
+    private String detailIntroText(String id) {
+        if (appLibrary != null) {
+            SourceIndex.Item it = appLibrary.item(id);
+            if (it != null && it.desc != null && !it.desc.isEmpty()) return it.desc;
+        }
+        GameMetadata meta = metaOf(id);
+        if (meta != null && meta.controls != null && !meta.controls.isEmpty()) return meta.controls;
+        String sub = cardSubtitle(id);
+        return sub == null || sub.isEmpty() ? "打开详情，查看支持的操作方式与版本状态。" : sub;
+    }
+
+    private void startDetailDownload(String id) {
+        detailRemoveConfirm = false;
+        if (dexRuntime.isApp(id)) appLibrary.prepare(id);
+        else if (RomLibrary.isFc(id)) library.prepare(id);
+        hallRefresh();
+        invalidate();
+    }
+
+    private void detailActivateCell() {
+        String id = detailGameId;
+        if (id == null) return;
+        int mode = detailModeOf(id);
+        boolean downloading = detailDownloading(id);
+        switch (detailCell) {
+            case DetailPage.CELL_FAVORITE:
+                detailRemoveConfirm = false;
+                hallToggleFavorite(id);
+                break;
+            case DetailPage.CELL_CLOSE:
+                closeDetailPage();
+                return;
+            case DetailPage.CELL_REMOVE:
+                if (!detailHasRemove(id, mode)) return;
+                if (!detailRemoveConfirm) {
+                    detailRemoveConfirm = true;
+                    invalidate();
+                    return;
+                }
+                detailRemoveConfirm = false;
+                removeGame(id);
+                closeDetailPage();
+                return;
+            case DetailPage.CELL_PRIMARY:
+                if (mode == DetailPage.MODE_INSTALLED) {
+                    closeDetailPage();
+                    startGame(id);
+                    return;
+                }
+                if (!downloading) startDetailDownload(id);
+                break;
+            case DetailPage.CELL_OPEN:
+                closeDetailPage();
+                startGame(id);
+                return;
+            default:
+                break;
+        }
+        invalidate();
+    }
+
+    private boolean handleDetailKeyDown(int keyCode, KeyEvent event) {
+        boolean repeat = event != null && event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (!repeat) closeDetailPage();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_M || KeyDiagnostics.isMenuAlias(keyCode)) {
+            if (!repeat && detailGameId != null) {
+                detailRemoveConfirm = false;
+                hallToggleFavorite(detailGameId);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (repeat) return true;
+            int dx = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : 0);
+            int dy = keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : (keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : 0);
+            String id = detailGameId;
+            int mode = detailModeOf(id);
+            boolean hasRemove = detailHasRemove(id, mode);
+            boolean hasOpen = mode == DetailPage.MODE_UPDATE;
+            int next = DetailPage.moveCell(detailCell, dx, dy, hasRemove, hasOpen);
+            if (next != detailCell) detailRemoveConfirm = false;
+            detailCell = next;
+            invalidate();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (!repeat) detailActivateCell();
+            return true;
+        }
+        return true;
+    }
+
+    private boolean handleDetailTouch(MotionEvent event, float x, float y) {
+        if (event.getActionMasked() != MotionEvent.ACTION_UP) return true;
+        float bx = x / BOARD_TO_DESIGN, by = y / BOARD_TO_DESIGN;
+        String id = detailGameId;
+        int mode = detailModeOf(id);
+        boolean hasRemove = detailHasRemove(id, mode);
+        boolean hasOpen = mode == DetailPage.MODE_UPDATE;
+        int hit = DetailPage.cellAt(DETAIL_PANEL_X, DETAIL_PANEL_Y, bx, by, hasRemove, hasOpen);
+        if (hit >= 0) {
+            detailCell = hit;
+            detailActivateCell();
+        }
+        return true;
+    }
+
+    /* ---------------- 详情页绘制 ---------------- */
+
+    private void drawDetail(Canvas c) {
+        String id = detailGameId;
+        if (id == null) return;
+        hallRefresh();
+        int mode = detailModeOf(id);
+        boolean downloading = detailDownloading(id);
+        int percent = detailPercent(id);
+        boolean hasRemove = detailHasRemove(id, mode);
+        boolean hasOpen = mode == DetailPage.MODE_UPDATE;
+        if (!DetailPage.cellVisible(detailCell, hasRemove, hasOpen)) detailCell = DetailPage.CELL_PRIMARY;
+
+        c.drawColor(Colors.BG_BASE);
+        UiTokens.TypeToken titleType = UiTokens.Type.TV_HEADLINE_L;
+        text(c, DetailPage.TITLE, CONTENT_LEFT, titleType.baseline(112f * BOARD_TO_DESIGN),
+                titleType, Colors.TEXT_PRIMARY, 700);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Colors.BORDER_OUTLINE);
+        c.drawRect(CONTENT_LEFT, 196f * BOARD_TO_DESIGN, CONTENT_RIGHT,
+                196f * BOARD_TO_DESIGN + 1f, p);
+
+        drawDetailLeftColumn(c, id, mode);
+        drawDetailPanel(c, id, mode, downloading, percent, hasRemove, hasOpen);
+    }
+
+    private void drawDetailLeftColumn(Canvas c, String id, int mode) {
+        GameMetadata meta = metaOf(id);
+        String name = entryDisplayName(id);
+        float hx = CONTENT_LEFT, hy = 232f * BOARD_TO_DESIGN;
+        float hw = 936f * BOARD_TO_DESIGN, hh = 416f * BOARD_TO_DESIGN;
+        float hr = 32f * BOARD_TO_DESIGN;
+
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(UiTokens.fallbackPlate(name));
+        c.drawRoundRect(hx, hy, hx + hw, hy + hh, hr, hr, p);
+
+        /* 168 r36 图标：优先图标资源，缺省回退亮色 + 首字。 */
+        float is = 168f * BOARD_TO_DESIGN, ir = 36f * BOARD_TO_DESIGN;
+        float ix = hx + 56f * BOARD_TO_DESIGN, iy = hy + (hh - is) / 2f;
+        android.graphics.Bitmap icon = coverBitmap(WebGameModule.iconAsset(id));
+        if (icon != null) {
+            drawBitmapInRoundRect(c, icon, ix, iy, is, is, ir, false);
+        } else {
+            p.setColor(UiTokens.fallbackIcon(name));
+            c.drawRoundRect(ix, iy, ix + is, iy + is, ir, ir, p);
+            if (!name.isEmpty()) {
+                UiTokens.TypeToken letterType = new UiTokens.TypeToken(700, 72f, 88f);
+                textCenteredAt(c, name.substring(0, 1), ix + is / 2f,
+                        iy + (is - letterType.lineHeight()) / 2f + letterType.baseline(0f),
+                        letterType, Colors.TEXT_PRIMARY, 700);
+            }
+        }
+
+        float tx = ix + is + 40f * BOARD_TO_DESIGN;
+        float maxTw = hx + hw - 48f * BOARD_TO_DESIGN - tx;
+        UiTokens.TypeToken nameType = UiTokens.Type.TV_HEADLINE_L;
+        text(c, fitTextTypeface(name, nameType, maxTw), tx,
+                nameType.baseline(hy + 100f * BOARD_TO_DESIGN), nameType, Colors.TEXT_PRIMARY, 700);
+        UiTokens.TypeToken subType = UiTokens.Type.TV_BODY_S;
+        String sub = cardSubtitle(id);
+        if (sub == null || sub.isEmpty()) sub = mode == DetailPage.MODE_DOWNLOAD ? "市场内容" : "已加入「我的」";
+        text(c, fitTextTypeface(sub, subType, maxTw), tx,
+                subType.baseline(hy + 180f * BOARD_TO_DESIGN), subType, Colors.TEXT_SECONDARY, 400);
+        /* Hero 上的状态行 */
+        int dotColor = mode == DetailPage.MODE_DOWNLOAD ? Colors.TEXT_MUTED
+                : (mode == DetailPage.MODE_UPDATE ? Colors.BRAND_ACCENT : Colors.STATUS_SUCCESS);
+        float dotY = hy + 290f * BOARD_TO_DESIGN;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(dotColor);
+        c.drawCircle(tx + 8f * BOARD_TO_DESIGN, dotY, 8f * BOARD_TO_DESIGN, p);
+        String stText = downloadingLabel(id, mode);
+        text(c, stText, tx + 28f * BOARD_TO_DESIGN,
+                UiTokens.Type.TV_LABEL_M.baseline(dotY - 22f * BOARD_TO_DESIGN),
+                UiTokens.Type.TV_LABEL_M, Colors.TEXT_PRIMARY, 500);
+
+        /* 元信息行 @y664 */
+        long bytes = detailSizeBytes(id);
+        StringBuilder metaLine = new StringBuilder("1 人");
+        if (bytes > 0L) metaLine.append(" · ").append(HallCardText.sizeHint(bytes).replace("未下载 ", ""));
+        metaLine.append(" · 兼容 1080p / 720p");
+        text(c, metaLine.toString(), CONTENT_LEFT, UiTokens.Type.TV_BODY_S.baseline(664f * BOARD_TO_DESIGN),
+                UiTokens.Type.TV_BODY_S, Colors.TEXT_SECONDARY, 400);
+
+        /* 介绍卡 936×196 r24 @y714 */
+        float cy = 714f * BOARD_TO_DESIGN, ch = 196f * BOARD_TO_DESIGN;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Colors.BG_SURFACE);
+        c.drawRoundRect(hx, cy, hx + hw, cy + ch, UiTokens.Shape.SHEET, UiTokens.Shape.SHEET, p);
+        strokeRound(c, hx, cy, hx + hw, cy + ch, UiTokens.Shape.SHEET, 1f, Colors.BORDER_OUTLINE);
+        drawWrappedDetail(c, detailIntroText(id), hx + 36f * BOARD_TO_DESIGN, cy + 42f * BOARD_TO_DESIGN,
+                hw - 72f * BOARD_TO_DESIGN, 40f * BOARD_TO_DESIGN, 3);
+
+        /* 输入方式行：标题 + 4 枚 chip 144×56 r10（x=292 / 448 / 604 / 760） */
+        float rowY = 926f * BOARD_TO_DESIGN, rowH = 56f * BOARD_TO_DESIGN;
+        UiTokens.TypeToken labelType = UiTokens.Type.TV_BODY_S;
+        text(c, "输入方式", CONTENT_LEFT,
+                labelType.baseline(rowY + (rowH - labelType.lineHeight()) / 2f),
+                labelType, Colors.TEXT_SECONDARY, 400);
+        String[] chips = {"遥控器", "手柄", "键盘", "手机"};
+        int dev = GameCatalog.devices(id);
+        if (dev == 0 && meta != null) dev = GameMetadata.DEV_REMOTE | GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD;
+        boolean[] supported = {
+                (dev & GameMetadata.DEV_REMOTE) != 0,
+                (dev & GameMetadata.DEV_GAMEPAD) != 0,
+                (dev & GameMetadata.DEV_KEYBOARD) != 0,
+                (dev & GameMetadata.DEV_MOUSE) != 0 || meta != null,
+        };
+        float[] chipX = {292f, 448f, 604f, 760f};
+        for (int i = 0; i < 4; i++) {
+            float cx = chipX[i] * BOARD_TO_DESIGN, cw = 144f * BOARD_TO_DESIGN;
+            boolean on = supported[i];
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(on ? Colors.BG_ELEVATED : Colors.BG_SURFACE);
+            c.drawRoundRect(cx, rowY, cx + cw, rowY + rowH, UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
+            strokeRound(c, cx, rowY, cx + cw, rowY + rowH, UiTokens.Shape.BUTTON, 1f,
+                    on ? Colors.BRAND_PRIMARY : Colors.BORDER_OUTLINE);
+            UiTokens.TypeToken ct = UiTokens.Type.TV_LABEL_S;
+            textCenteredAt(c, chips[i], cx + cw / 2f,
+                    rowY + (rowH - ct.lineHeight()) / 2f + ct.baseline(0f), ct,
+                    on ? Colors.TEXT_PRIMARY : Colors.TEXT_MUTED, 500);
+        }
+    }
+
+    private String downloadingLabel(String id, int mode) {
+        if (detailDownloading(id)) return "下载中 " + detailPercent(id) + "%";
+        if (mode == DetailPage.MODE_DOWNLOAD) return "未安装";
+        if (mode == DetailPage.MODE_UPDATE) return "已安装 · 可更新";
+        return "已安装";
+    }
+
+    private void drawDetailPanel(Canvas c, String id, int mode, boolean downloading, int percent,
+            boolean hasRemove, boolean hasOpen) {
+        float px0 = DETAIL_PANEL_X * BOARD_TO_DESIGN, py0 = DETAIL_PANEL_Y * BOARD_TO_DESIGN;
+        float pw = 684f * BOARD_TO_DESIGN, ph = 738f * BOARD_TO_DESIGN;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Colors.BG_SURFACE);
+        c.drawRoundRect(px0, py0, px0 + pw, py0 + ph, UiTokens.Shape.SHEET, UiTokens.Shape.SHEET, p);
+        strokeRound(c, px0, py0, px0 + pw, py0 + ph, UiTokens.Shape.SHEET, 1f, Colors.BORDER_OUTLINE);
+
+        /* 状态行 */
+        int dotColor = downloading ? Colors.BRAND_PRIMARY
+                : (mode == DetailPage.MODE_DOWNLOAD ? Colors.TEXT_MUTED
+                : (mode == DetailPage.MODE_UPDATE ? Colors.BRAND_ACCENT : Colors.STATUS_SUCCESS));
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(dotColor);
+        float dotCx = px0 + 46f * BOARD_TO_DESIGN, dotCy = py0 + 52f * BOARD_TO_DESIGN;
+        c.drawCircle(dotCx, dotCy, 7f * BOARD_TO_DESIGN, p);
+        UiTokens.TypeToken stType = UiTokens.Type.TV_BODY_M;
+        String stText = downloadingLabel(id, mode);
+        float stX = px0 + 64f * BOARD_TO_DESIGN;
+        text(c, stText, stX, py0 + 62f * BOARD_TO_DESIGN, stType, Colors.TEXT_PRIMARY, 600);
+        p.setTextSize(stType.size());
+        p.setTypeface(UiTokens.typefaceForWeight(600));
+        float endX = stX + p.measureText(stText) + 16f * BOARD_TO_DESIGN;
+        if (mode == DetailPage.MODE_UPDATE) {
+            float bw = 92f * BOARD_TO_DESIGN, bh = 30f * BOARD_TO_DESIGN;
+            float by = dotCy - bh / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(alpha(Colors.BRAND_ACCENT, 15f));
+            c.drawRoundRect(endX, by, endX + bw, by + bh, UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            p.setColor(alpha(Colors.BRAND_ACCENT, 40f));
+            c.drawRoundRect(endX, by, endX + bw, by + bh, UiTokens.Shape.PILL, UiTokens.Shape.PILL, p);
+            p.setStyle(Paint.Style.FILL);
+            UiTokens.TypeToken bt = UiTokens.Type.TV_LABEL_S;
+            textCenteredAt(c, "可更新", endX + bw / 2f,
+                    by + (bh - bt.lineHeight()) / 2f + bt.baseline(0f), bt, Colors.BRAND_ACCENT, 600);
+        }
+
+        /* 九宫格：格 196×160 r14，列 x=32/244/456、行 y=96/272/448（相对面板） */
+        int[] cells = {DetailPage.CELL_FAVORITE, DetailPage.CELL_REMOVE, DetailPage.CELL_CLOSE,
+                DetailPage.CELL_PRIMARY, DetailPage.CELL_OPEN};
+        for (int cell : cells) {
+            if (!DetailPage.cellVisible(cell, hasRemove, hasOpen)) continue;
+            float left = px0 + DetailPage.CELL_X[cell] * BOARD_TO_DESIGN;
+            float top = py0 + DetailPage.CELL_Y[cell] * BOARD_TO_DESIGN;
+            float w = DetailPage.CELL_W * BOARD_TO_DESIGN, h = DetailPage.CELL_H * BOARD_TO_DESIGN;
+            boolean focus = detailCell == cell;
+            boolean primary = cell == DetailPage.CELL_PRIMARY;
+            boolean fav = hall.isFavorite(id);
+            String label;
+            String glyph;
+            if (cell == DetailPage.CELL_FAVORITE) {
+                label = DetailPage.favoriteLabel(fav); glyph = "fav";
+            } else if (cell == DetailPage.CELL_CLOSE) {
+                label = DetailPage.CLOSE_LABEL; glyph = "close";
+            } else if (cell == DetailPage.CELL_REMOVE) {
+                label = DetailPage.removeLabel(detailRemoveConfirm); glyph = "remove";
+            } else if (cell == DetailPage.CELL_PRIMARY) {
+                label = DetailPage.primaryLabel(mode, detailLatestVersion(id), percent, downloading);
+                glyph = mode == DetailPage.MODE_INSTALLED ? "play" : "download";
+            } else {
+                label = DetailPage.OPEN_LABEL; glyph = "play";
+            }
+            int fill = primary ? Colors.BRAND_PRIMARY : Colors.BG_ELEVATED;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(fill);
+            float rad = UiTokens.Shape.GRID_CELL;
+            c.drawRoundRect(left, top, left + w, top + h, rad, rad, p);
+            if (primary) strokeRound(c, left, top, left + w, top + h, rad, 2f, alpha(Colors.BG_BASE, 30f));
+            if (focus) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(UiTokens.FOCUS_STROKE);
+                p.setColor(primary ? Colors.TEXT_PRIMARY : Colors.BRAND_PRIMARY);
+                float half = UiTokens.FOCUS_STROKE / 2f;
+                c.drawRoundRect(left - half, top - half, left + w + half, top + h + half,
+                        rad + half, rad + half, p);
+                p.setStyle(Paint.Style.FILL);
+            } else if (!primary) {
+                strokeRound(c, left, top, left + w, top + h, rad, 1f, Colors.BORDER_OUTLINE);
+            }
+            int fg = primary ? Colors.BG_BASE
+                    : (cell == DetailPage.CELL_REMOVE ? Colors.STATUS_ERROR : Colors.TEXT_SECONDARY);
+            drawDetailGlyph(c, glyph, left + w / 2f, top + 60f * BOARD_TO_DESIGN,
+                    fav && cell == DetailPage.CELL_FAVORITE ? Colors.BRAND_PRIMARY : fg, fav && cell == DetailPage.CELL_FAVORITE);
+            UiTokens.TypeToken lt = cell == DetailPage.CELL_PRIMARY && label.length() > 8
+                    ? UiTokens.Type.TV_LABEL_M : UiTokens.Type.TV_LABEL_M.withWeight(600);
+            String shown = fitTextTypeface(label, lt, w - 14f * BOARD_TO_DESIGN);
+            textCenteredAt(c, shown, left + w / 2f,
+                    top + (h - lt.lineHeight()) / 2f + lt.baseline(0f) + 38f * BOARD_TO_DESIGN,
+                    lt, fg, lt.weight);
+        }
+
+        /* 脚注（底部两行，避免超宽） */
+        UiTokens.TypeToken footType = UiTokens.Type.TV_BODY_S;
+        String foot1 = DetailPage.footnote(mode, detailCurrentVersion(id), detailLatestVersion(id));
+        float fx = px0 + 36f * BOARD_TO_DESIGN, maxFw = pw - 72f * BOARD_TO_DESIGN;
+        float footY = py0 + 646f * BOARD_TO_DESIGN;
+        text(c, fitTextTypeface(foot1, footType, maxFw), fx,
+                footType.baseline(footY), footType, Colors.TEXT_MUTED, 400);
+        text(c, fitTextTypeface("按 M 键也可收藏 · Back 返回", footType, maxFw), fx,
+                footType.baseline(footY + 40f * BOARD_TO_DESIGN), footType, Colors.TEXT_MUTED, 400);
+    }
+
+    private void drawWrappedDetail(Canvas c, String body, float x, float top, float maxW,
+            float lineStep, int maxLines) {
+        UiTokens.TypeToken type = UiTokens.Type.TV_BODY_S;
+        p.setTextSize(type.size());
+        p.setTypeface(type.typeface());
+        String s = body == null ? "" : body.trim();
+        int line = 0, pos = 0;
+        while (pos < s.length() && line < maxLines) {
+            int end = pos + 1;
+            while (end <= s.length() && p.measureText(s, pos, end) <= maxW) end++;
+            end = Math.max(pos + 1, end - 1);
+            String lineText;
+            if (line == maxLines - 1 && end < s.length()) {
+                lineText = fitTextTypeface(s.substring(pos), type, maxW);
+                pos = s.length();
+            } else {
+                lineText = s.substring(pos, end);
+                pos = end;
+                while (pos < s.length() && s.charAt(pos) == ' ') pos++;
+            }
+            text(c, lineText, x, type.baseline(top) + line * lineStep, type, Colors.TEXT_SECONDARY, 400);
+            line++;
+        }
+    }
+
+    private void strokeRound(Canvas c, float l, float t, float r, float b, float radius,
+            float widthPx, int color) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(widthPx);
+        p.setColor(color);
+        float h = widthPx / 2f;
+        c.drawRoundRect(l + h, t + h, r - h, b - h, Math.max(0f, radius - h), Math.max(0f, radius - h), p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** 纯几何矢量图标（不依赖字体符号，避免电视字体缺字形豆腐块）。 */
+    private void drawDetailGlyph(Canvas c, String kind, float cx, float cy, int color, boolean filled) {
+        p.setColor(color);
+        p.setStrokeWidth(3.5f * BOARD_TO_DESIGN);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        float s = BOARD_TO_DESIGN;
+        if ("play".equals(kind)) {
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(cx - 14f * s, cy - 20f * s);
+            path.lineTo(cx + 20f * s, cy);
+            path.lineTo(cx - 14f * s, cy + 20f * s);
+            path.close();
+            p.setStyle(Paint.Style.FILL);
+            c.drawPath(path, p);
+        } else if ("download".equals(kind)) {
+            p.setStyle(Paint.Style.STROKE);
+            c.drawLine(cx, cy - 20f * s, cx, cy + 12f * s, p);
+            c.drawLine(cx - 13f * s, cy, cx, cy + 13f * s, p);
+            c.drawLine(cx + 13f * s, cy, cx, cy + 13f * s, p);
+            c.drawLine(cx - 19f * s, cy + 20f * s, cx + 19f * s, cy + 20f * s, p);
+        } else if ("close".equals(kind)) {
+            p.setStyle(Paint.Style.STROKE);
+            c.drawLine(cx - 14f * s, cy - 14f * s, cx + 14f * s, cy + 14f * s, p);
+            c.drawLine(cx + 14f * s, cy - 14f * s, cx - 14f * s, cy + 14f * s, p);
+        } else if ("remove".equals(kind)) {
+            p.setStyle(Paint.Style.STROKE);
+            c.drawCircle(cx, cy, 19f * s, p);
+            c.drawLine(cx - 10f * s, cy, cx + 10f * s, cy, p);
+        } else if ("fav".equals(kind)) {
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(cx, cy + 18f * s);
+            path.cubicTo(cx - 24f * s, cy + 2f * s, cx - 24f * s, cy - 18f * s, cx - 10f * s, cy - 19f * s);
+            path.cubicTo(cx - 3f * s, cy - 19f * s, cx, cy - 13f * s, cx, cy - 12f * s);
+            path.cubicTo(cx, cy - 13f * s, cx + 3f * s, cy - 19f * s, cx + 10f * s, cy - 19f * s);
+            path.cubicTo(cx + 24f * s, cy - 18f * s, cx + 24f * s, cy + 2f * s, cx, cy + 18f * s);
+            path.close();
+            p.setStyle(filled ? Paint.Style.FILL : Paint.Style.STROKE);
+            c.drawPath(path, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
 
     private void drawSettingsRows(Canvas c) {
         /* v0.4.2：设置页改为「左导航 + 行列表」，整页交给 SettingsScreen 按设计稿自绘。 */
@@ -967,14 +2417,14 @@ public final class ArcadeView extends View {
     }
 
     private void drawMenuFooter(Canvas c) {
-        /* v0.3.0: 底栏两行都按 Caption（16sp / 32px，规范下限），不再出现 16px 字。 */
-        text(c, library.acceleratorLine(), CONTENT_LEFT, 676f, TYPE_CAPTION, SUCCESS, false);
+        /* v2：底栏两行改走语义字阶 type/tv/body-s（24/36）+ 状态角色色。 */
+        text(c, library.acceleratorLine(), CONTENT_LEFT, 676f, UiTokens.Type.TV_BODY_S, Colors.STATUS_SUCCESS, 400);
         String busyLine = library.downloadLine();
-        if (!busyLine.isEmpty()) text(c, busyLine, 720f, 676f, TYPE_CAPTION, ACCENT, false);
-        if (!hallWarning.isEmpty()) text(c, hallWarning, CONTENT_LEFT, 702f, TYPE_CAPTION, ERROR, false);
+        if (!busyLine.isEmpty()) text(c, busyLine, 720f, 676f, UiTokens.Type.TV_BODY_S, Colors.BRAND_ACCENT, 400);
+        if (!hallWarning.isEmpty()) text(c, hallWarning, CONTENT_LEFT, 702f, UiTokens.Type.TV_BODY_S, Colors.STATUS_ERROR, 400);
         /* v0.2.5.4: 操作提示与"最近按键"只在设置页「按键调试」打开时出现，默认干净。 */
         else if (keyDebugOn()) text(c, "收藏会落盘 · 返回键回大厅 · 最近按键 " + KeyDiagnostics.name(lastKeyCode),
-                CONTENT_LEFT, 702f, TYPE_CAPTION, TEXT_MUTED, false);
+                CONTENT_LEFT, 702f, UiTokens.Type.TV_BODY_S, Colors.TEXT_MUTED, 400);
     }
 
     /* v0.2.5.2: 后台下载跑完以后把介绍卡的状态/进度/按钮一起拉齐。 */
@@ -1126,11 +2576,11 @@ public final class ArcadeView extends View {
     private void drawClock(Canvas c, float right, float baseline) {
         long now=System.currentTimeMillis();
         if(now/60000!=clockMinute){clockMinute=now/60000;clockText=clockFormat.format(new java.util.Date(now));}
-        /* v0.3.0: 顶栏时钟按 Body 字号 + 弱化文本色，去掉 19sp 与旧绿灰。 */
-        p.setTextSize(SP_BODY);
-        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        p.setColor(TEXT_MUTED);
-        c.drawText(clockText,right-p.measureText(clockText),baseline,p);
+        /* v2 §14.1：时钟走语义字阶 type/tv/body-s（24/36）+ text/tertiary，与搜索按钮右对齐。 */
+        p.setColor(Colors.TEXT_TERTIARY);
+        p.setTextSize(CLOCK_TYPE.size());
+        p.setTypeface(CLOCK_TYPE.typeface());
+        c.drawText(clockText, right - p.measureText(clockText), baseline, p);
     }
 
     /** v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，手机虚拟键的显隐只看 phone_pad_on，跨游戏记住。 */
@@ -1311,6 +2761,19 @@ public final class ArcadeView extends View {
         /* v0.3.0.1：扫码浮层是最高一层，返回键先收它，不与游戏内其他弹窗抢焦点。
          * v0.3.0.4：只隐藏浮层，服务与手机连接保持不变，手机继续当手柄。
          * v0.3.0.5：手机来源的返回键不归浮层管——它是通用手柄的 BACK，照常打游戏出暂停面板。 */
+        if (marketPickerOpen) {
+            marketPickerOpen = false;
+            invalidate();
+            return true;
+        }
+        if (searchOpen) {
+            searchBack();
+            return true;
+        }
+        if (detailOpen) {
+            closeDetailPage();
+            return true;
+        }
         if (phonePadDialog.visible() && !phonePadDispatching) {
             hidePhonePad();
             return true;
@@ -1337,9 +2800,15 @@ public final class ArcadeView extends View {
                 invalidate();
                 return true;
             case BackLayerStack.LAYER_HALL:
-                /* v0.4.2：版本与更新子页先用返回键回设置首页，再把返回交给大厅逻辑。 */
-                if (hall.tab() == HallModel.TAB_SETTINGS && !hall.tabFocused()
-                        && settingsScreen().handleBack()) return true;
+                /* v2：版本更新详情 / 弹窗先用返回键逐层收起；设置首页 Back 回大厅（焦点落顶部 Tab）。 */
+                if (hall.tab() == HallModel.TAB_SETTINGS && !hall.tabFocused()) {
+                    if (settingsScreen().handleBack()) return true;
+                    hall.setTab(HallModel.TAB_MINE);
+                    hall.setTabFocused(true);
+                    menuScroll = 0f;
+                    invalidate();
+                    return true;
+                }
                 return handleHallBack();
             case BackLayerStack.LAYER_PAUSE_OPEN:
             default:
@@ -1365,6 +2834,8 @@ public final class ArcadeView extends View {
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(keyCode,event);
         if(hallExit.isVisible()){handleHallExitKey(keyCode,event);return true;}
         if(cardMenu.visible()){handleCardMenuKey(keyCode,event);return true;}
+        if(searchOpen)return handleSearchKeyDown(keyCode,event);
+        if(detailOpen)return handleDetailKeyDown(keyCode,event);
         /* v0.2.5.2(1219 定义): 大厅菜单键只弹卡片详情，不再切加速通道；未下载的市场卡不响应。 */
         if(inMenu()&&event.getRepeatCount()==0&&KeyDiagnostics.isMenuAlias(keyCode)){
             openCardMenu();return true;
@@ -1588,6 +3059,7 @@ public final class ArcadeView extends View {
         if (cardMenu.visible()) return cardMenuFocus;
         if (pauseDialog.visible()) return pauseFocus;
         if (inMenu()) {
+            if (searchOpen || detailOpen) return null;
             if (intro.visible()) return introFocus;
             if (hall.tab() == HallModel.TAB_SETTINGS && !hall.tabFocused()) return settingsFocus();
             return hallFocus;
@@ -1713,21 +3185,74 @@ public final class ArcadeView extends View {
         return HallModel.order(registered,hall.favorites(),available);
     }
 
-    /** 「市场」：小应用源条目在前，FC ROM 源条目在后（各自按清单 items[] 顺序）。 */
+    /** 「市场」：按当前市场源由 {@link MarketLayout} 分节（§14.1 / §14.10），返回展平后的全部 id。 */
     private String[] hallMarketIds() {
-        ArrayList<String> ids=new ArrayList<>();
-        /* C-01：市场网格先列「玩伴小应用」源（wanban-apps），再接 FC 源条目；
-           源切换条 UI 留待阶段 3，当前用固定顺序把自有渠道源放最上方（新装/新上架的小应用第一眼可见）。 */
-        for(String id:appLibrary.entryIds())ids.add(id);
-        for(String id:library.ids())ids.add(id);
-        return ids.toArray(new String[0]);
+        return applyMarketPlan();
+    }
+
+    /** 当前市场源显示名；「全部」= 全部。 */
+    private String marketSourceName() {
+        if (marketSourceId == null || MarketLayout.ALL.equals(marketSourceId)) return MarketLayout.TAB_ALL;
+        MarketSources.Source s = marketSources == null ? null : marketSources.byId(marketSourceId);
+        return s == null ? MarketLayout.TAB_ALL : s.name;
+    }
+
+    private String fcSourceId() {
+        MarketSources.Source s = marketSources == null ? null : marketSources.fcSource();
+        return s == null ? "" : s.id;
+    }
+
+    private String appSourceId() {
+        MarketSources.Source s = marketSources == null ? null : marketSources.appSource();
+        return s == null ? "" : s.id;
+    }
+
+    /** 市场条目：小应用源在前、FC 源在后（同节内按源优先级，§14.1）。 */
+    private java.util.List<MarketLayout.Entry> marketEntries() {
+        java.util.List<MarketLayout.Entry> out = new java.util.ArrayList<MarketLayout.Entry>();
+        for (String id : appLibrary.entryIds()) {
+            SourceIndex.Item it = appLibrary.item(id);
+            String type = it == null || it.type == null ? "game" : it.type;
+            out.add(new MarketLayout.Entry(id, appSourceId(), type, "app".equals(type)));
+        }
+        for (String id : library.ids()) {
+            RomEntry re = RomLibrary.entry(id);
+            out.add(new MarketLayout.Entry(id, fcSourceId(), re == null ? "" : re.type(), false));
+        }
+        return out;
+    }
+
+    /** 把当前源的布局写进 HallModel，并同步「可玩清单」（§14.1 / §14.10 / §14.12）。 */
+    private String[] applyMarketPlan() {
+        java.util.List<MarketLayout.Entry> all = marketEntries();
+        MarketLayout.Plan plan;
+        MarketLayout.Tab[] tabs = currentSourceTabs();
+        if (marketSourceId == null || MarketLayout.ALL.equals(marketSourceId)) {
+            hall.setMarketTabs(null, 0);
+            appliedSourceTab = 0;
+            plan = MarketLayout.buildAll(all);
+        } else {
+            java.util.List<MarketLayout.Entry> sub = new java.util.ArrayList<MarketLayout.Entry>();
+            for (MarketLayout.Entry e : all) if (marketSourceId.equals(e.sourceId)) sub.add(e);
+            if (tabs != null) {
+                String[] labels = new String[tabs.length];
+                for (int i = 0; i < tabs.length; i++) labels[i] = tabs[i].label;
+                hall.setMarketTabs(labels, hall.sourceTab());
+            } else {
+                hall.setMarketTabs(null, 0);
+            }
+            appliedSourceTab = hall.sourceTab();
+            plan = MarketLayout.buildSingle(sub, marketSourceName(), tabs, hall.sourceTab());
+        }
+        hall.setMarketSections(plan.ids, plan.titles, plan.counts, tabs != null && tabs.length > 0);
+        hall.setReadyIds(plan.ids);
+        return plan.ids;
     }
 
     private void hallRefresh() {
         if(hall==null)return;
         hall.setMineIds(hallMineIds());
-        hall.setMarketIds(hallMarketIds());
-        hall.setReadyIds(hallMarketIds());
+        applyMarketPlan();
         int count=hall.cardCount();
         if(count==0)hall.setCardIndex(0);
         else if(hall.cardIndex()>=count)hall.setCardIndex(count-1);
@@ -1750,6 +3275,8 @@ public final class ArcadeView extends View {
     }
 
     private void startSelected() {
+        if(searchOpen || detailOpen)return;
+        if(marketPickerOpen){applyMarketSource(marketSourceIds().get(marketPickerIndex));return;}
         if(intro.visible()){handleIntroAction();return;}
         if(hall.tabFocused()){hall.setTabFocused(false);scrollToSelected();invalidate();return;}
         if(hall.tab()==HallModel.TAB_SETTINGS){
@@ -1760,6 +3287,15 @@ public final class ArcadeView extends View {
         }
         String id=hall.selectedId();
         if(id==null||id.isEmpty())return;
+        /* FR-62 应用详情入口：只作用于已下载应用；未安装与下载流程保持不变。 */
+        if(isInstalledEntry(id)){
+            if(DetailPage.opensDetailForInstalled(detailAppEntryMode(), isUpdatableEntry(id))){
+                openDetailPage(id);
+            }else{
+                startGame(id);
+            }
+            return;
+        }
         if(RomLibrary.isFc(id)&&library.state(id)!=HallCardText.READY){
             /* v0.2.5.1: 没下载先进介绍卡，不再直接跳进模拟器报「ROM 不存在」。 */
             intro.open(id,library.state(id));
@@ -1867,6 +3403,13 @@ public final class ArcadeView extends View {
 
 
     private void moveMenuSelection(int key) {
+        if(marketPickerOpen){
+            int n=marketSourceIds().size();
+            if(n>0&&key==KeyEvent.KEYCODE_DPAD_UP)marketPickerIndex=(marketPickerIndex+n-1)%n;
+            else if(n>0&&key==KeyEvent.KEYCODE_DPAD_DOWN)marketPickerIndex=(marketPickerIndex+1)%n;
+            invalidate();
+            return;
+        }
         if(intro.visible()){
             if(key==KeyEvent.KEYCODE_DPAD_LEFT)intro.moveLeft();
             else if(key==KeyEvent.KEYCODE_DPAD_RIGHT)intro.moveRight();
@@ -1906,7 +3449,8 @@ public final class ArcadeView extends View {
         /* v0.4.2：设置模块是固定 1080p 设计稿布局，整页不滚动。 */
         if(hall.tab()==HallModel.TAB_SETTINGS){ menuScroll=0f; return; }
         float top=hall.cardY(hall.cardIndex());
-        float bottom=top+GameCatalog.CARD_H;
+        /* v2 卡片占位 240×188（块 136 + 间距 16 + 名称行高 36），底部按名称行算。 */
+        float bottom=top+GameCatalog.PLATE_H+GameCatalog.NAME_GAP+GameCatalog.NAME_TYPE.lineHeight();
         float limit=menuLimit();
         float winTop=menuTop();
         if(top-menuScroll<winTop+12f)menuScroll=Math.max(0f,Math.min(limit,top-winTop-12f));
@@ -1923,6 +3467,7 @@ public final class ArcadeView extends View {
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(key,event);
         if(hallExit.isVisible())return true;
         if(cardMenu.visible())return true;
+        if(searchOpen || detailOpen)return true;
         /* v0.2.5.4: 手柄 A 抬起 —— 没触发长按才算"单击进入游戏"，长按已经弹过卡片详情。 */
         if(inMenu()&&key==KeyEvent.KEYCODE_BUTTON_A&&cardHoldArmed&&!cardHoldTouch){
             boolean fired=cardHoldFired;
@@ -2078,7 +3623,13 @@ public final class ArcadeView extends View {
         if(phonePadDialog.visible())return handlePhonePadTouch(event);
         if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
         if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
+        if(searchOpen)return handleSearchTouch(event,x,y);
+        if(detailOpen)return handleDetailTouch(event,x,y);
         if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
+        if(inMenu()&&marketPickerOpen){handleMarketPickerTouch(event,x,y);return true;}
+        /* v2 市场页头「市场源」按钮：触摸 / 鼠标点开切换弹层。 */
+        if(inMenu()&&hall.tab()==HallModel.TAB_MARKET&&event.getActionMasked()==MotionEvent.ACTION_DOWN
+                &&marketSourceButtonAt(x,y)){openMarketPicker();return true;}
         /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。
            v0.4：虚拟按键直接吃屏幕坐标（与 viewport 无关），不再传 viewport。 */
         if(phonePadVisible()&&virtualPad.handleTouch(event,virtualSink))return true;
@@ -2743,4 +4294,20 @@ public final class ArcadeView extends View {
     public void settingsTogglePhonePad() { setPhonePadService(!phonePadServiceOn); }
     public void settingsToggleAccelerator() { library.toggleAccelerator(); invalidate(); }
     public void drawSettingsTopBar(Canvas c) { drawTopBar(c); }
+
+    /** 供 SettingsScreen「市场源管理」读取与大厅同一份 sources.json 解析结果。 */
+    public MarketSources marketSourcesRegistry() {
+        if (marketSources == null) marketSources = MarketSources.load(getContext());
+        return marketSources;
+    }
+
+    /** 供 SettingsScreen 源行点击「查看 / 刷新」跳到市场并切到对应源。 */
+    public void settingsOpenMarketSource(String sourceId) {
+        hall.setTab(HallModel.TAB_MARKET);
+        hall.setTabFocused(false);
+        applyMarketSource(sourceId);
+        hallRefresh();
+        scrollToSelected();
+        invalidate();
+    }
 }

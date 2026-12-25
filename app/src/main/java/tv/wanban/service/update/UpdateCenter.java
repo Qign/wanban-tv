@@ -40,6 +40,10 @@ public final class UpdateCenter {
     static final String PREF_RELEASE_SIZE = "update_release_size";
     static final String PREF_RELEASE_NOTES = "update_release_notes";
     static final String PREF_RELEASE_CHANNEL = "update_release_channel";
+    static final String PREF_RELEASE_BODY = "update_release_body";
+    /* FR-63：当前已安装版本对应的 GitHub Release body 缓存（已最新态也可查看当前版本更新说明）。 */
+    static final String PREF_CURRENT_BODY = "update_current_body";
+    static final String PREF_CURRENT_BODY_VERSION = "update_current_body_version";
 
     /** 自动检查的默认值：跟着设计稿「每日首次启动时检查」走，默认开。 */
     static final boolean AUTO_CHECK_DEFAULT = true;
@@ -93,6 +97,7 @@ public final class UpdateCenter {
                 .putLong(PREF_RELEASE_SIZE, info.apkSize)
                 .putString(PREF_RELEASE_NOTES, notes.toString())
                 .putString(PREF_RELEASE_CHANNEL, info.channel.id())
+                .putString(PREF_RELEASE_BODY, info.body)
                 .apply();
     }
 
@@ -104,6 +109,7 @@ public final class UpdateCenter {
                 .remove(PREF_RELEASE_SIZE)
                 .remove(PREF_RELEASE_NOTES)
                 .remove(PREF_RELEASE_CHANNEL)
+                .remove(PREF_RELEASE_BODY)
                 .apply();
     }
 
@@ -125,7 +131,8 @@ public final class UpdateCenter {
         for (String note : prefs.getString(PREF_RELEASE_NOTES, "").split("\n")) {
             if (!note.trim().isEmpty()) notes.add(note.trim());
         }
-        ReleaseInfo info = ReleaseInfo.of(version, prefs.getString(PREF_RELEASE_DATE, ""), notes, url,
+        ReleaseInfo info = ReleaseInfo.of(version, prefs.getString(PREF_RELEASE_DATE, ""), notes,
+                prefs.getString(PREF_RELEASE_BODY, ""), url,
                 prefs.getLong(PREF_RELEASE_SIZE, 0L),
                 UpdateChannel.of(prefs.getString(PREF_RELEASE_CHANNEL, UpdateChannel.STABLE.id())));
         UpdateState restored = UpdateState.initial().toFound(info, lastCheckAt());
@@ -254,6 +261,7 @@ public final class UpdateCenter {
                         }
                     }
                     prefs.edit().putLong(PREF_LAST_CHECK, now).apply();
+                    cacheCurrentVersionBody(channel, body);
                 } catch (Throwable error) {
                     next = state.toFailed(GitHubUpdater.TEXT_FAILED, System.currentTimeMillis());
                 }
@@ -314,6 +322,53 @@ public final class UpdateCenter {
         ReleaseInfo info = state.release;
         if (info == null) return;
         publish(state.toReady(apk.lastModified()));
+    }
+
+    /**
+     * FR-63：拉取并缓存当前已安装版本对应的 GitHub Release body（best-effort，拿不到不阻塞主状态）。
+     * 纯逻辑拆成可测的缓存读写 + 后台尽力拉取。
+     */
+    private void cacheCurrentVersionBody(UpdateChannel channel, String latestBodyJson) {
+        try {
+            String local = BuildConfig.VERSION_NAME;
+            /* 若本次拉到的就是本地版本（已最新态），直接落盘省一次请求。 */
+            ReleaseInfo parsedLatest = channel == UpdateChannel.BETA
+                    ? ReleaseInfo.parseList(latestBodyJson, channel)
+                    : ReleaseInfo.parse(latestBodyJson, channel);
+            if (parsedLatest != null && local.equals(parsedLatest.version)
+                    && parsedLatest.noteItemCount() > 0) {
+                saveCurrentBody(local, parsedLatest.body);
+                return;
+            }
+            if (hasCurrentVersionNotes()) return; // 已有缓存不重复拉
+            String tagJson = fetch(GitHubUpdater.tagUrl(local));
+            ReleaseInfo localInfo = ReleaseInfo.parse(tagJson, channel);
+            if (localInfo != null && local.equals(localInfo.version) && localInfo.noteItemCount() > 0) {
+                saveCurrentBody(local, localInfo.body);
+            }
+        } catch (Throwable ignored) {
+            /* 当前版本说明属增强信息，失败不影响版本检测结果 */
+        }
+    }
+
+    private void saveCurrentBody(String version, String body) {
+        if (body == null || body.isEmpty()) return;
+        prefs.edit().putString(PREF_CURRENT_BODY, body)
+                .putString(PREF_CURRENT_BODY_VERSION, version).apply();
+    }
+
+    /** 当前已安装版本的完整更新说明（缓存命中且非空才返回）。 */
+    public ReleaseInfo currentVersionRelease() {
+        String cachedVersion = prefs.getString(PREF_CURRENT_BODY_VERSION, "");
+        String body = prefs.getString(PREF_CURRENT_BODY, "");
+        if (body == null || body.isEmpty()) return null;
+        if (!BuildConfig.VERSION_NAME.equals(cachedVersion)) return null;
+        ReleaseInfo info = ReleaseInfo.of(BuildConfig.VERSION_NAME, "", null, body, "", 0L, channel());
+        return info.noteItemCount() > 0 ? info : null;
+    }
+
+    public boolean hasCurrentVersionNotes() {
+        return currentVersionRelease() != null;
     }
 
     /* ---------------- 网络 ---------------- */

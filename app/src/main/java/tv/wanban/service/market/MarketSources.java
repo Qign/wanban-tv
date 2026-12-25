@@ -26,6 +26,24 @@ public final class MarketSources {
     private static final String TAG = "WanbanMarket";
     private static final String ASSET_PATH = "market/sources.json";
 
+    /**
+     * 自定义源页签（v2.1 / 规范 §14.12）：{@code tabs[].label / split / games}。
+     * 字段由清单协议 C-01 定义：{@code split} 可缺省（空串 = 平铺），{@code games} 可缺省。
+     */
+    public static final class Tab {
+        public final String label;
+        /** 分栏参数，空 = 平铺不显示节标题。 */
+        public final String split;
+        /** 指定游戏顺序；「全部」页签不配（忽略）。 */
+        public final String[] games;
+
+        public Tab(String label, String split, String[] games) {
+            this.label = label == null ? "" : label;
+            this.split = split == null ? "" : split;
+            this.games = games == null ? new String[0] : games;
+        }
+    }
+
     public static final class Source {
         public final String id;
         public final String name;
@@ -34,9 +52,11 @@ public final class MarketSources {
         public final boolean isDefault;
         public final boolean enabled;
         public final boolean devOnly;
+        /** 源声明的页签；null = 未声明（不出页签行）。 */
+        public final Tab[] tabs;
 
         Source(String id, String name, String schema, String manifest,
-               boolean isDefault, boolean enabled, boolean devOnly) {
+               boolean isDefault, boolean enabled, boolean devOnly, Tab[] tabs) {
             this.id = id;
             this.name = name;
             this.schema = schema;
@@ -44,7 +64,10 @@ public final class MarketSources {
             this.isDefault = isDefault;
             this.enabled = enabled;
             this.devOnly = devOnly;
+            this.tabs = tabs;
         }
+
+        public boolean hasTabs() { return tabs != null && tabs.length > 0; }
 
         public boolean isAppSource() { return SCHEMA_APPS.equals(schema); }
 
@@ -144,8 +167,38 @@ public final class MarketSources {
             out.add(new Source(id, name, schema, manifest,
                     MiniJson.bool(row, "default", false),
                     MiniJson.bool(row, "enabled", true),
-                    MiniJson.bool(row, "devOnly", false)));
+                    MiniJson.bool(row, "devOnly", false),
+                    parseTabs(row, id, warnings)));
         }
         return new MarketSources(out);
+    }
+
+    /**
+     * 读取源行的 {@code tabs}（§14.12）：每项 {label, split?, games?}。
+     * 无 tabs / 空数组 / 全部无效 → null（按未声明处理，不出页签行）。
+     */
+    private static Tab[] parseTabs(Map<String, Object> row, String sourceId, List<String> warnings) {
+        List<Object> raw = MiniJson.list(row, "tabs");
+        if (raw == null || raw.isEmpty()) return null;
+        List<Tab> tabs = new ArrayList<Tab>();
+        for (Object item : raw) {
+            if (!(item instanceof Map)) continue;
+            @SuppressWarnings("unchecked") Map<String, Object> entry = (Map<String, Object>) item;
+            String label = MiniJson.str(entry, "label", "").trim();
+            if (label.isEmpty()) {
+                warnings.add("tab without label skipped: " + sourceId);
+                continue;
+            }
+            boolean duplicate = false;
+            for (Tab other : tabs) {
+                if (other.label.equals(label)) { duplicate = true; break; }
+            }
+            if (duplicate) continue;
+            String split = MiniJson.str(entry, "split", "").trim();
+            List<String> games = MiniJson.strings(MiniJson.list(entry, "games"));
+            tabs.add(new Tab(label, split, games.toArray(new String[0])));
+        }
+        if (tabs.isEmpty()) return null;
+        return tabs.toArray(new Tab[0]);
     }
 }

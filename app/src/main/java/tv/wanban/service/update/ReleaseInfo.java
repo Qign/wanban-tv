@@ -18,8 +18,12 @@ public final class ReleaseInfo {
     public final String version;
     /** 发布日期 {@code 2026-12-18}；拿不到就是空串。 */
     public final String publishedDate;
-    /** 更新说明，最多 3 条（设计稿新版本卡片正好三行）。 */
+    /** 更新说明预览，最多 3 条（设计稿新版本卡片正好三行）。 */
     public final List<String> notes;
+    /** GitHub Release body 原文（FR-63 完整更新说明来源），无则空串。 */
+    public final String body;
+    /** 完整说明解析后的分节标题与条目（不截断）；空列表表示无完整说明。 */
+    public final List<NoteLine> noteLines;
     /** APK 直链（browser_download_url）。 */
     public final String apkUrl;
     /** APK 字节数；拿不到是 0。 */
@@ -33,23 +37,62 @@ public final class ReleaseInfo {
     public static final int MAX_NOTES = 3;
 
     private ReleaseInfo(String tag, String version, String publishedDate, List<String> notes,
-            String apkUrl, long apkSize, UpdateChannel channel, boolean prerelease) {
+            String body, List<NoteLine> noteLines, String apkUrl, long apkSize,
+            UpdateChannel channel, boolean prerelease) {
         this.tag = tag;
         this.version = version;
         this.publishedDate = publishedDate;
         this.notes = Collections.unmodifiableList(notes);
+        this.body = body == null ? "" : body;
+        this.noteLines = Collections.unmodifiableList(
+                noteLines == null ? new ArrayList<NoteLine>() : noteLines);
         this.apkUrl = apkUrl;
         this.apkSize = apkSize;
         this.channel = channel == null ? UpdateChannel.STABLE : channel;
         this.prerelease = prerelease;
     }
 
+    /** 完整说明里的一行：header=true 为分节标题，false 为条目。 */
+    public static final class NoteLine {
+        public final boolean header;
+        public final String text;
+
+        public NoteLine(boolean header, String text) {
+            this.header = header;
+            this.text = text == null ? "" : text;
+        }
+    }
+
     /** 给单测/预览用的构造入口。 */
     public static ReleaseInfo of(String version, String publishedDate, List<String> notes,
             String apkUrl, long apkSize, UpdateChannel channel) {
+        return of(version, publishedDate, notes, "", apkUrl, apkSize, channel);
+    }
+
+    /** 带原文 body 的构造入口（含完整分节）。 */
+    public static ReleaseInfo of(String version, String publishedDate, List<String> notes,
+            String body, String apkUrl, long apkSize, UpdateChannel channel) {
         List<String> safe = notes == null ? new ArrayList<String>() : new ArrayList<String>(notes);
+        List<NoteLine> lines = parseBodyLines(body);
+        if (lines.isEmpty()) {
+            for (String note : safe) {
+                if (note != null && !note.trim().isEmpty()) lines.add(new NoteLine(false, note.trim()));
+            }
+        }
+        String rawBody = body == null || body.isEmpty() ? joinNotes(safe) : body;
         return new ReleaseInfo("v" + version, version, publishedDate == null ? "" : publishedDate,
-                trimNotes(safe), apkUrl == null ? "" : apkUrl, Math.max(0L, apkSize), channel, false);
+                trimNotes(safe), rawBody, lines, apkUrl == null ? "" : apkUrl,
+                Math.max(0L, apkSize), channel, false);
+    }
+
+    private static String joinNotes(List<String> notes) {
+        StringBuilder out = new StringBuilder();
+        for (String note : notes) {
+            if (note == null || note.trim().isEmpty()) continue;
+            if (out.length() > 0) out.append('\n');
+            out.append("- ").append(note.trim());
+        }
+        return out.toString();
     }
 
     /**
@@ -66,8 +109,34 @@ public final class ReleaseInfo {
         String date = published != null && published.length() >= 10 ? published.substring(0, 10) : "";
         Asset asset = apkAsset(json);
         if (asset == null) return null;
-        return new ReleaseInfo(tag, version, date, trimNotes(notes(stringValue(json, "body"))),
+        String rawBody = stringValue(json, "body");
+        List<NoteLine> lines = parseBodyLines(rawBody);
+        List<String> preview = notes(stringValue(json, "body"), lines);
+        return new ReleaseInfo(tag, version, date, trimNotes(preview), rawBody, lines,
                 asset.url, asset.size, pre ? UpdateChannel.BETA : UpdateChannel.STABLE, pre);
+    }
+
+    /** 非空条目总数（不含分节标题），供「共 N 条 · 仅展示前 3 条」。 */
+    public int noteItemCount() {
+        int n = 0;
+        for (NoteLine line : noteLines) if (!line.header && !line.text.isEmpty()) n++;
+        return n;
+    }
+
+    /** 前 3 条要点（卡片预览用；优先取 noteLines 里的条目，超长以 … 截断）。 */
+    public List<String> previewNotes() {
+        List<String> out = new ArrayList<String>();
+        for (NoteLine line : noteLines) {
+            if (line.header || line.text.isEmpty()) continue;
+            out.add(clipNote(line.text));
+            if (out.size() >= MAX_NOTES) break;
+        }
+        if (out.isEmpty()) return notes;
+        return out;
+    }
+
+    private static String clipNote(String text) {
+        return text.length() > NOTE_MAX_CHARS ? text.substring(0, NOTE_MAX_CHARS) + "…" : text;
     }
 
     /**
@@ -115,6 +184,10 @@ public final class ReleaseInfo {
     public String versionLabel() {
         return "v" + version + "  ·  " + channel.label();
     }
+
+    public UpdateChannel channel() { return channel; }
+
+    public String channelLabel() { return channel.label(); }
 
     /* ---------------- 解析辅助（全部纯函数） ---------------- */
 
@@ -283,22 +356,65 @@ public final class ReleaseInfo {
     static final int NOTE_MAX_CHARS = 46;
 
     static List<String> notes(String body) {
+        return notes(body, parseBodyLines(body));
+    }
+
+    private static List<String> notes(String body, List<NoteLine> parsed) {
         List<String> out = new ArrayList<String>();
+        for (NoteLine line : parsed) {
+            if (line.header || line.text.isEmpty()) continue;
+            out.add(clipNote(line.text));
+            if (out.size() >= MAX_NOTES) break;
+        }
+        if (!out.isEmpty()) return out;
         if (body == null) return out;
-        String[] lines = body.replace("\r", "").split("\n");
-        for (String raw : lines) {
+        for (String raw : body.replace("\r", "").split("\n")) {
             if (raw == null) continue;
-            String line = raw.trim();
-            while (line.startsWith("-") || line.startsWith("*") || line.startsWith("#")
-                    || line.startsWith(">") || line.startsWith("+")) {
-                line = line.substring(1).trim();
-            }
-            if (line.isEmpty() || line.startsWith("![") || line.startsWith("[![")) continue;
-            if (line.length() > NOTE_MAX_CHARS) line = line.substring(0, NOTE_MAX_CHARS) + "…";
-            out.add(line);
+            String line = cleanLine(raw);
+            if (line.isEmpty()) continue;
+            out.add(clipNote(line));
             if (out.size() >= MAX_NOTES) break;
         }
         return out;
+    }
+
+    /** 把 GitHub Release body 拆成「分节标题 + 完整条目」序列（不截断条目）。 */
+    public static List<NoteLine> parseBodyLines(String body) {
+        List<NoteLine> out = new ArrayList<NoteLine>();
+        if (body == null || body.trim().isEmpty()) return out;
+        for (String raw : body.replace("\r", "").split("\n")) {
+            if (raw == null) continue;
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("![") || line.startsWith("[![")
+                    || "---".equals(line)) continue;
+            if (line.startsWith("#")) {
+                String h = line.replaceFirst("^#+\\s*", "").trim();
+                if (!h.isEmpty()) out.add(new NoteLine(true, cleanInline(h)));
+                continue;
+            }
+            if ((line.startsWith("**") && line.endsWith("**") && line.length() > 4)) {
+                String h = cleanInline(line);
+                if (!h.isEmpty()) out.add(new NoteLine(true, h));
+                continue;
+            }
+            String item = cleanLine(line);
+            if (!item.isEmpty()) out.add(new NoteLine(false, item));
+        }
+        return out;
+    }
+
+    private static String cleanInline(String text) {
+        return text == null ? "" : text.replace("**", "").replace("`", "").trim();
+    }
+
+    private static String cleanLine(String raw) {
+        String line = raw.trim();
+        while (line.startsWith("-") || line.startsWith("*") || line.startsWith("#")
+                || line.startsWith(">") || line.startsWith("+")) {
+            line = line.substring(1).trim();
+        }
+        if (line.isEmpty() || line.startsWith("![") || line.startsWith("[![")) return "";
+        return cleanInline(line);
     }
 
     private static List<String> trimNotes(List<String> notes) {

@@ -62,11 +62,13 @@ public class V0305FourLayerDecouplingTest {
         String page = read(SETTINGS_PAGE);
         assertFalse("动作码常量必须删除", page.contains("ACTION_OPEN_PHONE_PAD"));
         assertTrue("该行要参与开关", page.contains("HOME_ROW_PHONE_PAD"));
-        String toggle = methodBody(page, "static boolean homeRowToggle(int row)");
-        assertTrue("首页四行都参与开关", toggle.contains("return true"));
-        String value = methodBody(page, "static String homeValue(");
+        String toggle = methodBody(page, "public static boolean homeRowToggle(int row)");
+        assertTrue("除「应用详情入口」弹窗行外首页行都参与开关",
+                toggle.contains("row != HOME_ROW_APP_ENTRY"));
+        String value = methodBody(page, "boolean phonePadOn, String phonePadStatus, int appEntryMode)");
         assertTrue("关闭时显示「已关闭」", value.contains("已关闭"));
-        assertTrue("开启后显示连接状态", value.contains("未连接"));
+        assertTrue("开启后显示连接状态（PHONE_PAD_IDLE = 未连接）",
+                value.contains("PHONE_PAD_IDLE") && page.contains("\"未连接\""));
 
         String view = read(ARCADE_VIEW);
         String activate = methodBody(view, "void settingsTogglePhonePad()");

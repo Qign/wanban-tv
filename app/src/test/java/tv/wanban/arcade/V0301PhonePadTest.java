@@ -168,11 +168,12 @@ public class V0301PhonePadTest {
     }
 
     @Test public void settingsRowsStayContiguousAndCounted() {
-        assertEquals("首页行总数", 4, SettingsPage.HOME_ROW_COUNT);
+        assertEquals("首页行总数（v2 通用与操作 5 行）", 5, SettingsPage.HOME_ROW_COUNT);
         for (int row = 0; row < SettingsPage.HOME_ROW_COUNT; row++) {
             assertFalse("第 " + row + " 行必须有标题", SettingsPage.title(row).isEmpty());
             assertFalse("第 " + row + " 行必须有说明", SettingsPage.desc(row).isEmpty());
-            assertTrue("第 " + row + " 行必须是开关行", SettingsPage.homeRowToggle(row));
+            assertEquals("除「应用详情入口」弹窗行外都是开关行",
+                    row != SettingsPage.HOME_ROW_APP_ENTRY, SettingsPage.homeRowToggle(row));
             /* 焦点编号紧跟在左侧分类导航之后，行与焦点一一对应。 */
             assertEquals("行与焦点编号一一对应",
                     SettingsPage.CATEGORY_COUNT + row, SettingsPage.focusOfRow(row));
@@ -180,7 +181,7 @@ public class V0301PhonePadTest {
                     row, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(row)));
         }
         assertEquals("越界行没有标题", "", SettingsPage.title(SettingsPage.HOME_ROW_COUNT));
-        assertEquals("3 个分类 + 4 行可聚焦", 7, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("4 个分类 + 5 行可聚焦", 9, SettingsPage.HOME_FOCUS_COUNT);
     }
 
     @Test public void phonePadRowIsASwitchInsteadOfAnAction() {

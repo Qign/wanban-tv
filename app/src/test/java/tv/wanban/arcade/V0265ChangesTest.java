@@ -118,42 +118,48 @@ public class V0265ChangesTest {
         assertEquals("再往上要能回到收藏", 0, card(hall));
     }
 
-    @Test public void leftRightCanWalkAcrossSections() throws Exception {
+    @Test public void leftRightKeepsFocusInsideItsSection() throws Exception {
+        /* v2（§14.1 / §14.3）：左右只在所在节内走、不跨节也不循环；跨节交给上下。 */
         Object hall = hall("tv.wanban.web.dino",
                 new String[] {"tv.wanban.web.dino", "a1", "a2", "tv.wanban.web.gamesontv"});
         int fav = favoriteCount(hall);
         setCard(hall, fav - 1);
         call(hall, "moveRight");
-        assertEquals("收藏末张右侧接「全部」首张", fav, card(hall));
+        assertEquals("收藏末张右移不跳进「全部」", fav - 1, card(hall));
+        setCard(hall, fav);
         call(hall, "moveLeft");
-        assertEquals("左移回收藏末张", fav - 1, card(hall));
+        assertEquals("「全部」首张左移也不回收藏", fav, card(hall));
     }
 
-    @Test public void movementUsesContinuousDisplayCoordinates() {
+    @Test public void movementStaysInsideSectionsAndCrossesByVerticalKeys() {
         String model = read(HALL_MODEL);
-        assertTrue("上下移动改用整页显示坐标", model.contains("displayRow(card) + 1"));
+        assertTrue("节内上下移动按节内行号", model.contains("rowInSection(card)"));
+        assertTrue("跨节按分节序号跳转", model.contains("sectionOrdinal(s)"));
         assertTrue("跨分区查卡", model.contains("private int indexAtDisplay(int row, int col)"));
+        String right = methodBody(model, "void moveRight()");
+        assertTrue("右移不跨节", right.contains("card + 1 < s.start + s.count"));
         String down = methodBody(model, "void moveDown()");
-        assertFalse("下行不再限定在同一分区", down.contains("sectionOf("));
+        assertTrue("下行到节末才进入下一节", down.contains("si + 1 < sections().size()"));
     }
 
     /* ---------- 反馈 2：无图水印名下移、只画亮起的支持图标 ---------- */
 
-    @Test public void coverNameSitsLowerInTheCard() throws Exception {
+    @Test public void fallbackCardShowsInitialLetterAt60() throws Exception {
         Class<?> catalog = Class.forName("tv.wanban.core.hall.GameCatalog");
         Class<?> tokens = Class.forName("tv.wanban.core.ui.UiTokens");
         float scale = tokens.getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
-        float y = catalog.getDeclaredField("COVER_NAME_Y").getFloat(null);
-        assertEquals("无图水印名压到封面竖向中部", 96f * scale, y, 0.01f);
+        assertEquals("回退图标首字 60px（§14.5）", 60f * scale,
+                catalog.getDeclaredField("FALLBACK_LETTER_SIZE").getFloat(null), 0.01f);
+        assertFalse("v2 卡片层不再画封面水印名", read(ARCADE_VIEW).contains("drawCoverName("));
     }
 
-    @Test public void unsupportedSupportIconsAreNotDrawnAtAll() {
-        String icons = methodBody(read(ARCADE_VIEW),
-                "private void drawSupportIcons(Canvas c, int mask, float right, float bottom)");
-        assertTrue("先数亮起几枚", icons.contains("lit"));
-        assertTrue("没亮就不画整组", icons.contains("if (lit == 0)"));
-        assertTrue("逐个跳过未支持项", icons.contains("(mask & kinds[i]) == 0"));
-        assertFalse("不再画灰态占位", icons.contains("false);") && icons.contains("DEVICE_ICON"));
+    @Test public void cardLayerNoLongerDrawsBadgesOrSupportIcons() {
+        String view = read(ARCADE_VIEW);
+        assertFalse("v2 卡片层取消分类角标（§14.2）", view.contains("drawBadge("));
+        assertFalse("v2 卡片层取消支持方式图标组", view.contains("drawSupportIcons("));
+        String card = methodBody(view, "private void drawUnifiedCardAt(");
+        assertTrue("卡片只画背景块 + 图标 + 名称 + 状态标记", card.contains("drawCardStatus("));
+        assertTrue("名称单行省略", card.contains("fitTextTypeface("));
     }
 
     /* ---------- 反馈 3：顶栏去 logo、tab 顺排、随内容滚动 ---------- */
@@ -171,9 +177,13 @@ public class V0265ChangesTest {
 
     @Test public void topBarScrollsAwayWithTheList() {
         String menu = methodBody(read(ARCADE_VIEW), "private void drawMenu(Canvas c)");
-        int translate = menu.indexOf("translate(0f, -menuScroll)");
         int bar = menu.indexOf("drawTopBar(c)");
-        assertTrue("顶栏在滚动内容里才画", translate >= 0 && bar > translate);
+        int offset = menu.indexOf("topBarOffset()");
+        int scroll = menu.indexOf("translate(0f, -menuScroll)");
+        assertTrue("顶栏按 topBarOffset 线性上移收起（我的 / 市场）", offset >= 0 && bar > offset);
+        assertTrue("页头与网格随滚动位移", scroll > bar);
+        String off = methodBody(read(ARCADE_VIEW), "private float topBarOffset()");
+        assertTrue("滚过顶栏高度即完全收起", off.contains("TOPBAR_H"));
         assertTrue("内容窗口从 0 起，顶栏不再单独占窗口", methodBody(read(ARCADE_VIEW), "private float menuTop()")
                 .contains("return 0f"));
 
@@ -181,12 +191,11 @@ public class V0265ChangesTest {
         assertTrue("顶栏滚动后命中要加回 menuScroll", hit.contains("y + menuScroll"));
     }
 
-    @Test public void pageHeadIsPushedBelowTheTopBar() {
+    @Test public void pageHeadSitsOnTheV2Baseline() {
         String view = read(ARCADE_VIEW);
-        /* v0.2.6.6（1220 反馈 3）：标题整块再下移 16 画板 px，104 → 120。 */
-        assertTrue("大标题下移一个顶栏高度，不再被压住",
-                view.contains("PAGE_TITLE_Y") && view.contains("TOPBAR_H + 120f"));
-        assertTrue("卡片区同步下移", read(GAME_CATALOG).contains("UiTokens.TOPBAR_H + 240f"));
+        assertTrue("标题顶边按画板 132（§14.3）", view.contains("PAGE_TITLE_TOP = 132f * BOARD_TO_DESIGN"));
+        assertTrue("页头分割线按画板 244", view.contains("PAGE_LINE_Y = 244f * BOARD_TO_DESIGN"));
+        assertTrue("卡片首行按画板 336", read(GAME_CATALOG).contains("CARD_TOP = 336f * UiTokens.BOARD_TO_DESIGN"));
     }
 
     /* ---------- 反馈 4 / 5：返回键分级 ---------- */

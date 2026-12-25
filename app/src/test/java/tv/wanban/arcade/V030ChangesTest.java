@@ -78,10 +78,10 @@ public class V030ChangesTest {
     @Test public void topBarScrollsWithContentInsteadOfPinning() {
         String source = read(ARCADE_VIEW);
         String menu = methodBody(source, "private void drawMenu(Canvas c)");
-        /* v0.2.6.4（1220 反馈 3）：顶栏画在 translate(0,-menuScroll) 之后，跟着内容一起滚走。 */
-        int translate = menu.indexOf("translate(0f, -menuScroll)");
+        /* v2 补充口径：我的 / 市场往下滑时顶栏按 topBarOffset() 一起收起，不常驻固定。 */
+        int offset = menu.indexOf("topBarOffset()");
         int bar = menu.indexOf("drawTopBar(c)");
-        assertTrue("顶栏必须在滚动位移之后绘制", translate >= 0 && bar > translate);
+        assertTrue("顶栏按 topBarOffset() 先位移再绘制", offset >= 0 && bar > offset);
         String top = methodBody(source, "private float menuTop()");
         assertTrue("滚动窗口上沿必须回到 0", top.contains("return 0f"));
         String hit = methodBody(source, "int hallTabAt(float x, float y)");
@@ -124,8 +124,8 @@ public class V030ChangesTest {
         titles.setAccessible(true);
         String[] arr = (String[]) titles.get(null);
         assertEquals("收藏", arr[0]);
-        /* v0.2.6.6（1220 反馈 3）：第二区「全部」改名为「其余」。 */
-        assertEquals("其余", arr[1]);
+        /* v2（§14.7）：第二区回到「全部」。 */
+        assertEquals("全部", arr[1]);
     }
 
     @Test public void favoritesComeFirstAndSectionsPartitionThem() throws Exception {
@@ -165,9 +165,9 @@ public class V030ChangesTest {
 
     @Test public void sectionHeaderYFollowsDesignBoards() throws Exception {
         String model = read(HALL_MODEL);
-        /* v0.2.6.6（1220 反馈 3）：分区标题整块下移 16 画板 px，194 → 210、501 → 517。 */
-        assertTrue("收藏区标题基线按画板 210", model.contains("SECTION_Y_0 = 210f * UiTokens.BOARD_TO_DESIGN"));
-        assertTrue("其余区标题基线按画板 517", model.contains("SECTION_Y_1 = 517f * UiTokens.BOARD_TO_DESIGN"));
+        /* v2（§14.3）：第一节标题顶边 272、第一行 336；第二节标题 576、第二行 640（画板坐标即页面绝对坐标）。 */
+        assertTrue("第一节标题顶边按画板 272", model.contains("SECTION_Y_0 = 272f * UiTokens.BOARD_TO_DESIGN"));
+        assertTrue("第二节标题顶边按画板 576", model.contains("SECTION_Y_1 = 576f * UiTokens.BOARD_TO_DESIGN"));
 
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
         Object hall = c.getDeclaredConstructor(String.class).newInstance(
@@ -180,21 +180,18 @@ public class V030ChangesTest {
         float restY = (Float) headerY.invoke(hall, 1);
         assertTrue("两个分区标题必须上下分离", restY > favY);
 
-        /* 收藏两枚只占一行，两区标题与卡片顶必须精确落在画板 210 / 517 / 547，
-         * 再加上 v0.2.6.4 顶栏画进滚动内容后整体下移的一个 TOPBAR_H。 */
         Class<?> tokens = Class.forName("tv.wanban.core.ui.UiTokens");
         float scale = tokens.getDeclaredField("BOARD_TO_DESIGN").getFloat(null);
-        float bar = tokens.getDeclaredField("TOPBAR_H").getFloat(null);
-        assertEquals(210f * scale + bar, favY, 0.5f);
-        assertEquals(517f * scale + bar, restY, 0.5f);
+        assertEquals(272f * scale, favY, 0.5f);
+        assertEquals(576f * scale, restY, 0.5f);
 
         Method cardY = c.getDeclaredMethod("cardY", int.class);
         cardY.setAccessible(true);
         float firstFavCard = (Float) cardY.invoke(hall, 0);
         assertTrue("收藏区卡片在收藏标题之下", firstFavCard > favY);
         float firstAllCard = (Float) cardY.invoke(hall, favCount(c, hall));
-        assertTrue("其余区卡片在其余标题之下", firstAllCard > restY);
-        assertEquals("其余区卡片顶应等于画板 547 加顶栏高度", 547f * scale + bar, firstAllCard, 0.5f);
+        assertTrue("全部区卡片在全部标题之下", firstAllCard > restY);
+        assertEquals("第二节第一行按画板 640", 640f * scale, firstAllCard, 0.5f);
     }
 
     private static int favCount(Class<?> c, Object hall) throws Exception {
@@ -206,49 +203,49 @@ public class V030ChangesTest {
     /* ---------- v4 紧凑卡片 ---------- */
 
     @Test public void cardGeometryMatchesV4Spec() throws Exception {
+        /* v2 统一图标卡（§14.2 / §14.3）：6 列，块 240×136 r32，图标 112 r28，名称块下 16（行高 40），行高 196。 */
         Class<?> catalog = Class.forName("tv.wanban.core.hall.GameCatalog");
         float scale = readStaticFloat(Class.forName("tv.wanban.core.ui.UiTokens"), "BOARD_TO_DESIGN");
-        assertEquals(5, readStaticInt(catalog, "COLUMNS"));
-        /* v0.2.6.6（1220 反馈 2）：五列后卡宽由内容区反算，(1920 − 128×2 − 24×4) ÷ 5 = 313.6 画板 px。 */
-        assertEquals(313.6f * scale, readStaticFloat(catalog, "CARD_W"), 0.01f);
-        assertEquals(253f * scale, readStaticFloat(catalog, "CARD_H"), 0.01f);
-        assertEquals(297.6f * scale, readStaticFloat(catalog, "COVER_W"), 0.01f);
-        assertEquals(172f * scale, readStaticFloat(catalog, "COVER_H"), 0.01f);
-        assertEquals(24f * scale, readStaticFloat(catalog, "CARD_GAP_X"), 0.01f);
-        /* v0.2.6.6：封面宽度改为「卡宽 − 两倍内边距」，不再写死 306，比例随五列微调。 */
-        assertEquals(readStaticFloat(catalog, "CARD_W") - 2f * readStaticFloat(catalog, "CARD_PAD"),
-                readStaticFloat(catalog, "COVER_W"), 0.01f);
-        assertTrue("封面仍是宽屏比例",
-                readStaticFloat(catalog, "COVER_W") / readStaticFloat(catalog, "COVER_H") > 1.6f);
+        assertEquals(6, readStaticInt(catalog, "COLUMNS"));
+        assertEquals(240f * scale, readStaticFloat(catalog, "PLATE_W"), 0.01f);
+        assertEquals(136f * scale, readStaticFloat(catalog, "PLATE_H"), 0.01f);
+        assertEquals(196f * scale, readStaticFloat(catalog, "ROW_H"), 0.01f);
+        assertEquals(112f * scale, readStaticFloat(catalog, "ICON_SIZE"), 0.01f);
+        assertEquals(16f * scale, readStaticFloat(catalog, "NAME_GAP"), 0.01f);
+        assertEquals(32f * scale, readStaticFloat(catalog, "PLATE_RADIUS"), 0.01f);
+        assertEquals(28f * scale, readStaticFloat(catalog, "ICON_RADIUS"), 0.01f);
+        assertTrue("字体走语义字阶 type/tv/title-s", read(GAME_CATALOG).contains("NAME_TYPE = UiTokens.Type.TV_TITLE_S"));
     }
 
     @Test public void cardDrawsBadgeCoverNameAndSupportIcons() {
-        String card = methodBody(read(ARCADE_VIEW), "private void drawHallCard(Canvas c, int index, String gameId)");
-        assertTrue("卡片必须画分类角标", card.contains("drawBadge("));
-        assertTrue("无封面要写完整游戏名水印", card.contains("drawCoverName("));
-        assertTrue("右下角叠支持方式图标组", card.contains("drawSupportIcons("));
-        assertFalse("卡片不得再出现旧单字图标占位", card.contains("meta.icon"));
+        /* v2 卡片层：只有背景块 + 方形图标 + 名称 + 状态标记；角标 / 水印名 / 支持图标组全部取消（§14.2）。 */
+        String view = read(ARCADE_VIEW);
+        String card = methodBody(view, "private void drawUnifiedCardAt(");
+        assertTrue("图标走 112 方形圆角图标位", card.contains("drawBitmapInRoundRect(") || card.contains("fallbackIcon("));
+        assertTrue("无图标回退亮色底 + 名称首字", card.contains("fallbackIcon(") && card.contains("FALLBACK_LETTER_SIZE"));
+        assertTrue("状态标记在卡片右上 / 底部", card.contains("drawCardStatus("));
+        assertFalse("卡片不得再画分类角标", view.contains("drawBadge("));
+        assertFalse("卡片不得再画水印封面名", card.contains("drawCoverName("));
+        assertFalse("卡片不得再画支持方式图标组", card.contains("drawSupportIcons("));
         assertFalse("卡片不得再画收藏星号", card.contains("★"));
         assertFalse("卡片不得再写遥控器/手柄等文字说明", card.contains("遥控器"));
     }
 
-    @Test public void supportIconsKeepFixedOrderAndOnlyDrawLitOnes() {
-        String icons = methodBody(read(ARCADE_VIEW),
-                "private void drawSupportIcons(Canvas c, int mask, float right, float bottom)");
-        int remote = icons.indexOf("GameCatalog.REMOTE");
-        int gamepad = icons.indexOf("GameCatalog.GAMEPAD");
-        int keyboard = icons.indexOf("GameCatalog.KEYBOARD");
-        int mouse = icons.indexOf("GameCatalog.MOUSE");
-        assertTrue("图标顺序固定为 遥控器 → 手柄 → 键盘 → 鼠标",
-                remote >= 0 && remote < gamepad && gamepad < keyboard && keyboard < mouse);
-        /* v0.2.6.4（1220 反馈 2）：不支持的方式直接不画，只显示亮起来的图标。 */
-        assertTrue("只统计亮起数量", icons.contains("lit"));
-        assertTrue("逐个跳过未支持项", icons.contains("(mask & kinds[i]) == 0"));
-        assertFalse("不再画灰态占位", icons.contains("drawSupportIcon(c, kinds[i], x, y, DEVICE_ICON, false)"));
-        String one = methodBody(read(ARCADE_VIEW),
-                "private void drawSupportIcon(Canvas c, int kind, float x, float y, float size, boolean on)");
-        assertTrue("支持态用主色", one.contains("PRIMARY"));
-        assertTrue("不支持态用灰态", one.contains("5F6A7D"));
+    @Test public void supportIconsKeepFixedOrderAndOnlyDrawLitOnes() throws Exception {
+        /* v2 状态标记（§14.6）：可更新 12px 红点、下载中 200×5 进度条、失败 20px 圆 + !。 */
+        String view = read(ARCADE_VIEW);
+        Class<?> catalog = Class.forName("tv.wanban.core.hall.GameCatalog");
+        float scale = readStaticFloat(Class.forName("tv.wanban.core.ui.UiTokens"), "BOARD_TO_DESIGN");
+        assertEquals(12f * scale, readStaticFloat(catalog, "DOT_SIZE"), 0.01f);
+        assertEquals(200f * scale, readStaticFloat(catalog, "BAR_W"), 0.01f);
+        assertEquals(5f * scale, readStaticFloat(catalog, "BAR_H"), 0.01f);
+        assertEquals(20f * scale, readStaticFloat(catalog, "FAIL_SIZE"), 0.01f);
+        String status = methodBody(view, "private void drawCardStatus(Canvas c, String gameId, float x, float y, float w, float h)");
+        assertTrue("可更新画红点", status.contains("HallCardText.UPDATABLE"));
+        assertTrue("下载中画进度条", status.contains("HallCardText.DOWNLOADING"));
+        assertTrue("失败画感叹号", status.contains("HallCardText.FAILED") && status.contains("\"!\""));
+        assertTrue("红点走 status/notify", status.contains("Colors.STATUS_NOTIFY"));
+        assertFalse("已安装不再画绿环 ✓", status.contains("✓"));
     }
 
     @Test public void chipsAreGone() {

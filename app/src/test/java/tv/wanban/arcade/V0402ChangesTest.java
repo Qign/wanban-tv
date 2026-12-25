@@ -161,11 +161,12 @@ public class V0402ChangesTest {
         assertFalse("0.5.1 已由 0.5.2.1 接续", gradle.contains("appVersionName = \"0.5.1\""));
         assertFalse("0.5.2.1 已由 0.5.2.2 接续", gradle.contains("appVersionName = \"0.5.2.1\""));
         assertFalse("0.5.2.2 已由 0.5.2.3 接续", gradle.contains("appVersionName = \"0.5.2.2\""));
-        assertTrue("versionName 升到 0.5.2.3", gradle.contains("appVersionName = \"0.5.2.3\""));
+        assertFalse("0.5.2.3 已由 0.5.2.4 接续", gradle.contains("appVersionName = \"0.5.2.3\""));
+        assertTrue("versionName 升到 0.5.2.4", gradle.contains("appVersionName = \"0.5.2.4\""));
         Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 62", 62, Integer.parseInt(matcher.group(1)));
-        assertFalse("不能残留 61 的 versionCode", gradle.contains("appVersionCode = 61"));
+        assertEquals("versionCode 升到 63", 63, Integer.parseInt(matcher.group(1)));
+        assertFalse("不能残留 62 的 versionCode", gradle.contains("appVersionCode = 62"));
     }
 
     /* ---------------- 工具 ---------------- */

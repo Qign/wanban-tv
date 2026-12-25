@@ -43,14 +43,17 @@ public class V0404SettingsNavTest {
 
     /* ---------------- 一、首页双栏导航模型 ---------------- */
 
-    @Test public void leftColumnMovesUpDownAndTopEscalatesToTopTab() {
-        assertEquals("通用与操作按上：交回顶部 tab",
-                SettingsPage.FOCUS_TOP_TAB, SettingsPage.movedCategory(SettingsPage.CATEGORY_GENERAL, -1));
-        assertEquals("通用与操作按下：切到版本与更新",
-                SettingsPage.CATEGORY_UPDATE,
+    @Test public void leftColumnMovesUpDownAndStaysInsideFullScreenNav() {
+        assertEquals("v2 全屏无顶部 Tab：通用与操作按上停住不外抛",
+                SettingsPage.CATEGORY_GENERAL, SettingsPage.movedCategory(SettingsPage.CATEGORY_GENERAL, -1));
+        assertEquals("通用与操作按下：切到市场源管理",
+                SettingsPage.CATEGORY_SOURCES,
                 SettingsPage.movedCategory(SettingsPage.CATEGORY_GENERAL, 1));
-        assertEquals("版本与更新按上：切回通用与操作",
-                SettingsPage.CATEGORY_GENERAL,
+        assertEquals("市场源管理按下：切到版本与更新",
+                SettingsPage.CATEGORY_UPDATE,
+                SettingsPage.movedCategory(SettingsPage.CATEGORY_SOURCES, 1));
+        assertEquals("版本与更新按上：切回市场源管理",
+                SettingsPage.CATEGORY_SOURCES,
                 SettingsPage.movedCategory(SettingsPage.CATEGORY_UPDATE, -1));
         assertEquals("版本与更新按下：切到扩展与插件",
                 SettingsPage.CATEGORY_PLUGINS,
@@ -71,19 +74,26 @@ public class V0404SettingsNavTest {
                 rows - 1, SettingsPage.movedRow(rows - 1, 1, rows));
         assertEquals("中间正常下移", 2, SettingsPage.movedRow(1, 1, rows));
         assertEquals("中间正常上移", 1, SettingsPage.movedRow(2, -1, rows));
-        assertEquals("版本与更新分类两行（子页入口 + 小应用更新）", 2,
+        assertEquals("版本与更新分类三行（当前版本 + 自动检查 + 下载代理）", 3,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
-        assertEquals("通用与操作分类四行", 4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
-        assertEquals("扩展与插件分类五行（v0.5.2.2 增恢复内置布局）", 5,
+        assertEquals("通用与操作分类五行", 5, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
+        assertEquals("市场源管理行数 = 刷新全部 + 源个数", 4,
+                SettingsPage.homeRowCount(SettingsPage.CATEGORY_SOURCES, 3));
+        assertEquals("扩展与插件分类三行（手柄 H5 / 布局 / 核心）", 3,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
+        assertEquals("行高档：>4 行 96 / ≤4 行 112",
+                96f, SettingsPage.rowHeight(5), 0.001f);
+        assertEquals("行高档：4 行 112", 112f, SettingsPage.rowHeight(4), 0.001f);
+        assertEquals("行距：>4 行 10 / ≤4 行 16",
+                10f, SettingsPage.rowGap(5), 0.001f);
         assertEquals("版本与更新第一行按上停住",
                 0, SettingsPage.movedRow(0, -1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
-        assertEquals("版本与更新第一行按下到小应用更新",
-                SettingsPage.UPDATE_ROW_MINI,
+        assertEquals("版本与更新第一行按下到自动更新行",
+                SettingsPage.UPDATE_ROW_AUTO,
                 SettingsPage.movedRow(0, 1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
-        assertEquals("小应用更新行按下停住",
-                SettingsPage.UPDATE_ROW_MINI,
-                SettingsPage.movedRow(SettingsPage.UPDATE_ROW_MINI, 1,
+        assertEquals("最后一行按下停住",
+                SettingsPage.UPDATE_ROW_PROXY,
+                SettingsPage.movedRow(SettingsPage.UPDATE_ROW_PROXY, 1,
                         SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
     }
 
@@ -92,7 +102,7 @@ public class V0404SettingsNavTest {
         assertTrue(SettingsPage.isCategoryFocus(SettingsPage.CATEGORY_UPDATE));
         assertTrue(SettingsPage.isCategoryFocus(SettingsPage.CATEGORY_PLUGINS));
         assertFalse(SettingsPage.isCategoryFocus(SettingsPage.focusOfRow(0)));
-        assertEquals(3, SettingsPage.focusOfRow(0));
+        assertEquals(4, SettingsPage.focusOfRow(0));
         assertEquals(0, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(0)));
     }
 
@@ -100,7 +110,7 @@ public class V0404SettingsNavTest {
         String src = read(SETTINGS_SCREEN);
         assertTrue("左栏上下走 movedCategory", src.contains("SettingsPage.movedCategory(category, dy)"));
         assertTrue("右栏上下走 movedRow", src.contains("SettingsPage.movedRow(row, dy, rowCount())"));
-        assertTrue("最上交给顶部 tab", src.contains("view.settingsFocusTopTab()"));
+        assertFalse("全屏设置不再把焦点交给顶部 tab", src.contains("view.settingsFocusTopTab()"));
         String activateHome = methodBody(src, "private void activateHome()");
         assertTrue("左栏 OK 选中右栏第一行",
                 activateHome.contains("focus = SettingsPage.focusOfRow(0)"));
@@ -118,8 +128,8 @@ public class V0404SettingsNavTest {
         assertEquals("H2 分区标题 32", 32f, staticFloat("TEXT_H2"), 0.001f);
         assertEquals("正文上限 / 列表项标题 28", 28f, staticFloat("TEXT_ITEM"), 0.001f);
         assertEquals("正文基线 24", 24f, staticFloat("TEXT_BODY"), 0.001f);
-        assertEquals("辅助说明 22（20–24 区间）", 22f, staticFloat("TEXT_CAPTION"), 0.001f);
-        assertTrue("所有字号都不低于 20 设计 px", staticFloat("TEXT_CAPTION") >= 20f);
+        assertEquals("v2 辅助说明 ≥24 画板 px（Canvas 24 token 对齐）", 24f, staticFloat("TEXT_CAPTION"), 0.001f);
+        assertTrue("所有字号都不低于 24 设计 px", staticFloat("TEXT_CAPTION") >= 24f);
     }
 
     @Test public void textIsCenteredInBoxesInsteadOfTopMinusAscent() {

@@ -400,19 +400,21 @@ public class V0403SettingsUpdateTest {
 
     @Test public void settingsHomeMatchesTheSpec() {
         assertEquals("设置", SettingsPage.PAGE_HOME_TITLE);
-        assertTrue("副标题", SettingsPage.PAGE_HOME_SUB.contains("修改即时生效"));
-        assertEquals("版本与更新", SettingsPage.PAGE_UPDATE_TITLE);
-        assertEquals("面包屑", "设置   ›   版本与更新", SettingsPage.BREADCRUMB);
+        assertEquals("v2 设置主页无副标题", "", SettingsPage.PAGE_HOME_SUB);
+        assertEquals("版本更新", SettingsPage.PAGE_UPDATE_TITLE);
+        assertEquals("面包屑", "设置   ›   版本更新", SettingsPage.BREADCRUMB);
         assertEquals("通用与操作", SettingsPage.categoryTitle(SettingsPage.CATEGORY_GENERAL));
+        assertEquals("市场源管理", SettingsPage.categoryTitle(SettingsPage.CATEGORY_SOURCES));
         assertEquals("版本与更新", SettingsPage.categoryTitle(SettingsPage.CATEGORY_UPDATE));
         assertEquals("音效", SettingsPage.title(SettingsPage.HOME_ROW_SOUND));
         assertEquals("按键调试", SettingsPage.title(SettingsPage.HOME_ROW_KEY_DEBUG));
+        assertEquals("应用详情入口", SettingsPage.title(SettingsPage.HOME_ROW_APP_ENTRY));
         assertEquals("手机方向键", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_DIR));
         assertEquals("手机手柄", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_PAD));
         assertEquals("扩展与插件", SettingsPage.categoryTitle(SettingsPage.CATEGORY_PLUGINS));
-        assertEquals("首页分类数是 3", 3, SettingsPage.CATEGORY_COUNT);
-        assertEquals("首页行数是 4", 4, SettingsPage.HOME_ROW_COUNT);
-        assertEquals("焦点数 = 分类 + 行", 7, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("首页分类数是 4", 4, SettingsPage.CATEGORY_COUNT);
+        assertEquals("首页行数是 5", 5, SettingsPage.HOME_ROW_COUNT);
+        assertEquals("焦点数 = 分类 + 行", 9, SettingsPage.HOME_FOCUS_COUNT);
         /* 状态行不再静态假数据：HOME_FOOT 已清空，避免把编造的网络/代理/手柄状态显示给用户。 */
         assertEquals("首页状态行不再静态假数据", "", SettingsPage.HOME_FOOT);
     }

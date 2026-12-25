@@ -85,12 +85,19 @@ public class V0268ChangesTest {
                         "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12", "a13"});
         model.setCardIndex(13);
         int column = model.displayColumn(model.cardIndex());
-        assertTrue("前置条件：焦点原本在第 3 行", model.displayRow(model.cardIndex()) > 0);
+        HallModel.Section sec = null;
+        for (int i = 0; i < model.sectionCount(); i++) {
+            HallModel.Section s = model.section(i);
+            if (13 >= s.start && 13 < s.start + s.count) sec = s;
+        }
+        assertTrue("前置条件：能找到焦点所在节", sec != null);
+        assertTrue("前置条件：焦点不在本节第一行", 13 - sec.start >= 6);
 
         model.focusFirstRow();
 
-        assertEquals("回顶后焦点落在第一行", 0, model.displayRow(model.cardIndex()));
+        /* v2：回顶落到「所在节」的第一行，列沿用回顶前那一列。 */
         assertEquals("列沿用回顶前那一列", column, model.displayColumn(model.cardIndex()));
+        assertEquals("落在本节第一行同一列", sec.start + column, model.cardIndex());
     }
 
     @Test public void focusFirstRowFallsBackWhenTheColumnIsEmpty() {
@@ -99,12 +106,14 @@ public class V0268ChangesTest {
                 new String[] {"tv.wanban.web.dino",
                         "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11"});
         model.setCardIndex(5);
-        assertTrue("前置条件：焦点在第 2 行之后的某一列", model.displayColumn(model.cardIndex()) > 0);
+        int col = model.displayColumn(model.cardIndex());
+        assertTrue("前置条件：焦点避开第一行", model.displayRow(model.cardIndex()) > 0);
 
         model.focusFirstRow();
 
-        assertEquals("第一行该列没卡就退回该行第一张", 0, model.cardIndex());
-        assertEquals("落在第一行", 0, model.displayRow(model.cardIndex()));
+        /* v2：「全部」第一行 6 个位置都放得下，回顶保持列号落在本节第一行。 */
+        assertEquals("列不变", col, model.displayColumn(model.cardIndex()));
+        assertEquals("落在本节第一行", 1 + col, model.cardIndex());
     }
 
     @Test public void focusResetDoesNotStealTheTabFocusRule() {

@@ -1,306 +1,449 @@
 package tv.wanban.core.ui;
-import tv.wanban.core.hall.ArcadeView;
+
+import android.graphics.Typeface;
 
 /**
- * v0.3.0：界面重构的唯一定量常量源（design tokens）。
+ * 玩伴 TV 设计 token 唯一源（规范 v2.2，2026-12-25 语义化重构）。
  *
- * <p>规格唯一来源：{@code Pages/UI-v4设计规范.md} 的「B 设计基础 v4」，所有尺寸以
- * 1920×1080 画板 px 为准。本类只放数值与换算，不含任何绘制逻辑，也暂不被任何既有
- * 调用点引用——逐块改造时从这里取值，改一处即全站生效，避免颜色/字号/圆角散落在
- * 各个 draw 方法里各写一套。
+ * <p>参照 Material Design 的角色化 token 思路：颜色按<b>用途</b>命名（{@link Colors}）、
+ * 字阶按<b>语义</b>命名（{@link Type}，每条固定 weight / size / lineHeight 三个字段）、
+ * 圆角与间距各自成表（{@link Shape} / {@link Space}）。页面与绘制代码只引用 token，
+ * 不再各自写死数值——换配色或字阶只改本文件一处，全站生效。
  *
- * <p>三套单位的关系（规范 §B 一句话边界：dp = 画板 px ÷ 2）：
+ * <p>三套单位（规范 §0.2）：
  * <ul>
- *   <li>画板 px：设计稿上的原始数值，本类注释与换算因子全部按这个口径标注；</li>
- *   <li>设计空间单位：{@link ArcadeView} 的 Canvas 固定按 1280×720 绘制，
- *       因此对外暴露的 {@code float} 常量都已经乘上 {@link #BOARD_TO_DESIGN}（= 2/3），
- *       拿到就能直接喂给 {@code Paint.setTextSize} / {@code drawRoundRect}；</li>
- *   <li>dp：Android 控件（XML、View 布局）口径，1dp = 2 画板 px。</li>
+ *   <li>画板 px（设计稿 1920×1080 上的数值）：本类常量注释里的数值都是它；</li>
+ *   <li>Canvas 单位：{@code ArcadeView} 固定 1280×720 绘制，{@code 画板 px × 2/3}；
+ *       本类对外暴露的 {@code float} 常量（以及带 {@code ()} 的访问方法）已经是 Canvas 单位；</li>
+ *   <li>sp / dp：{@code 画板 px ÷ 2}，仅作文字标注口径。</li>
  * </ul>
  *
- * <p>聚焦态按规范「3px 主色描边 + 背景提亮 + 上浮 3px，140ms ease-out，不做缩放」逐项落地：
- * 描边宽度取 {@link #FOCUS_STROKE}，背景提亮取 {@link #FOCUS_SURFACE}，上浮取
- * {@link #FOCUS_LIFT}，时长取 {@link #FOCUS_ANIM_MS}，缓动曲线取四个控制点，
- * 缩放恒为 {@link #FOCUS_SCALE}（1f，即禁止缩放）。
+ * <p>旧常量（{@code BACKGROUND} / {@code TEXT_PRIMARY} / {@code TYPE_*} / {@code SPEC_*} 等）保留为
+ * 新语义 token 的别名（规范 §11.3 / §11.4 色值收敛），新代码请直接用 {@link Colors} / {@link Type}。
  */
 public final class UiTokens {
     public UiTokens() { }
 
-    /* ---------- 画板与单位换算 ---------- */
+    /* =====================================================================
+     * 零、画板与单位换算（§0.2）
+     * ===================================================================== */
 
-    /** 设计画板宽度（1920×1080，规范 §B 的基准画板）。 */
+    /** 设计画板宽度（1920×1080）。 */
     public static final float BOARD_W = 1920f;
     /** 设计画板高度。 */
     public static final float BOARD_H = 1080f;
-
-    /** 渲染设计空间宽度：{@link ArcadeView} 的 Canvas 坐标上限。 */
+    /** 渲染设计空间宽度：ArcadeView 的 Canvas 坐标上限。 */
     public static final float DESIGN_W = 1280f;
     /** 渲染设计空间高度。 */
     public static final float DESIGN_H = 720f;
-
-    /** 画板 px → 设计空间单位的换算系数（1280 / 1920 = 2/3）。 */
+    /** 画板 px → Canvas 单位的换算系数（1280 / 1920 = 2/3）。 */
     public static final float BOARD_TO_DESIGN = DESIGN_W / BOARD_W;
-    /** 画板 px → dp 的换算系数（规范 §B：dp = 画板 px ÷ 2）。 */
+    /** 画板 px → dp 的换算系数（dp = 画板 px ÷ 2）。 */
     public static final float BOARD_TO_DP = 0.5f;
 
-    /** 画板 px 直接换算成设计空间单位，便于照设计稿原值书写。 */
+    /** 画板 px 直接换算成 Canvas 单位，便于照设计稿原值书写。 */
     public static float fromBoard(float boardPx) {
         return boardPx * BOARD_TO_DESIGN;
     }
 
-    /* ---------- 色彩 token（规范 §B 3.1） ---------- */
-
-    /** 画面底色 #0A0C11。 */
-    public static final int BACKGROUND = 0xFF0A0C11;
-    /** 卡片背景 #161A23。 */
-    public static final int SURFACE = 0xFF161A23;
-    /** 悬浮 / 弹层背景 #1F2531。 */
-    public static final int SURFACE_ELEVATED = 0xFF1F2531;
-    /** 边框 / 分割线 #2C3341。 */
-    public static final int OUTLINE = 0xFF2C3341;
-    /** 主色 / 焦点 / 主按钮 #6E7CFF。 */
-    public static final int PRIMARY = 0xFF6E7CFF;
-    /** 精选 / HOT / 徽章 #FFC46B。 */
-    public static final int ACCENT = 0xFFFFC46B;
-    /** 就绪 / 已安装 #4ADE9B。 */
-    public static final int SUCCESS = 0xFF4ADE9B;
-    /** 失败 / 危险 #FF7A7A。 */
-    public static final int ERROR = 0xFFFF7A7A;
-
-    /* ---------- 五级 Type Scale（规范 §B 3.2） ---------- */
-
-    /** Display：页面大标题，34sp / 画板 68px。 */
-    public static final float TYPE_DISPLAY = 68f * BOARD_TO_DESIGN;
-    /** Title：分区标题，22sp / 画板 44px。 */
-    public static final float TYPE_TITLE = 44f * BOARD_TO_DESIGN;
-    /** Subtitle：卡片游戏名，24sp / 画板 48px。 */
-    public static final float TYPE_SUBTITLE = 48f * BOARD_TO_DESIGN;
-    /** Body：说明文 / 标签 / 状态，18sp / 画板 36px。 */
-    public static final float TYPE_BODY = 36f * BOARD_TO_DESIGN;
-    /** Caption：版本号 / 版权，16sp / 画板 32px（下限，不可再低）。 */
-    public static final float TYPE_CAPTION = 32f * BOARD_TO_DESIGN;
-
-    /** 同一套 Type Scale 的 sp 值，供 XML / 系统控件使用。 */
-    public static final int SP_DISPLAY = 34;
-    /** 见 {@link #SP_DISPLAY}。 */
-    public static final int SP_TITLE = 22;
-    /** 见 {@link #SP_DISPLAY}。 */
-    public static final int SP_SUBTITLE = 24;
-    /** 见 {@link #SP_DISPLAY}。 */
-    public static final int SP_BODY = 18;
-    /** 见 {@link #SP_DISPLAY}。 */
-    public static final int SP_CAPTION = 16;
-
-    /* ---------- 基础单位、边距与间隙（规范 §B 3.3） ---------- */
-
-    /** 基础单位 4px：所有间距的第一性网格，其他间距应为其整数倍。 */
-    public static final float UNIT = 4f * BOARD_TO_DESIGN;
-    /** 页面安全边距 84px：内容区四边不得越过这条线。 */
-    public static final float PAGE_MARGIN = 84f * BOARD_TO_DESIGN;
-    /** 卡片间距 24px。 */
-    public static final float CARD_GAP = 24f * BOARD_TO_DESIGN;
-
-    /* ---------- 圆角（规范 §B 3.3） ---------- */
-
-    /** 卡片圆角 18px。 */
-    public static final float RADIUS_CARD = 18f * BOARD_TO_DESIGN;
-    /** 弹层圆角 24px。 */
-    public static final float RADIUS_SHEET = 24f * BOARD_TO_DESIGN;
-
-    /* ---------- 聚焦态（规范 §B 3.3） ---------- */
-
-    /** 焦点描边宽度 3px，颜色用 {@link #PRIMARY}。 */
-    public static final float FOCUS_STROKE = 3f * BOARD_TO_DESIGN;
-    /**
-     * 焦点背景提亮目标色：规范只写「背景提亮」未给叠色值，这里取 token 内最接近的
-     * 悬浮层色 {@link #SURFACE_ELEVATED}，保证同一套色彩的提亮只有一种结果。
-     */
-    public static final int FOCUS_SURFACE = SURFACE_ELEVATED;
+    /* =====================================================================
+     * 一、颜色角色（§1，共 48 个变量）
+     * ===================================================================== */
 
     /**
-     * v0.2.6.7（B）：顶部 tab 焦点框 —— 填充要比 {@link #SURFACE_ELEVATED} 更亮，
-     * 再叠一层 {@link #PRIMARY} 描边，保证在 {@code TOPBAR_BG(#0D1017)} 上一眼可辨。
+     * 语义色板（48 个）：命名按用途分层，取值见规范 §1.1 – §1.6。
+     * 透明度一律用 {@link #alpha(int, float)} 按百分比叠加（§1.7）。
      */
-    public static final int TOPBAR_TAB_FOCUS_FILL = 0xFF2A3345;
-    /** tab 焦点框描边宽度：与规范焦点描边同源，避免两套粗细。 */
-    public static final float TOPBAR_TAB_FOCUS_STROKE = FOCUS_STROKE;
-    /** 焦点上浮距离 3px（向上为负偏移，绘制时减去本值）。 */
-    public static final float FOCUS_LIFT = 3f * BOARD_TO_DESIGN;
-    /** 焦点动画时长 140ms。 */
-    public static final long FOCUS_ANIM_MS = 140L;
-    /** ease-out 缓动曲线 cubic-bezier(0, 0, 0.58, 1) 的四控制点。 */
-    public static final float FOCUS_EASE_X1 = 0f;
-    /** 见 {@link #FOCUS_EASE_X1}。 */
-    public static final float FOCUS_EASE_Y1 = 0f;
-    /** 见 {@link #FOCUS_EASE_X1}。 */
-    public static final float FOCUS_EASE_X2 = 0.58f;
-    /** 见 {@link #FOCUS_EASE_X1}。 */
-    public static final float FOCUS_EASE_Y2 = 1f;
-    /** 规范明确「不做缩放」，焦点态缩放恒为 1f。 */
-    public static final float FOCUS_SCALE = 1f;
+    public static final class Colors {
+        private Colors() { }
 
-    /* ---------- 导航与内容区（规范 §B 3.3） ---------- */
+        /* §1.1 基础色板（11） */
+        public static final int BG_BASE = 0xFF0A0C11;
+        public static final int BG_SURFACE = 0xFF161A23;
+        public static final int BG_SURFACE_ALT = 0xFF1A1F29;
+        public static final int BG_ELEVATED = 0xFF1E2431;
+        public static final int BG_OVERLAY = 0xFF1E2431;
+        public static final int BORDER_OUTLINE = 0xFF2C3341;
+        public static final int BORDER_SUBTLE = 0xFF2A3141;
+        public static final int BRAND_PRIMARY = 0xFF6E7CFF;
+        public static final int BRAND_ACCENT = 0xFFFFC46B;
+        public static final int STATUS_SUCCESS = 0xFF4ADE9B;
+        public static final int STATUS_ERROR = 0xFFFF7A7A;
 
-    /** 左侧导航栏宽度 104px。 */
-    public static final float NAV_RAIL_W = 104f * BOARD_TO_DESIGN;
-    /** 内容区左内边距 84px（与页面安全边距同值，语义上仍单列一项）。 */
-    public static final float CONTENT_PAD_LEFT = 84f * BOARD_TO_DESIGN;
+        /* §1.2 文字色阶（4） */
+        public static final int TEXT_PRIMARY = 0xFFF4F6FA;
+        public static final int TEXT_SECONDARY = 0xFFC3CBDB;
+        public static final int TEXT_TERTIARY = 0xFF8A94A6;
+        public static final int TEXT_MUTED = 0xFF5F6A7D;
 
-    /* ---------- 文本色：规范 §3.1 只定义了 8 个色彩 token，未单列文本色 ---------- */
-    /* 这里按「Surface 提亮到可读亮度」推导三级文本色，只由本文件定义， */
-    /* 设计侧后续若给出正式文本色，改这三行即可全局生效。 */
+        /* §1.3 手机手柄专用（6） */
+        public static final int HANDHELD_BTN_FILL = 0xFF4E5B78;
+        public static final int HANDHELD_BTN_LABEL = 0xFF93A6C8;
+        public static final int HANDHELD_ACCENT_YELLOW = 0xFFF2C14E;
+        public static final int HANDHELD_ACCENT_BLUE = 0xFF4D8DFF;
+        public static final int HANDHELD_ACCENT_RED = 0xFFFF6B6B;
+        public static final int HANDHELD_ACCENT_ORANGE = 0xFFF0A33C;
 
-    /** 大标题 / 卡片游戏名。 */
-    public static final int TEXT_PRIMARY = 0xFFE8EBF2;
-    /** 说明文 / 卡片副标题 / 状态值。 */
-    public static final int TEXT_SECONDARY = 0xFFA8B0C2;
-    /** 未选中项 / 版本号 / 次要注释。 */
-    public static final int TEXT_MUTED = 0xFF6B7488;
+        /* §1.4 统一图标卡（2 个语义色 + 16 个回退色） */
+        public static final int CARD_PLATE_NEUTRAL = 0xFF1C2230;
+        public static final int STATUS_NOTIFY = 0xFFFF5A5A;
 
-    /* ---------- 由规范值派生的布局，避免各绘制类各算一套 ---------- */
+        /* §1.6 v2.2 补充（9） */
+        public static final int BG_INSET = 0xFF12161C;
+        public static final int BG_INPUT = 0xFF0F1319;
+        public static final int BG_FOCUS = 0xFF222A3A;
+        public static final int BG_SELECTED = 0xFF2A3345;
+        public static final int BORDER_DANGER = 0xFF3A2A33;
+        public static final int TEXT_DISABLED = 0xFF4A5468;
+        /** 二维码纸底：纯白唯一例外（§1.5）。 */
+        public static final int QR_PAPER = 0xFFFFFFFF;
+        /** 白色透明叠层基色：只按 §1.7 百分比使用。 */
+        public static final int OVERLAY_WHITE = 0xFFFFFFFF;
+        /** 遮罩基色：只按 §1.7 百分比使用。 */
+        public static final int OVERLAY_SCRIM = 0xFF000000;
 
-    /** 内容区左边线 = 导航栏宽 + 内容区左内边距。 */
-    /* v4：左侧竖排导航取消，内容左线直接取设计稿的 128px 画板边距（= 64dp）。 */
-    public static final float CONTENT_LEFT = 128f * BOARD_TO_DESIGN;
-    /** 内容区右边线 = 画板宽 - 页面安全边距。 */
-    public static final float CONTENT_RIGHT = DESIGN_W - PAGE_MARGIN;
-    /** 内容区宽度。 */
-    public static final float CONTENT_W = CONTENT_RIGHT - CONTENT_LEFT;
-    /** 内容区顶边线：大标题下方留白后的第一行内容。 */
-    public static final float CONTENT_TOP = 170f;
-    /** 内容区底边线：上方留出底部提示栏。 */
-    public static final float CONTENT_BOTTOM = 640f;
-    /** 两列卡片时的单卡宽度 = (内容宽 - 卡片间距) / 2。 */
-    public static final float CARD_COL_W = (CONTENT_W - CARD_GAP) / 2f;
-    /* ---------- 左侧 rail（v4 设计稿实测：104 宽，单项 72×76，圆角 14，步长 88） ---------- */
+        /** 回退色板 8 对：暗色作背景块、亮色作图标底（顺序固定，哈希取模用）。 */
+        public static final int[] FALLBACK_PLATE = {
+                0xFF3D48B5, 0xFF5C3EA2, 0xFF1B7A63, 0xFF2A62C4,
+                0xFFB96A2E, 0xFF1B7A90, 0xFFA63E77, 0xFFB8473F,
+        };
+        /** 回退色板亮色（图标底），与 {@link #FALLBACK_PLATE} 一一对应。 */
+        public static final int[] FALLBACK_ICON = {
+                0xFF7C8AFF, 0xFFA583EB, 0xFF2FB483, 0xFF6CA4F5,
+                0xFFF2AC5C, 0xFF4EBBD0, 0xFFEC82B4, 0xFFF09080,
+        };
+        /** 回退色板名称（与下标一一对应，供文档与测试核对）。 */
+        public static final String[] FALLBACK_NAMES = {
+                "indigo", "purple", "green", "blue", "orange", "cyan", "rose", "red",
+        };
+    }
 
-    /** rail 整体底色 #0D1017（v4 设计稿新增 token，整列通到底）。 */
-    public static final int RAIL_BG = 0xFF0D1017;
-    /** 未选中导航项文字色 #939EB2（v4 设计稿「次要字」）。 */
-    public static final int RAIL_ITEM_TEXT = 0xFF939EB2;
-    /** 选中导航项文字色：选中态是主色实心块，文字用白色。 */
-    public static final int RAIL_ITEM_TEXT_ON = 0xFFFFFFFF;
+    /**
+     * 透明度叠层（§1.7）：{@code <token> @N%}，alpha = round(N% × 255)。
+     *
+     * @param color   基础 token 色
+     * @param percent 百分比（0–100）
+     */
+    public static int alpha(int color, float percent) {
+        int a = Math.round(Math.max(0f, Math.min(100f, percent)) / 100f * 255f);
+        return (color & 0x00FFFFFF) | (a << 24);
+    }
 
-    /** 导航栏内单项左边线 16px（v4 设计稿 navActive.navGames 均从 x=16 起）。 */
-    public static final float RAIL_X = 16f * BOARD_TO_DESIGN;
-    /** 导航栏内单项宽度 72px（v4 设计稿）。 */
-    public static final float RAIL_ITEM_W = 72f * BOARD_TO_DESIGN;
-    /** 导航栏内单项高度 76px（v4 设计稿，用户反馈「高度调高」的权威值）。 */
-    public static final float RAIL_ITEM_H = 76f * BOARD_TO_DESIGN;
-    /** 导航栏首个单项的顶边 y=108（v4 设计稿 navActive.y）。 */
-    public static final float RAIL_TOP = 108f * BOARD_TO_DESIGN;
-    /** 导航栏单项之间的竖向间隔 12px（步长 = 76 + 12 = 88）。 */
-    public static final float RAIL_ITEM_GAP = 12f * BOARD_TO_DESIGN;
-    /** 导航项圆角 14px（v4 设计稿）。 */
-    public static final float RAIL_RADIUS = 14f * BOARD_TO_DESIGN;
+    /* =====================================================================
+     * 二、语义字阶（§2.2，15 个 TV token；手机 H5 字阶见 §2.5 不进本表）
+     * ===================================================================== */
 
-    /** 选中项左侧激活竖条：x=0、y=118、3×56、圆角 3（v4 设计稿）。 */
-    public static final float RAIL_ACTIVE_BAR_X = 0f;
-    /** 见 {@link #RAIL_ACTIVE_BAR_X}。 */
-    public static final float RAIL_ACTIVE_BAR_Y = 118f * BOARD_TO_DESIGN;
-    /** 见 {@link #RAIL_ACTIVE_BAR_X}。 */
-    public static final float RAIL_ACTIVE_BAR_W = 3f * BOARD_TO_DESIGN;
-    /** 见 {@link #RAIL_ACTIVE_BAR_X}。 */
-    public static final float RAIL_ACTIVE_BAR_H = 56f * BOARD_TO_DESIGN;
+    /**
+     * 一条字阶样式：字号 / 行高按<b>画板 px</b>存储，取用时经 {@link #size()} /
+     * {@link #lineHeight()} 换算成 Canvas 单位。改一个 token 的 size，所有引用处同时生效。
+     */
+    public static final class TypeToken {
+        /** 字重（400 / 500 / 600 / 700）。 */
+        public final int weight;
+        /** 字号（画板 px）。 */
+        public final float sizePx;
+        /** 行高（画板 px）。 */
+        public final float lineHeightPx;
+        /** 字距（em 比例，默认 0）。 */
+        public final float letterSpacingEm;
 
-    /** rail 顶部 logo 方块：x=30、y=34、44×44、圆角 12、主色填充 + 白色「玩」（v4 设计稿）。 */
-    public static final float RAIL_LOGO_X = 30f * BOARD_TO_DESIGN;
-    /** 见 {@link #RAIL_LOGO_X}。 */
-    public static final float RAIL_LOGO_Y = 34f * BOARD_TO_DESIGN;
-    /** 见 {@link #RAIL_LOGO_X}。 */
-    public static final float RAIL_LOGO_SIZE = 44f * BOARD_TO_DESIGN;
-    /** 见 {@link #RAIL_LOGO_X}。 */
-    public static final float RAIL_LOGO_RADIUS = 12f * BOARD_TO_DESIGN;
-    /** logo 内「玩」的字号 22px。 */
-    public static final float RAIL_LOGO_TEXT = 22f * BOARD_TO_DESIGN;
-    /** 滚动条宽度与距内容区右边线的间距。 */
-    public static final float SCROLLBAR_W = 8f;
+        public TypeToken(int weight, float sizePx, float lineHeightPx) {
+            this(weight, sizePx, lineHeightPx, 0f);
+        }
 
-    /** 轨道/分隔线：主描边色 OUTLINE 的 20% 透明版本，用于滚动条轨道等弱化元素。 */
+        public TypeToken(int weight, float sizePx, float lineHeightPx, float letterSpacingEm) {
+            this.weight = weight;
+            this.sizePx = sizePx;
+            this.lineHeightPx = lineHeightPx;
+            this.letterSpacingEm = letterSpacingEm;
+        }
+
+        /** 字号（Canvas 单位）。 */
+        public float size() { return sizePx * BOARD_TO_DESIGN; }
+        /** 行高（Canvas 单位）。 */
+        public float lineHeight() { return lineHeightPx * BOARD_TO_DESIGN; }
+        /** 字号（sp = 画板 px ÷ 2）。 */
+        public int sizeSp() { return Math.round(sizePx / 2f); }
+        /** 行高（sp）。 */
+        public int lineHeightSp() { return Math.round(lineHeightPx / 2f); }
+        /** 字重对应的 Typeface。 */
+        public Typeface typeface() { return typefaceForWeight(weight); }
+        /** 派生同尺寸、换字重的样式（如卡片名称焦点态 500 → 600）。 */
+        public TypeToken withWeight(int newWeight) {
+            return new TypeToken(newWeight, sizePx, lineHeightPx, letterSpacingEm);
+        }
+        /** 字距（Canvas 单位，按字号换算）。 */
+        public float letterSpacing() { return letterSpacingEm * size(); }
+
+        /**
+         * 以「盒子顶边」求文字基线（Canvas 单位）：在行高盒内垂直居中，
+         * 避免加粗 / 常规切换或行高变化时文字上下跳位。
+         */
+        public float baseline(float top) {
+            return top + (lineHeight() - size()) / 2f + size() * 0.8f;
+        }
+
+        /** 同上，入参为画板 px，返回画板 px（供设计坐标写法使用）。 */
+        public float baselinePx(float topPx) {
+            return topPx + (lineHeightPx - sizePx) / 2f + sizePx * 0.8f;
+        }
+    }
+
+    /** 字重 → Typeface（Android 侧可用字族有限：400 normal / 500·600 medium / 700 bold）。 */
+    public static Typeface typefaceForWeight(int weight) {
+        if (weight >= 700) return Typeface.create("sans-serif", Typeface.BOLD);
+        if (weight >= 500) return Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        return Typeface.create("sans-serif", Typeface.NORMAL);
+    }
+
+    /** TV 语义字阶（§2.2，15 个 token）。 */
+    public static final class Type {
+        private Type() { }
+
+        public static final TypeToken TV_DISPLAY_L = new TypeToken(700, 72f, 88f);
+        public static final TypeToken TV_DISPLAY_M = new TypeToken(700, 64f, 80f);
+        public static final TypeToken TV_DISPLAY_S = new TypeToken(700, 56f, 72f);
+        public static final TypeToken TV_HEADLINE_L = new TypeToken(600, 48f, 64f);
+        public static final TypeToken TV_HEADLINE_M = new TypeToken(600, 40f, 56f);
+        public static final TypeToken TV_HEADLINE_S = new TypeToken(500, 36f, 48f);
+        public static final TypeToken TV_TITLE_L = new TypeToken(500, 36f, 48f);
+        public static final TypeToken TV_TITLE_M = new TypeToken(500, 32f, 44f);
+        public static final TypeToken TV_TITLE_S = new TypeToken(500, 28f, 40f);
+        public static final TypeToken TV_BODY_L = new TypeToken(400, 32f, 48f);
+        public static final TypeToken TV_BODY_M = new TypeToken(400, 28f, 40f);
+        public static final TypeToken TV_BODY_S = new TypeToken(400, 24f, 36f);
+        public static final TypeToken TV_LABEL_L = new TypeToken(500, 28f, 36f);
+        public static final TypeToken TV_LABEL_M = new TypeToken(500, 24f, 32f);
+        public static final TypeToken TV_LABEL_S = new TypeToken(500, 24f, 32f);
+
+        /** 全表（顺序固定：字号从大到小），供测试遍历核对。 */
+        public static final TypeToken[] ALL = {
+                TV_DISPLAY_L, TV_DISPLAY_M, TV_DISPLAY_S,
+                TV_HEADLINE_L, TV_HEADLINE_M, TV_HEADLINE_S,
+                TV_TITLE_L, TV_TITLE_M, TV_TITLE_S,
+                TV_BODY_L, TV_BODY_M, TV_BODY_S,
+                TV_LABEL_L, TV_LABEL_M, TV_LABEL_S,
+        };
+        /** 全表名称，与 {@link #ALL} 一一对应。 */
+        public static final String[] NAMES = {
+                "type/tv/display-l", "type/tv/display-m", "type/tv/display-s",
+                "type/tv/headline-l", "type/tv/headline-m", "type/tv/headline-s",
+                "type/tv/title-l", "type/tv/title-m", "type/tv/title-s",
+                "type/tv/body-l", "type/tv/body-m", "type/tv/body-s",
+                "type/tv/label-l", "type/tv/label-m", "type/tv/label-s",
+        };
+    }
+
+    /** 回退色板取色下标：名称哈希对 8 取模（§14.5，同一条目颜色固定）。 */
+    public static int fallbackIndex(String name) {
+        int hash = name == null ? 0 : Math.abs(name.hashCode());
+        return hash % Colors.FALLBACK_PLATE.length;
+    }
+
+    /** 回退色板 → 背景块色（深色）。 */
+    public static int fallbackPlate(String name) { return Colors.FALLBACK_PLATE[fallbackIndex(name)]; }
+
+    /** 回退色板 → 图标底色（亮色）。 */
+    public static int fallbackIcon(String name) { return Colors.FALLBACK_ICON[fallbackIndex(name)]; }
+
+    /* =====================================================================
+     * 三、圆角（§3.2 五档 + 组件级例外）
+     * ===================================================================== */
+
+    /** 圆角 token：五档收敛 0 / 10 / 18 / 24 / 999，另加登记在案的组件例外档。 */
+    public static final class Shape {
+        private Shape() { }
+
+        public static final float NONE = 0f;
+        public static final float BUTTON = 10f * BOARD_TO_DESIGN;
+        public static final float CARD = 18f * BOARD_TO_DESIGN;
+        public static final float SHEET = 24f * BOARD_TO_DESIGN;
+        public static final float PILL = 999f;
+
+        /* 组件级例外（§3.2，只限登记组件，不得扩散） */
+        /** 九宫格格（暂停面板 / 详情操作区）14px。 */
+        public static final float GRID_CELL = 14f * BOARD_TO_DESIGN;
+        /** 页头按钮（市场源 / 配置）、二维码载体卡 16px。 */
+        public static final float HEADER_BUTTON = 16f * BOARD_TO_DESIGN;
+        /** 页头「搜索」胶囊按钮 26px。 */
+        public static final float SEARCH_PILL = 26f * BOARD_TO_DESIGN;
+        /** 统一图标卡方形图标 28px。 */
+        public static final float CARD_ICON = 28f * BOARD_TO_DESIGN;
+        /** 统一图标卡长条背景块 32px。 */
+        public static final float CARD_PLATE = 32f * BOARD_TO_DESIGN;
+    }
+
+    /* =====================================================================
+     * 四、间距与安全区（§3.1 / §4）
+     * ===================================================================== */
+
+    /** 间距 / 安全区 token（Canvas 单位）。 */
+    public static final class Space {
+        private Space() { }
+
+        public static final float XS = 4f * BOARD_TO_DESIGN;
+        public static final float SM = 8f * BOARD_TO_DESIGN;
+        public static final float MD = 16f * BOARD_TO_DESIGN;
+        public static final float LG = 24f * BOARD_TO_DESIGN;
+        public static final float XL = 40f * BOARD_TO_DESIGN;
+
+        /** 安全边距：左右 ≥ 96px（48dp）——对齐 Google TV 过扫描安全区（§4）。 */
+        public static final float SAFE_X = 96f * BOARD_TO_DESIGN;
+        /** 安全边距：上下 ≥ 54px（27dp）。 */
+        public static final float SAFE_Y = 54f * BOARD_TO_DESIGN;
+        /** 内容区左右内边距 128px（页面布局留白，与安全区不冲突）。 */
+        public static final float CONTENT_PAD = 128f * BOARD_TO_DESIGN;
+        /** 顶部导航栏高 88px。 */
+        public static final float TOPBAR_H = 88f * BOARD_TO_DESIGN;
+    }
+
+    /* =====================================================================
+     * 五、兼容别名（旧常量 → 新语义 token；§11.3 / §11.4 色值收敛）
+     * ===================================================================== */
+
+    /* 颜色：色值以规范 v2.2 为准（§1.5 历史双值收口） */
+    public static final int BACKGROUND = Colors.BG_BASE;
+    public static final int SURFACE = Colors.BG_SURFACE;
+    public static final int SURFACE_ELEVATED = Colors.BG_ELEVATED;
+    public static final int OUTLINE = Colors.BORDER_OUTLINE;
+    public static final int PRIMARY = Colors.BRAND_PRIMARY;
+    public static final int ACCENT = Colors.BRAND_ACCENT;
+    public static final int SUCCESS = Colors.STATUS_SUCCESS;
+    public static final int ERROR = Colors.STATUS_ERROR;
+    public static final int TEXT_PRIMARY = Colors.TEXT_PRIMARY;
+    public static final int TEXT_SECONDARY = Colors.TEXT_SECONDARY;
+    public static final int TEXT_MUTED = Colors.TEXT_MUTED;
+    public static final int TEXT_TERTIARY = Colors.TEXT_TERTIARY;
     public static final int OUTLINE_SOFT = 0x332C3341;
-    /** v0.3.0：错误色 44% 透明度，用于爆炸消散环等软特效。 */
     public static final int ERROR_SOFT = 0x70FF7A7A;
-
-    /** 弹层遮罩：背景色 80% 不透明，压暗但不发灰。 */
+    /** 弹层遮罩（旧：背景色 80%）；新代码用 {@code alpha(OVERLAY_SCRIM, 50/55/60)}。 */
     public static final int SCRIM = 0xCC0A0C11;
 
-    /* ---------- 虚拟按键（I 板：手机摇杆版/方向键版 + 电视三键共用） ---------- */
-    /** 常态底色：SURFACE 30% 悬浮，透出游戏画面又不糊住。 */
+    /* 虚拟按键（§12.6：浮层原生坐标口径，保留） */
     public static final int PAD_FILL = 0x4D1F2531;
-    /** 降级态底色：暂停/半透明时进一步压暗。 */
     public static final int PAD_FILL_DIM = 0x331F2531;
-    /** 按下/聚焦底色：PRIMARY 60% 提亮。 */
     public static final int PAD_FILL_ON = 0x996E7CFF;
-    /** 摇杆拇指常态底色。 */
     public static final int PAD_FILL_SOFT = 0x8D2C3341;
-    /** 按键描边：OUTLINE 60%。 */
     public static final int PAD_EDGE = 0x992C3341;
 
-    /* ---------- 顶部横向导航栏（v4 · 88px 画板高，替换左侧 104px 竖排 rail） ---------- */
-    /** 顶栏高度：88px 画板 = 58.67 设计 px（44dp）。 */
-    public static final float TOPBAR_H = 88f * BOARD_TO_DESIGN;
-    /** 顶栏底部分隔线厚度。 */
-    public static final float TOPBAR_LINE_H = 1f;
-    /** 顶栏底色 #0D1017，比背景略亮一档。 */
+    /* 导航栏 */
+    public static final int RAIL_BG = 0xFF0D1017;
+    public static final int RAIL_ITEM_TEXT = Colors.TEXT_TERTIARY;
+    public static final int RAIL_ITEM_TEXT_ON = Colors.TEXT_PRIMARY;
     public static final int TOPBAR_BG = 0xFF0D1017;
-    /** 顶栏底部分隔线 #1A1F29。 */
     public static final int TOPBAR_LINE = 0xFF1A1F29;
-    /** logo 方块：(32,22) 44×44，圆角 12。 */
+    public static final int TOPBAR_TAB_FOCUS_FILL = Colors.BG_SELECTED;
+
+    /* 间距 / 边距 */
+    public static final float UNIT = 4f * BOARD_TO_DESIGN;
+    public static final float PAGE_MARGIN = Space.SAFE_X;
+    public static final float CARD_GAP = 24f * BOARD_TO_DESIGN;
+    public static final float TOPBAR_H = Space.TOPBAR_H;
+    public static final float CONTENT_LEFT = Space.CONTENT_PAD;
+    public static final float CONTENT_RIGHT = DESIGN_W - Space.CONTENT_PAD;
+    public static final float CONTENT_W = CONTENT_RIGHT - CONTENT_LEFT;
+    public static final float CONTENT_TOP = 170f;
+    public static final float CONTENT_BOTTOM = 640f;
+    public static final float CARD_COL_W = (CONTENT_W - CARD_GAP) / 2f;
+
+    /* 圆角兼容名 */
+    public static final float RADIUS_CARD = Shape.CARD;
+    public static final float RADIUS_SHEET = Shape.SHEET;
+
+    /* 焦点态（§5.2 / §3.3：4px Outside + 上浮 3px + 140ms ease-out，不缩放） */
+    public static final float FOCUS_STROKE = 4f * BOARD_TO_DESIGN;
+    public static final int FOCUS_SURFACE = Colors.BG_FOCUS;
+    public static final float TOPBAR_TAB_FOCUS_STROKE = FOCUS_STROKE;
+    public static final float FOCUS_LIFT = 3f * BOARD_TO_DESIGN;
+    public static final long FOCUS_ANIM_MS = 140L;
+    public static final float FOCUS_EASE_X1 = 0f;
+    public static final float FOCUS_EASE_Y1 = 0f;
+    public static final float FOCUS_EASE_X2 = 0.58f;
+    public static final float FOCUS_EASE_Y2 = 1f;
+    public static final float FOCUS_SCALE = 1f;
+
+    /* 旧 v4 竖排 rail 的尺寸（v4 已取消左侧 rail，保留常量避免测试与旧引用断裂） */
+    public static final float NAV_RAIL_W = 104f * BOARD_TO_DESIGN;
+    public static final float CONTENT_PAD_LEFT = 84f * BOARD_TO_DESIGN;
+    public static final float RAIL_X = 16f * BOARD_TO_DESIGN;
+    public static final float RAIL_ITEM_W = 72f * BOARD_TO_DESIGN;
+    public static final float RAIL_ITEM_H = 76f * BOARD_TO_DESIGN;
+    public static final float RAIL_TOP = 108f * BOARD_TO_DESIGN;
+    public static final float RAIL_ITEM_GAP = 12f * BOARD_TO_DESIGN;
+    public static final float RAIL_RADIUS = 14f * BOARD_TO_DESIGN;
+    public static final float RAIL_ACTIVE_BAR_X = 0f;
+    public static final float RAIL_ACTIVE_BAR_Y = 118f * BOARD_TO_DESIGN;
+    public static final float RAIL_ACTIVE_BAR_W = 3f * BOARD_TO_DESIGN;
+    public static final float RAIL_ACTIVE_BAR_H = 56f * BOARD_TO_DESIGN;
+    public static final float RAIL_LOGO_X = 30f * BOARD_TO_DESIGN;
+    public static final float RAIL_LOGO_Y = 34f * BOARD_TO_DESIGN;
+    public static final float RAIL_LOGO_SIZE = 44f * BOARD_TO_DESIGN;
+    public static final float RAIL_LOGO_RADIUS = 12f * BOARD_TO_DESIGN;
+    public static final float RAIL_LOGO_TEXT = 22f * BOARD_TO_DESIGN;
+    public static final float SCROLLBAR_W = 8f;
+
+    /* 顶部横向导航栏（§14.1：品牌字标 + 我的/市场/设置 + 搜索按钮 + 时钟） */
+    public static final float TOPBAR_LINE_H = 1f;
     public static final float TOPBAR_LOGO_X = 32f * BOARD_TO_DESIGN;
     public static final float TOPBAR_LOGO_Y = 22f * BOARD_TO_DESIGN;
     public static final float TOPBAR_LOGO_SIZE = 44f * BOARD_TO_DESIGN;
     public static final float TOPBAR_LOGO_RADIUS = 12f * BOARD_TO_DESIGN;
     public static final float TOPBAR_LOGO_TEXT = 22f * BOARD_TO_DESIGN;
-    /** 品牌名「玩伴 TV」左线 x=88。 */
-    /* v0.2.6.4（1220 反馈 3）：左侧 logo 方块去掉，品牌字直接贴左边距 32。 */
     public static final float TOPBAR_BRAND_X = 32f * BOARD_TO_DESIGN;
-    /** 顶栏文字基线：54 画板 px。 */
     public static final float TOPBAR_TEXT_Y = 54f * BOARD_TO_DESIGN;
-    /** 导航项文字左线：我的游戏 216 / 市场 328 / 设置 408。 */
     public static final float TOPBAR_ITEM_X_0 = 216f * BOARD_TO_DESIGN;
     public static final float TOPBAR_ITEM_X_1 = 328f * BOARD_TO_DESIGN;
     public static final float TOPBAR_ITEM_X_2 = 408f * BOARD_TO_DESIGN;
-    /**
-     * v0.2.6.4（1220 反馈 3）：三项 tab 原来用固定左线 216/328/408，中文标题比这间距宽，
-     * 于是挤在一起。改成「首项左线固定 + 每项按实测字宽 + 固定间距」顺排。
-     */
     public static final float TOPBAR_NAV_X = 216f * BOARD_TO_DESIGN;
     public static final float TOPBAR_NAV_GAP = 56f * BOARD_TO_DESIGN;
-    /** 导航项触摸热区上下留白。 */
     public static final float TOPBAR_HIT_PAD = 12f * BOARD_TO_DESIGN;
-    /** 选中指示条：48×3，位于导航项文字下方 y=85。 */
     public static final float TOPBAR_UNDERLINE_W = 48f * BOARD_TO_DESIGN;
     public static final float TOPBAR_UNDERLINE_H = 3f * BOARD_TO_DESIGN;
     public static final float TOPBAR_UNDERLINE_Y = 85f * BOARD_TO_DESIGN;
-    /** 时钟右线 x=1822。 */
-    public static final float TOPBAR_CLOCK_RIGHT = 1822f * BOARD_TO_DESIGN;
+    /** 时钟右线 1792（右侧给搜索胶囊让位，见 §14.1）。 */
+    public static final float TOPBAR_CLOCK_RIGHT = 1792f * BOARD_TO_DESIGN;
+    /** 搜索胶囊按钮：132×52 r26，位于导航条右侧 y=18。 */
+    public static final float TOPBAR_SEARCH_W = 132f * BOARD_TO_DESIGN;
+    public static final float TOPBAR_SEARCH_H = 52f * BOARD_TO_DESIGN;
+    public static final float TOPBAR_SEARCH_Y = 18f * BOARD_TO_DESIGN;
+    /** 搜索按钮右缘 x=1712 画板 px。 */
+    public static final float TOPBAR_SEARCH_RIGHT = 1712f * BOARD_TO_DESIGN;
 
-    /*
-     * v0.4.1：设置模块按《玩伴TV UI 设计规范 v1.0》补齐的 token。
-     *
-     * 规范 §1.2 的文字色阶（#F4F6FA / #C3CBDB / #8A94A6 / #5F6A7D）、§一 的
-     * surface-alt / elevated / border-subtle、§三 的圆角五档与 §四 的 4px 焦点描边。
-     * 这里统一加 SPEC_ 前缀：旧 token（TEXT_PRIMARY 等）已经喂给大厅/市场/游戏，
-     * 本次只做设置模块，不能顺手改全局配色，所以新增而不覆盖。
-     */
-    public static final int SPEC_SURFACE_ALT = 0xFF1A1F29;
-    public static final int SPEC_ELEVATED = 0xFF1E2431;
-    public static final int SPEC_BORDER_SUBTLE = 0xFF2A3141;
+    /* 旧字阶（v1 弹窗/暂停面板沿用；单位 Canvas）——数值对齐 §2.2 语义字阶 */
+    /** @deprecated 改用 {@link Type#TV_DISPLAY_M}。 */
+    @Deprecated public static final float TYPE_DISPLAY = Type.TV_DISPLAY_M.size();
+    /** @deprecated 改用 {@link Type#TV_HEADLINE_M}。 */
+    @Deprecated public static final float TYPE_TITLE = Type.TV_HEADLINE_M.size();
+    /** @deprecated 改用 {@link Type#TV_HEADLINE_L}。 */
+    @Deprecated public static final float TYPE_SUBTITLE = Type.TV_HEADLINE_L.size();
+    /** @deprecated 改用 {@link Type#TV_TITLE_L}。 */
+    @Deprecated public static final float TYPE_BODY = Type.TV_TITLE_L.size();
+    /** @deprecated 改用 {@link Type#TV_BODY_L}。 */
+    @Deprecated public static final float TYPE_CAPTION = Type.TV_BODY_L.size();
+
+    /* 旧 SP_*（sp 值，对应 §2.2 的 sp 列） */
+    public static final int SP_DISPLAY = 32;
+    public static final int SP_TITLE = 20;
+    public static final int SP_SUBTITLE = 24;
+    public static final int SP_BODY = 16;
+    public static final int SP_CAPTION = 12;
+
+    /* 设置模块旧 SPEC_* 别名（SettingsScreen 迁移期保留；新代码用 Colors / Type / Shape / Space） */
+    public static final int SPEC_SURFACE_ALT = Colors.BG_SURFACE_ALT;
+    public static final int SPEC_ELEVATED = Colors.BG_ELEVATED;
+    public static final int SPEC_BORDER_SUBTLE = Colors.BORDER_SUBTLE;
     public static final int SPEC_NAV_ACTIVE_FILL = 0xFF1B2140;
-    public static final int SPEC_TEXT_PRIMARY = 0xFFF4F6FA;
-    public static final int SPEC_TEXT_SECONDARY = 0xFFC3CBDB;
-    public static final int SPEC_TEXT_TERTIARY = 0xFF8A94A6;
-    public static final int SPEC_TEXT_MUTED = 0xFF5F6A7D;
-    /* 规范 §四：焦点描边 4px，Outside，brand/primary。 */
-    public static final float SPEC_FOCUS_STROKE = 4f * BOARD_TO_DESIGN;
-    /* 规范 §三：圆角五档收敛到 0 / 10 / 18 / 24 / 999（直角=0 直接传 0）。 */
-    public static final float SPEC_RADIUS_SM = 10f * BOARD_TO_DESIGN;
-    public static final float SPEC_RADIUS_LG = 18f * BOARD_TO_DESIGN;
-    public static final float SPEC_RADIUS_XL = 24f * BOARD_TO_DESIGN;
-    public static final float SPEC_RADIUS_PILL = 999f;
-    /* 规范 §2.1：TV 字号阶梯 H1=48 / H2=32 / Body=24 / Caption=20（设计 px）。 */
-    public static final float SPEC_TYPE_H1 = 48f * BOARD_TO_DESIGN;
-    public static final float SPEC_TYPE_H2 = 32f * BOARD_TO_DESIGN;
-    public static final float SPEC_TYPE_BODY = 24f * BOARD_TO_DESIGN;
-    public static final float SPEC_TYPE_CAPTION = 20f * BOARD_TO_DESIGN;
+    public static final int SPEC_TEXT_PRIMARY = Colors.TEXT_PRIMARY;
+    public static final int SPEC_TEXT_SECONDARY = Colors.TEXT_SECONDARY;
+    public static final int SPEC_TEXT_TERTIARY = Colors.TEXT_TERTIARY;
+    public static final int SPEC_TEXT_MUTED = Colors.TEXT_MUTED;
+    public static final float SPEC_FOCUS_STROKE = FOCUS_STROKE;
+    public static final float SPEC_RADIUS_SM = Shape.BUTTON;
+    public static final float SPEC_RADIUS_LG = Shape.CARD;
+    public static final float SPEC_RADIUS_XL = Shape.SHEET;
+    public static final float SPEC_RADIUS_PILL = Shape.PILL;
+    public static final float SPEC_TYPE_H1 = Type.TV_DISPLAY_S.size();
+    public static final float SPEC_TYPE_H2 = Type.TV_HEADLINE_M.size();
+    public static final float SPEC_TYPE_BODY = Type.TV_BODY_M.size();
+    public static final float SPEC_TYPE_CAPTION = Type.TV_LABEL_M.size();
 }

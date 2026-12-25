@@ -127,9 +127,9 @@ public class V0503AppUpdateTest {
     /* ---------------- 设置 › 版本与更新：新增「小应用更新」行 ---------------- */
 
     @Test public void settingsUpdateCategoryHasMiniUpdateRow() {
-        assertEquals(2, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
-        assertEquals(4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
-        assertEquals(5, SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
+        assertEquals(3, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
+        assertEquals(5, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
+        assertEquals(3, SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
         assertEquals("小应用更新", SettingsPage.UPDATE_MINI_TITLE);
         assertEquals("检查已安装的小应用是否有新版本", SettingsPage.UPDATE_MINI_DESC);
         assertEquals("检查中…", SettingsPage.miniUpdateValue(true, false, false, 0));

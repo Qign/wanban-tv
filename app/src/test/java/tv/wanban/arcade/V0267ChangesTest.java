@@ -171,21 +171,21 @@ public class V0267ChangesTest {
         float stroke = readStaticFloat(tokens, "TOPBAR_TAB_FOCUS_STROKE");
         float spec = readStaticFloat(tokens, "FOCUS_STROKE");
         assertEquals("tab 焦点描边与规范焦点描边同源", spec, stroke, 0.0001f);
-        assertEquals("描边宽度 = 3f * BOARD_TO_DESIGN", 3f * readStaticFloat(tokens, "BOARD_TO_DESIGN"),
+        assertEquals("v2 焦点描边宽 4px（§3.3）", 4f * readStaticFloat(tokens, "BOARD_TO_DESIGN"),
                 stroke, 0.0001f);
 
         String topBar = methodBody(read(ARCADE_VIEW), "private void drawTopBar(Canvas c)");
-        assertTrue("焦点分支要铺更亮的填充", topBar.contains("TOPBAR_TAB_FOCUS_FILL"));
+        assertTrue("焦点分支铺 BG_SELECTED 底", topBar.contains("Colors.BG_SELECTED"));
         assertTrue("焦点分支要描边", topBar.contains("Paint.Style.STROKE"));
-        assertTrue("描边走主色", topBar.contains("TOPBAR_TAB_FOCUS_STROKE"));
         int strokeStyle = topBar.indexOf("Paint.Style.STROKE");
-        int primary = topBar.indexOf("p.setColor(PRIMARY)", strokeStyle);
-        assertTrue("描边色必须是 PRIMARY", primary > strokeStyle);
+        int primary = topBar.indexOf("Colors.BRAND_PRIMARY", strokeStyle);
+        assertTrue("描边色必须是 brand/primary", primary > strokeStyle);
+        assertTrue("描边宽度走 FOCUS_STROKE", topBar.contains("FOCUS_STROKE"));
     }
 
     @Test public void tabFocusDoesNotLeakIntoCardFocus() {
         String view = read(ARCADE_VIEW);
-        String card = methodBody(view, "private void drawHallCard(Canvas c, int index, String gameId)");
+        String card = methodBody(view, "private void drawUnifiedCard(Canvas c, int index, String gameId)");
         assertTrue("tab 有焦点时卡片不再画焦点，避免双重焦点", card.contains("!hall.tabFocused()"));
     }
 
@@ -201,11 +201,11 @@ public class V0267ChangesTest {
     @Test public void marketCopyTalksAboutDownloading() {
         String view = read(ARCADE_VIEW);
         String sub = methodBody(view, "private String pageSubtitle(int tab)");
-        assertTrue("市场副标题改为下载语义", sub.contains("下载后进入「我的游戏」"));
+        assertTrue("v2 市场副标题：下载后进入「我的」（§14.7）", sub.contains("下载后进入「我的」"));
         assertFalse("市场副标题不再说收藏后进入", sub.contains("收藏后进入"));
 
         String sections = methodBody(view, "private void drawSections(Canvas c)");
-        assertTrue("空态提示改为下载语义", sections.contains("按 OK 下载游戏"));
+        assertTrue("空态提示改为下载语义", sections.contains("到「市场」下载内容"));
         assertFalse("空态提示不再说收藏游戏", sections.contains("按 OK 收藏游戏"));
     }
 

@@ -49,6 +49,9 @@ public final class RomEntry {
         this.remote = remote;
     }
 
+    /** 条目分类（fc-rom.json 的 type，如 ACT / STG）；v2 市场按它中文映射分节（§14.10）。 */
+    public String type() { return type; }
+
     /** "ACT · 1988" — type + year, the part that needs no file at all. */
     public String label() {
         StringBuilder out = new StringBuilder();

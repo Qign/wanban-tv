@@ -57,8 +57,8 @@ public class InputAndPointerTest {
         for (int[] size : new int[][]{{1920, 1080}, {1600, 1200}, {1280, 720}}) {
             v.resize(size[0], size[1]);
             for (int slot = 0; slot < GameCatalog.slots(); slot++) {
-                float rawX = v.left + (GameCatalog.cardX(slot) + 180) * v.scale;
-                float rawY = v.top + (GameCatalog.cardY(slot) + 55) * v.scale;
+                float rawX = v.left + (GameCatalog.cardX(slot) + GameCatalog.CARD_W * 0.5f) * v.scale;
+                float rawY = v.top + (GameCatalog.cardY(slot) + GameCatalog.CARD_H * 0.5f) * v.scale;
                 assertEquals(slot, GameCatalog.cardAt(v.x(rawX), v.y(rawY), 0f));
             }
             assertEquals(-1, GameCatalog.cardAt(v.x(0), v.y(0), 0f));
