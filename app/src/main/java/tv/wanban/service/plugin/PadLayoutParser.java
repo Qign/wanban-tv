@@ -73,7 +73,9 @@ public final class PadLayoutParser {
                 warn(warnings, "layout: no usable elements");
                 return null;
             }
-            return new PadLayout(name, parsed);
+            Integer c = colorField(root.get("color"), warnings, "layout");
+            Integer tc = colorField(root.get("textColor"), warnings, "layout");
+            return new PadLayout(name, parsed, c, tc);
         }
         if (version != PadLayout.VERSION_2) {
             warn(warnings, "layout: unsupported version " + version);
@@ -102,7 +104,9 @@ public final class PadLayoutParser {
             warn(warnings, "layout: no usable styles");
             return null;
         }
-        return new PadLayout(name, styles, parseSwitch(root, warnings));
+        Integer c = colorField(root.get("color"), warnings, "layout");
+        Integer tc = colorField(root.get("textColor"), warnings, "layout");
+        return new PadLayout(name, styles, parseSwitch(root, warnings), c, tc);
     }
 
     private static PadLayout.Style parseStyle(Map<String, Object> row, List<PadLayout.Style> seen,
@@ -158,7 +162,9 @@ public final class PadLayoutParser {
             warn(warnings, "layout: switch out of range");
             return null;
         }
-        return new PadLayout.Element("switch", h, v, x, y, size, 0f, 0f);
+        Integer c = colorField(row.get("color"), warnings, "switch");
+        Integer tc = colorField(row.get("textColor"), warnings, "switch");
+        return new PadLayout.Element("switch", h, v, x, y, size, 0f, 0f, c, tc);
     }
 
     private static Map<String, PadLayout.Element> parseElements(Map<String, Object> elements,
@@ -232,7 +238,47 @@ public final class PadLayoutParser {
                 return null;
             }
         }
-        return new PadLayout.Element(id, h, v, x.floatValue(), y.floatValue(), size, arm, thumb);
+        Integer c = colorField(row.get("color"), warnings, id);
+        Integer tc = colorField(row.get("textColor"), warnings, id);
+        return new PadLayout.Element(id, h, v, x.floatValue(), y.floatValue(), size, arm, thumb, c, tc);
+    }
+
+    /**
+     * 解析可选颜色字段：支持 {@code #RGB}、{@code #RRGGBB}、{@code #AARRGGBB}（大小写不限）。
+     * 字段缺省返回 null；格式非法只记 warning 并返回 null（回退默认色，不影响该键位置尺寸）。
+     */
+    private static Integer colorField(Object raw, List<String> warnings, String label) {
+        if (raw == null) return null;
+        if (raw instanceof String) {
+            Integer parsed = parseHexColor((String) raw);
+            if (parsed != null) return parsed;
+        }
+        warn(warnings, "layout: " + label + " bad color " + String.valueOf(raw));
+        return null;
+    }
+
+    static Integer parseHexColor(String text) {
+        if (text == null) return null;
+        String s = text.trim();
+        if (s.startsWith("#")) s = s.substring(1);
+        if (s.length() == 3) {
+            StringBuilder hex = new StringBuilder(6);
+            for (int i = 0; i < 3; i++) {
+                char ch = Character.toLowerCase(s.charAt(i));
+                if (Character.digit(ch, 16) < 0) return null;
+                hex.append(ch).append(ch);
+            }
+            s = hex.toString();
+        }
+        if (s.length() != 6 && s.length() != 8) return null;
+        long value = 0;
+        for (int i = 0; i < s.length(); i++) {
+            int d = Character.digit(Character.toLowerCase(s.charAt(i)), 16);
+            if (d < 0) return null;
+            value = (value << 4) | d;
+        }
+        if (s.length() == 6) value |= 0xFF000000L;
+        return (int) value;
     }
 
     private static boolean known(String id) {

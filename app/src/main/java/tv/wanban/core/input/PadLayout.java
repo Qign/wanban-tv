@@ -35,15 +35,22 @@ public final class PadLayout {
 
     public static final String MODE_DPAD = "dpad", MODE_STICK = "stick";
 
-    /** 一个元素的位置与尺寸；{@code arm} 仅十字键使用，{@code thumb} 仅摇杆使用。 */
+    /** 一个元素的位置与尺寸；{@code arm} 仅十字键使用，{@code thumb} 仅摇杆使用。
+     *  {@code color}（底色）/ {@code textColor}（字色）为可选 ARGB 值，null 表示走全局或宿主默认。 */
     public static final class Element {
         public final String id;
         public final int horizontal;
         public final int vertical;
         public final float x, y, size, arm, thumb;
+        public final Integer color, textColor;
 
         public Element(String id, int horizontal, int vertical, float x, float y,
                        float size, float arm, float thumb) {
+            this(id, horizontal, vertical, x, y, size, arm, thumb, null, null);
+        }
+
+        public Element(String id, int horizontal, int vertical, float x, float y,
+                       float size, float arm, float thumb, Integer color, Integer textColor) {
             this.id = id;
             this.horizontal = horizontal;
             this.vertical = vertical;
@@ -52,6 +59,8 @@ public final class PadLayout {
             this.size = size;
             this.arm = arm;
             this.thumb = thumb;
+            this.color = color;
+            this.textColor = textColor;
         }
     }
 
@@ -84,18 +93,43 @@ public final class PadLayout {
     private final List<Style> styles;
     /** 顶部切换样式的小按键（null = 用宿主默认位置与尺寸）。 */
     public final Element switchElement;
+    /** 全局默认底色 / 字色（ARGB），null = 宿主默认色；元素未单独配色时回退到这里。 */
+    public final Integer color, textColor;
 
     /** v1 兼容构造：单份元素表展开为「左摇杆（默认）/ 方向键」两套样式。 */
     public PadLayout(String name, Map<String, Element> elements) {
-        this(name, legacyStyles(elements), null);
+        this(name, legacyStyles(elements), null, null, null);
+    }
+
+    public PadLayout(String name, Map<String, Element> elements, Integer color, Integer textColor) {
+        this(name, legacyStyles(elements), null, color, textColor);
     }
 
     public PadLayout(String name, List<Style> styles, Element switchElement) {
+        this(name, styles, switchElement, null, null);
+    }
+
+    public PadLayout(String name, List<Style> styles, Element switchElement,
+                     Integer color, Integer textColor) {
         this.name = name == null ? "" : name;
         this.styles = styles == null
                 ? Collections.<Style>emptyList()
                 : Collections.unmodifiableList(new ArrayList<>(styles));
         this.switchElement = switchElement;
+        this.color = color;
+        this.textColor = textColor;
+    }
+
+    /** 元素有效底色：元素自身 → 全局默认 → null（由调用方用宿主默认）。 */
+    public Integer fillColorOf(Element element) {
+        if (element != null && element.color != null) return element.color;
+        return color;
+    }
+
+    /** 元素有效字色：元素自身 → 全局默认 → null。 */
+    public Integer textColorOf(Element element) {
+        if (element != null && element.textColor != null) return element.textColor;
+        return textColor;
     }
 
     private static List<Style> legacyStyles(Map<String, Element> elements) {

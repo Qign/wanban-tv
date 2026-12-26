@@ -67,7 +67,7 @@ public class V220ChangesTest {
     @Test public void changingOneTokenChangesEveryConsumer() {
         /* 引用方全部走同一 token：改 TV_BODY_S 的字号，市场副标题 / 时钟 / 搜索按钮跟着变。 */
         String view = read("src/main/java/tv/wanban/core/hall/ArcadeView.java");
-        assertTrue("时钟走 CLOCK_TYPE = TV_BODY_S", view.contains("CLOCK_TYPE = UiTokens.Type.TV_BODY_S"));
+        assertTrue("时钟走 CLOCK_TYPE = TV_TITLE_M（0.5.2.7 加大）", view.contains("CLOCK_TYPE = UiTokens.Type.TV_TITLE_M"));
         assertTrue("副标题走语义字阶", view.contains("PAGE_SUB_TYPE"));
         assertTrue("搜索按钮走语义字阶", view.contains("SEARCH_BTN_TYPE"));
         assertFalse("顶栏不再裸写 19sp 字号", view.contains("setTextSize(SP_BODY)"));

@@ -78,7 +78,11 @@ public class InputProtocolTest {
         assertEquals(InputActions.MOVE_UP, Keymap.tokenFor(plain, KeyEvent.KEYCODE_DPAD_UP, false));
         assertEquals(InputActions.CONFIRM, Keymap.tokenFor(plain, KeyEvent.KEYCODE_DPAD_CENTER, false));
         assertEquals(InputActions.CANCEL, Keymap.tokenFor(plain, KeyEvent.KEYCODE_BACK, false));
-        assertEquals(InputActions.PAUSE, Keymap.tokenFor(plain, KeyEvent.KEYCODE_MENU, false));
+        /* C-03 4.2（2026-12-26 修订）：遥控器菜单键映射 menu，不再映射 pause；pause 由键盘 P / 手柄 START 承载 */
+        assertEquals(InputActions.MENU, Keymap.tokenFor(plain, KeyEvent.KEYCODE_MENU, false));
+        assertEquals(InputActions.MENU, Keymap.tokenFor(plain, KeyEvent.KEYCODE_MENU, true));
+        /* 遥控器按钮 START（部分遥控器带）仍是 pause */
+        assertEquals(InputActions.PAUSE, Keymap.tokenFor(plain, KeyEvent.KEYCODE_BUTTON_START, false));
         /* 手柄 */
         assertEquals(InputActions.CONFIRM, Keymap.tokenFor(plain, KeyEvent.KEYCODE_BUTTON_A, true));
         assertEquals(InputActions.CANCEL, Keymap.tokenFor(plain, KeyEvent.KEYCODE_BUTTON_B, true));

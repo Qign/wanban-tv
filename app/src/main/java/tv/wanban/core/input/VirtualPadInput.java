@@ -273,6 +273,12 @@ public final class VirtualPadInput {
         return style == null ? "" : style.id;
     }
 
+    /** 当前样式显示名（布局包 style.name，缺省回退 styleId）。 */
+    public String styleName() {
+        PadLayout.Style style = currentStyle();
+        return style == null ? styleId() : style.name;
+    }
+
     public int styleCount() { return layout == null ? 0 : layout.styleCount(); }
 
     /** 顶部切换键把样式按声明顺序切到下一套；只有一套样式时不响应。 */
@@ -1030,53 +1036,78 @@ public final class VirtualPadInput {
             if (mode == MODE_JOYSTICK) {
                 drawStick(c, fill);
             } else {
-                pad(c, dpadCx, dpadCy - arm, fill, KeyEvent.KEYCODE_DPAD_UP, "↑");
-                pad(c, dpadCx, dpadCy + arm, fill, KeyEvent.KEYCODE_DPAD_DOWN, "↓");
-                pad(c, dpadCx - arm, dpadCy, fill, KeyEvent.KEYCODE_DPAD_LEFT, "←");
-                pad(c, dpadCx + arm, dpadCy, fill, KeyEvent.KEYCODE_DPAD_RIGHT, "→");
+                pad(c, dpadCx, dpadCy - arm, fill, KeyEvent.KEYCODE_DPAD_UP, "↑", "dpad");
+                pad(c, dpadCx, dpadCy + arm, fill, KeyEvent.KEYCODE_DPAD_DOWN, "↓", "dpad");
+                pad(c, dpadCx - arm, dpadCy, fill, KeyEvent.KEYCODE_DPAD_LEFT, "←", "dpad");
+                pad(c, dpadCx + arm, dpadCy, fill, KeyEvent.KEYCODE_DPAD_RIGHT, "→", "dpad");
             }
         }
         if (declares(GameMetadata.PAD_CONFIRM)) {
-            button(c, confirmX, confirmY, confirmR, pad.confirm, fill, KeyEvent.KEYCODE_BUTTON_A, 26);
+            button(c, confirmX, confirmY, confirmR, pad.confirm, fill, KeyEvent.KEYCODE_BUTTON_A, 26, "a");
         }
         if (declares(GameMetadata.PAD_SECOND)) {
-            button(c, secondX, secondY, secondR, pad.second, fill, secondKeyCode(), 22);
+            button(c, secondX, secondY, secondR, pad.second, fill, secondKeyCode(), 22, "b");
         }
         if (declares(GameMetadata.PAD_X)) {
-            button(c, xBtnX, xBtnY, xBtnR, "X", fill, KeyEvent.KEYCODE_BUTTON_X, 24);
+            button(c, xBtnX, xBtnY, xBtnR, "X", fill, KeyEvent.KEYCODE_BUTTON_X, 24, "x");
         }
         if (declares(GameMetadata.PAD_Y)) {
-            button(c, yBtnX, yBtnY, yBtnR, "Y", fill, KeyEvent.KEYCODE_BUTTON_Y, 24);
+            button(c, yBtnX, yBtnY, yBtnR, "Y", fill, KeyEvent.KEYCODE_BUTTON_Y, 24, "y");
         }
         if (declares(GameMetadata.PAD_L1)) {
-            button(c, l1X, l1Y, l1R, "LB", fill, KeyEvent.KEYCODE_BUTTON_L1, 18);
+            button(c, l1X, l1Y, l1R, "LB", fill, KeyEvent.KEYCODE_BUTTON_L1, 18, "l1");
         }
         if (declares(GameMetadata.PAD_R1)) {
-            button(c, r1X, r1Y, r1R, "RB", fill, KeyEvent.KEYCODE_BUTTON_R1, 18);
+            button(c, r1X, r1Y, r1R, "RB", fill, KeyEvent.KEYCODE_BUTTON_R1, 18, "r1");
         }
         if (declares(GameMetadata.PAD_L2)) {
-            button(c, l2X, l2Y, l2R, "LT", fill, KeyEvent.KEYCODE_BUTTON_L2, 18);
+            button(c, l2X, l2Y, l2R, "LT", fill, KeyEvent.KEYCODE_BUTTON_L2, 18, "l2");
         }
         if (declares(GameMetadata.PAD_R2)) {
-            button(c, r2X, r2Y, r2R, "RT", fill, KeyEvent.KEYCODE_BUTTON_R2, 18);
+            button(c, r2X, r2Y, r2R, "RT", fill, KeyEvent.KEYCODE_BUTTON_R2, 18, "r2");
         }
         if (declares(GameMetadata.PAD_START)) {
-            button(c, startX, startY, startR, pad.start, fill, KeyEvent.KEYCODE_BUTTON_START, 20);
+            button(c, startX, startY, startR, pad.start, fill, KeyEvent.KEYCODE_BUTTON_START, 20, "start");
         }
         if (declares(GameMetadata.PAD_SELECT)) {
-            button(c, selectX, selectY, selectR, "SELECT", fill, KeyEvent.KEYCODE_BUTTON_SELECT, 18);
+            button(c, selectX, selectY, selectR, "SELECT", fill, KeyEvent.KEYCODE_BUTTON_SELECT, 18, "select");
         }
         if (declares(GameMetadata.PAD_BACK)) {
-            button(c, backX, backY, backR, "BACK", fill, KeyEvent.KEYCODE_BACK, 16);
+            button(c, backX, backY, backR, "BACK", fill, KeyEvent.KEYCODE_BACK, 16, "back");
         }
         if (turboAvailable()) drawTurbo(c, fill);
         if (layout != null && layout.styleCount() > 1) drawSwitch(c, fill);
     }
 
+    /* 0.5.2.7：颜色优先级 = 元素自身 color/textColor → 布局包全局默认 → 宿主默认色。 */
+    private int fillFor(String id, int fallback) {
+        if (layout == null) return fallback;
+        PadLayout.Element e = styleElement(id);
+        if (e != null && e.color != null) return e.color;
+        if ("stick".equals(id) && e != null && e.color == null) {
+            PadLayout.Element d = styleElement("dpad");
+            if (d != null && d.color != null) return d.color;
+        }
+        return layout.color != null ? layout.color : fallback;
+    }
+
+    private int textFor(String id, int fallback) {
+        if (layout == null) return fallback;
+        PadLayout.Element e = styleElement(id);
+        if (e != null && e.textColor != null) return e.textColor;
+        if ("stick".equals(id) && e != null && e.textColor == null) {
+            PadLayout.Element d = styleElement("dpad");
+            if (d != null && d.textColor != null) return d.textColor;
+        }
+        return layout.textColor != null ? layout.textColor : fallback;
+    }
+
     /** 顶部样式切换键：单击切到下一套样式；只有一套样式时不画。 */
     private void drawSwitch(Canvas c, int fill) {
+        Integer cf = layout == null ? null : layout.fillColorOf(layout.switchElement);
+        Integer tc = layout == null ? null : layout.textColorOf(layout.switchElement);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(fill);
+        p.setColor(cf != null ? cf.intValue() : fill);
         c.drawCircle(switchX, switchY, switchR, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
@@ -1084,7 +1115,7 @@ public final class VirtualPadInput {
         c.drawCircle(switchX, switchY, switchR, p);
         p.setStyle(Paint.Style.FILL);
         float size = Math.min(18f * unit, switchR * 0.82f);
-        label(c, "切换", switchX, switchY + size * 0.36f, size, LABEL_DIM);
+        label(c, "切换", switchX, switchY + size * 0.36f, size, tc != null ? tc.intValue() : LABEL_DIM);
     }
 
     /** M 键：按住时高亮；任一键开了连发时外圈换成提示色。 */
@@ -1092,20 +1123,20 @@ public final class VirtualPadInput {
         boolean on = turboHeld;
         boolean any = !turboKeys.isEmpty();
         p.setStyle(Paint.Style.FILL);
-        p.setColor(on ? FILL_DOWN : fill);
+        p.setColor(on ? FILL_DOWN : fillFor("m", fill));
         c.drawCircle(turboX, turboY, turboR, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
         p.setColor(any ? TURBO_MARK : EDGE);
         c.drawCircle(turboX, turboY, turboR, p);
         p.setStyle(Paint.Style.FILL);
-        label(c, "M", turboX, turboY + 10f * unit, 26f * unit, on ? LABEL : LABEL_DIM);
+        label(c, "M", turboX, turboY + 10f * unit, 26f * unit, textFor("m", on ? LABEL : LABEL_DIM));
     }
 
     /** 摇杆：底盘 + 摇杆头，摇杆头跟随手指（限制在底盘半径内）。 */
     private void drawStick(Canvas c, int fill) {
         p.setStyle(Paint.Style.FILL);
-        p.setColor(fill);
+        p.setColor(fillFor("stick", fill));
         c.drawCircle(dpadCx, dpadCy, joyR, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
@@ -1127,7 +1158,7 @@ public final class VirtualPadInput {
         p.setColor(EDGE);
         c.drawCircle(thumbX, thumbY, joyThumb, p);
         p.setStyle(Paint.Style.FILL);
-        label(c, "摇杆", dpadCx, dpadCy + joyR + 26 * unit, 20 * unit, LABEL_DIM);
+        label(c, "摇杆", dpadCx, dpadCy + joyR + 26 * unit, 20 * unit, textFor("stick", LABEL_DIM));
     }
 
     private boolean isStickDown() {
@@ -1141,10 +1172,10 @@ public final class VirtualPadInput {
         return KeyEvent.KEYCODE_BUTTON_B;
     }
 
-    private void pad(Canvas c, float cx, float cy, int fill, int key, String label) {
+    private void pad(Canvas c, float cx, float cy, int fill, int key, String label, String id) {
         boolean down = isDown(key);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(down ? FILL_DOWN : fill);
+        p.setColor(down ? FILL_DOWN : fillFor(id, fill));
         c.drawRoundRect(cx - keySize / 2f, cy - keySize / 2f,
                 cx + keySize / 2f, cy + keySize / 2f, 16, 16, p);
         p.setStyle(Paint.Style.STROKE);
@@ -1153,21 +1184,22 @@ public final class VirtualPadInput {
         c.drawRoundRect(cx - keySize / 2f, cy - keySize / 2f,
                 cx + keySize / 2f, cy + keySize / 2f, 16, 16, p);
         p.setStyle(Paint.Style.FILL);
-        label(c, label, cx, cy + 12 * unit, 32 * unit, down ? LABEL : LABEL_DIM);
+        label(c, label, cx, cy + 12 * unit, 32 * unit, textFor(id, down ? LABEL : LABEL_DIM));
     }
 
-    private void button(Canvas c, float cx, float cy, float r, String label, int fill, int key, float sizeDp) {
+    private void button(Canvas c, float cx, float cy, float r, String label, int fill, int key, float sizeDp,
+                        String id) {
         boolean down = isDown(key);
         float size = sizeDp * unit;
         p.setStyle(Paint.Style.FILL);
-        p.setColor(down ? FILL_DOWN : fill);
+        p.setColor(down ? FILL_DOWN : fillFor(id, fill));
         c.drawCircle(cx, cy, r, p);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(2);
         p.setColor(EDGE);
         c.drawCircle(cx, cy, r, p);
         p.setStyle(Paint.Style.FILL);
-        label(c, label, cx, cy + size * 0.36f, size, down ? LABEL : LABEL_DIM);
+        label(c, label, cx, cy + size * 0.36f, size, textFor(id, down ? LABEL : LABEL_DIM));
         if (turboKeys.contains(key) && isTurboCapable(key)) turboDot(c, cx, cy, r);
     }
 

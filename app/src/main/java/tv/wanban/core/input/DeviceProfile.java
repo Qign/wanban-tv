@@ -55,7 +55,7 @@ public final class DeviceProfile {
         remote.put("dpad_right", InputActions.MOVE_RIGHT);
         remote.put("dpad_center", InputActions.CONFIRM);
         remote.put("back", InputActions.CANCEL);
-        remote.put("menu", InputActions.PAUSE);
+        remote.put("menu", InputActions.MENU);
         remote.put("button_a", InputActions.CONFIRM);
         remote.put("button_b", InputActions.CANCEL);
         remote.put("button_start", InputActions.PAUSE);
@@ -73,7 +73,7 @@ public final class DeviceProfile {
         gamepad.put("button_start", InputActions.PAUSE);
         gamepad.put("button_x", InputActions.MENU);
         gamepad.put("button_select", InputActions.CANCEL);
-        gamepad.put("menu", InputActions.PAUSE);
+        gamepad.put("menu", InputActions.MENU);
         gamepad.put("back", InputActions.CANCEL);
         GAMEPAD_DEFAULTS = Collections.unmodifiableMap(gamepad);
     }

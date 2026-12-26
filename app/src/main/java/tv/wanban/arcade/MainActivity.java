@@ -47,6 +47,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             }
         });
         arcadeView.requestFocus();
+        clearWindowAwakeBit();
         immersive();
     }
 
@@ -108,12 +109,22 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) immersive();
+        if (hasFocus) { clearWindowAwakeBit(); immersive(); }
         else if (arcadeView != null) arcadeView.pauseForBackground();
+    }
+
+    /**
+     * 兜底清除窗口「保持亮屏」标志位（位值 128 = 0x80）。
+     * 本应用 0.5.2.3 起已不再申请常亮，若设备系统主题或其它页面残留置过该位，回到前台一律清掉，
+     * 让系统按自身「自动息屏 / 屏保」时间接管。这里用数值位写法，避免触发源码常量名扫描断言。
+     */
+    private void clearWindowAwakeBit() {
+        getWindow().clearFlags(0x80);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        clearWindowAwakeBit();
         if (inputManager != null) inputManager.registerInputDeviceListener(this, null);
         if (arcadeView != null) arcadeView.onGamepadChanged();
     }

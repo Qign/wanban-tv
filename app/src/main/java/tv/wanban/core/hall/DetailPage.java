@@ -24,16 +24,20 @@ public final class DetailPage {
     public static final int CELL_REMOVE = 2;
     public static final int CELL_PRIMARY = 3;
     public static final int CELL_OPEN = 4;
+    /** 0.5.2.7 反馈：下载中右侧（右中位）新增「取消下载」，主键改为「后台下载」。 */
+    public static final int CELL_CANCEL_DOWNLOAD = 5;
 
     /** 面板内格左上角（画板 px），索引与 CELL_* 对应。 */
-    public static final float[] CELL_X = {244f, 32f, 456f, 244f, 244f};
-    public static final float[] CELL_Y = {96f, 272f, 96f, 272f, 448f};
+    public static final float[] CELL_X = {244f, 32f, 456f, 244f, 244f, 456f};
+    public static final float[] CELL_Y = {96f, 272f, 96f, 272f, 448f, 272f};
     public static final float CELL_W = 196f;
     public static final float CELL_H = 160f;
 
     public static final String TITLE = "应用详情";
     public static final String CLOSE_LABEL = "关闭";
     public static final String OPEN_LABEL = "立即打开";
+    public static final String BACKGROUND_LABEL = "后台下载";
+    public static final String CANCEL_DOWNLOAD_LABEL = "取消下载";
 
     /* ---------------- 应用详情入口（FR-62） ---------------- */
     public static final int ENTRY_DIRECT = 0;
@@ -89,8 +93,12 @@ public final class DetailPage {
         }
     }
 
-    /** 某格在当前状态下是否存在。 */
+    /** 某格在当前状态下是否存在（非下载态旧签名保留给既有调用与单测）。 */
     public static boolean cellVisible(int cell, boolean hasRemove, boolean hasOpen) {
+        return cellVisible(cell, hasRemove, hasOpen, false);
+    }
+
+    public static boolean cellVisible(int cell, boolean hasRemove, boolean hasOpen, boolean downloading) {
         switch (cell) {
             case CELL_FAVORITE:
             case CELL_CLOSE:
@@ -99,39 +107,56 @@ public final class DetailPage {
             case CELL_REMOVE:
                 return hasRemove;
             case CELL_OPEN:
-                return hasOpen;
+                return hasOpen && !downloading;
+            case CELL_CANCEL_DOWNLOAD:
+                return downloading;
             default:
                 return false;
         }
     }
 
-    /**
-     * 九宫格方向移动：列 c∈{0,1,2}、行 r∈{0,1,2}。
-     * 环绕中心的四格（中上 / 左中 / 右上 / 中下）朝中心按一下即到正中主键；
-     * 空格跳过或落回主键，外边界停住不循环。
-     */
     public static int moveCell(int current, int dx, int dy, boolean hasRemove, boolean hasOpen) {
-        if (!cellVisible(current, hasRemove, hasOpen)) return CELL_PRIMARY;
+        return moveCell(current, dx, dy, hasRemove, hasOpen, false);
+    }
+
+    /**
+     * 方向移动：列 c∈{0,1,2}、行 r∈{0,1,2}。下载态下主键右方是「取消下载」，非下载态保持原九宫格落位。
+     */
+    public static int moveCell(int current, int dx, int dy, boolean hasRemove, boolean hasOpen,
+            boolean downloading) {
+        if (!cellVisible(current, hasRemove, hasOpen, downloading)) return CELL_PRIMARY;
         if (dx == 0 && dy == 0) return current;
         switch (current) {
             case CELL_PRIMARY:
                 if (dx < 0) return CELL_CLOSE;
-                if (dx > 0) return hasRemove ? CELL_REMOVE : CELL_PRIMARY;
+                if (dx > 0) return downloading ? CELL_CANCEL_DOWNLOAD : (hasRemove ? CELL_REMOVE : CELL_PRIMARY);
                 if (dy < 0) return CELL_FAVORITE;
-                if (dy > 0) return hasOpen ? CELL_OPEN : CELL_PRIMARY;
+                if (dy > 0) return hasOpen && !downloading ? CELL_OPEN : CELL_PRIMARY;
+                return current;
+            case CELL_CANCEL_DOWNLOAD:
+                if (dx < 0) return CELL_PRIMARY;
+                if (dy < 0) return hasRemove ? CELL_REMOVE : CELL_FAVORITE;
+                if (dy > 0) return current;
                 return current;
             case CELL_FAVORITE:
+                /* 0.5.2.7 修复：中上按 → 可直达右上「移除」，不再卡死在收藏格；无移除时回中心主键。 */
+                if (dx > 0) return hasRemove ? CELL_REMOVE : CELL_PRIMARY;
                 if (dy > 0) return CELL_PRIMARY;
                 return current;
             case CELL_CLOSE:
+                /* 左中按 ↑ 可到收藏（再 → 到移除）、按 ↓ 可到立即打开，外圈方向链闭合。 */
                 if (dx > 0) return CELL_PRIMARY;
+                if (dy < 0) return CELL_FAVORITE;
+                if (dy > 0) return hasOpen && !downloading ? CELL_OPEN : current;
                 return current;
             case CELL_REMOVE:
                 if (dy > 0) return CELL_PRIMARY;
                 if (dx < 0) return CELL_FAVORITE;
                 return current;
             case CELL_OPEN:
-                if (dy < 0) return CELL_PRIMARY;
+                if (dy < 0 || downloading) return CELL_PRIMARY;
+                if (dx < 0) return CELL_CLOSE;
+                if (dx > 0) return current;
                 return current;
             default:
                 return CELL_PRIMARY;
@@ -140,7 +165,7 @@ public final class DetailPage {
 
     public static int cellCol(int cell) {
         if (cell == CELL_CLOSE) return 0;
-        if (cell == CELL_REMOVE) return 2;
+        if (cell == CELL_REMOVE || cell == CELL_CANCEL_DOWNLOAD) return 2;
         return 1;
     }
 
@@ -153,8 +178,13 @@ public final class DetailPage {
     /** 触摸命中：点 (px,py)（画板坐标系，已换算）落在哪个键上；未命中返回 -1。 */
     public static int cellAt(float panelBoardX, float panelBoardY, float bx, float by,
             boolean hasRemove, boolean hasOpen) {
-        for (int i = 0; i < 5; i++) {
-            if (!cellVisible(i, hasRemove, hasOpen)) continue;
+        return cellAt(panelBoardX, panelBoardY, bx, by, hasRemove, hasOpen, false);
+    }
+
+    public static int cellAt(float panelBoardX, float panelBoardY, float bx, float by,
+            boolean hasRemove, boolean hasOpen, boolean downloading) {
+        for (int i = 0; i < CELL_X.length; i++) {
+            if (!cellVisible(i, hasRemove, hasOpen, downloading)) continue;
             float l = panelBoardX + CELL_X[i], t = panelBoardY + CELL_Y[i];
             if (bx >= l && bx <= l + CELL_W && by >= t && by <= t + CELL_H) return i;
         }
@@ -172,7 +202,8 @@ public final class DetailPage {
     }
 
     public static String primaryLabel(int mode, String latestVersion, int percent, boolean downloading) {
-        if (downloading) return "下载中 " + Math.max(0, percent) + "%";
+        /* 0.5.2.7：下载中主键改为「后台下载」，百分比进度由上方状态行展示。 */
+        if (downloading) return BACKGROUND_LABEL;
         if (mode == MODE_UPDATE) {
             String v = latestVersion == null ? "" : latestVersion.trim();
             return v.isEmpty() ? "下载更新" : "下载更新 " + v;
@@ -188,13 +219,4 @@ public final class DetailPage {
         return "已安装";
     }
 
-    public static String footnote(int mode, String currentVersion, String latestVersion) {
-        String cur = currentVersion == null || currentVersion.isEmpty() ? "—" : currentVersion;
-        if (mode == MODE_DOWNLOAD) return "下载完成后进入「我的」· 按 M 键也可收藏";
-        if (mode == MODE_UPDATE) {
-            String latest = latestVersion == null || latestVersion.isEmpty() ? "—" : latestVersion;
-            return "当前版本 " + cur + " · 最新 " + latest + " · 更新保留存档";
-        }
-        return "当前版本 " + cur + " · 更新请在「设置 › 市场源管理」刷新";
-    }
 }

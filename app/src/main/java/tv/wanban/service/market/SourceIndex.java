@@ -48,6 +48,10 @@ public final class SourceIndex {
         public final int apiVersion;
         public final String entry;
         public final String icon;
+        /** 可选封面/背景图路径或 https URL（0.5.2.7 新增；相对路径相对源根目录 repo）。 */
+        public final String cover;
+        /** 解析后的图片下载地址（加速地址优先）与直连回退；空串表示无图。 */
+        public final String iconUrl, iconUrlFallback, coverUrl, coverUrlFallback;
         public final String publisher;
         public final List<String> capabilities;
         public final InputSpec input;
@@ -65,6 +69,17 @@ public final class SourceIndex {
              String kind, String version, int apiVersion, String entry, String icon, String publisher,
              List<String> capabilities, InputSpec input, String backPolicy, String layout,
              String file, long size, String sha256, String url, String urlFallback) {
+            this(sourceId, id, name, desc, type, tags, kind, version, apiVersion, entry, icon, publisher,
+                    capabilities, input, backPolicy, layout, file, size, sha256, url, urlFallback,
+                    "", icon != null && icon.startsWith("https://") ? icon : "",
+                    icon != null && icon.startsWith("https://") ? icon : "", "", "");
+        }
+
+        Item(String sourceId, String id, String name, String desc, String type, List<String> tags,
+             String kind, String version, int apiVersion, String entry, String icon, String publisher,
+             List<String> capabilities, InputSpec input, String backPolicy, String layout,
+             String file, long size, String sha256, String url, String urlFallback,
+             String cover, String iconUrl, String iconUrlFallback, String coverUrl, String coverUrlFallback) {
             this.sourceId = sourceId == null ? "" : sourceId;
             this.id = id;
             this.name = name;
@@ -76,6 +91,11 @@ public final class SourceIndex {
             this.apiVersion = apiVersion;
             this.entry = entry == null ? "" : entry;
             this.icon = icon == null ? "" : icon;
+            this.cover = cover == null ? "" : cover;
+            this.iconUrl = iconUrl == null ? "" : iconUrl;
+            this.iconUrlFallback = iconUrlFallback == null ? this.iconUrl : iconUrlFallback;
+            this.coverUrl = coverUrl == null ? "" : coverUrl;
+            this.coverUrlFallback = coverUrlFallback == null ? this.coverUrl : coverUrlFallback;
             this.publisher = publisher == null ? "" : publisher;
             this.capabilities = Collections.unmodifiableList(capabilities);
             this.input = input;
@@ -212,9 +232,34 @@ public final class SourceIndex {
             String gate = proxy.endsWith("/") ? proxy : proxy + "/";
             url = gate + raw;
         }
+        String iconPath = MiniJson.str(row, "icon", "").trim();
+        String coverPath = MiniJson.str(row, "cover", "").trim();
+        String[] iconUrls = imageUrls(iconPath, repo, proxy, requireFile);
+        String[] coverUrls = imageUrls(coverPath, repo, proxy, requireFile);
         return new Item(sourceId, id, name, MiniJson.str(row, "desc", ""), type, tags, kind, version,
-                apiVersion, entry, MiniJson.str(row, "icon", ""), MiniJson.str(row, "publisher", ""),
-                capabilities, input, backPolicy, layout, file, size, sha256, url, urlFallback);
+                apiVersion, entry, iconPath, MiniJson.str(row, "publisher", ""),
+                capabilities, input, backPolicy, layout, file, size, sha256, url, urlFallback,
+                coverPath, iconUrls[0], iconUrls[1], coverUrls[0], coverUrls[1]);
+    }
+
+    /**
+     * 图片字段解析：支持 {@code https://} 绝对地址，或相对源根目录 {@code repo} 的安全相对路径
+     * （如 {@code icons/xx.png}、{@code covers/xx.png}）。非法或缺失时返回空 URL，不影响条目本身。
+     */
+    private static String[] imageUrls(String path, String repo, String proxy, boolean requireFile) {
+        String direct = null;
+        if (path != null && path.startsWith("https://")) {
+            direct = path;
+        } else if (requireFile && safeRelative(path) && repo != null && repo.startsWith("https://")) {
+            direct = join(repo, "", path);
+        }
+        if (direct == null) return new String[]{"", ""};
+        String primary = direct;
+        if (proxy != null && proxy.startsWith("https://")) {
+            String gate = proxy.endsWith("/") ? proxy : proxy + "/";
+            primary = gate + direct;
+        }
+        return new String[]{primary, direct};
     }
 
     /** {@code repo + base + encode(file)}; {@code repo} keeps its trailing slash. */

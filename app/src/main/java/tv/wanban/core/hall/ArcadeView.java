@@ -30,6 +30,7 @@ import tv.wanban.core.input.FocusModel;
 import tv.wanban.core.input.GamepadInput;
 import tv.wanban.core.input.InputRouter;
 import tv.wanban.core.input.Keymap;
+import tv.wanban.core.input.MenuKeyPolicy;
 import tv.wanban.core.input.VirtualPadInput;
 import tv.wanban.core.input.KeyDiagnostics;
 import tv.wanban.core.input.TvPadPolicy;
@@ -107,7 +108,8 @@ public final class ArcadeView extends View {
     private static final UiTokens.TypeToken BRAND_TYPE = UiTokens.Type.TV_TITLE_L.withWeight(700);
     private static final UiTokens.TypeToken SEARCH_BTN_TYPE = UiTokens.Type.TV_BODY_S.withWeight(500);
     private static final UiTokens.TypeToken SECTION_TITLE_TYPE = UiTokens.Type.TV_HEADLINE_M;
-    private static final UiTokens.TypeToken CLOCK_TYPE = UiTokens.Type.TV_BODY_S;
+    /* 0.5.2.7 反馈：顶栏时钟加大到 32px（TV_TITLE_M）+ 主文字色，不再用 24px 弱化灰字。 */
+    private static final UiTokens.TypeToken CLOCK_TYPE = UiTokens.Type.TV_TITLE_M;
     private static final float PAGE_TITLE_SIZE = PAGE_TITLE_TYPE.size();
     private static final float NAV_TEXT_SIZE = NAV_TEXT_TYPE.size();
     private static final float BRAND_TEXT_SIZE = BRAND_TYPE.size();
@@ -276,6 +278,7 @@ public final class ArcadeView extends View {
     /** 上次应用布局时选中的源页签下标（用于检测键盘/指针切换页签后重建布局）。 */
     private int appliedSourceTab;
     private boolean marketPickerOpen;
+    private boolean marketPickerPressInside;
     private int marketPickerIndex;
     /* v2 搜索页（§14.10 / DS-07）：输入态（最近搜索 + A–Z 软键盘）/ 结果态 / 空态。 */
     private boolean searchOpen;
@@ -436,6 +439,7 @@ public final class ArcadeView extends View {
         virtualPad.setStyleListener(new VirtualPadInput.StyleListener() {
             @Override public void onStyleChanged(String styleId) {
                 prefs.edit().putString("pad_style", styleId).apply();
+                showToast("手柄样式：" + virtualPad.styleName());
             }
         });
         nes.setSound(soundOn);
@@ -583,6 +587,8 @@ public final class ArcadeView extends View {
             virtualPad.tick(now, virtualSink);
             virtualPad.draw(raw, false);
         }
+        tickDownloadWatch();
+        drawWeakToasts(raw);
         /* v0.4.0.8 帧调度：DEX 小应用运行态跟随 VSync（约 60fps），
            大厅/菜单/暂停面板保持原 32ms 节奏（暂停面板动画依赖该分支）。
            paused 由 openPause / closePause / pauseForBackground 维护。 */
@@ -1034,26 +1040,42 @@ public final class ArcadeView extends View {
         }
     }
 
+    /**
+     * 0.5.2.7 反馈：手机点市场源弹层「立马消失、必须长按」修复。
+     * 根因是旧逻辑在 ACTION_DOWN 开弹层、又在同一次手势的 ACTION_UP 按「点在行外」把弹层关掉。
+     * 现在统一在抬手（ACTION_UP）触发：弹层外按下的抬手才关闭；弹层内按下的抬手只有落在某一行才切源，
+     * 落在标题/内边距或滑出面板则保持弹层常挂，不再闪退。
+     */
     private void handleMarketPickerTouch(MotionEvent event, float x, float y) {
         int action = event.getActionMasked();
-        if (action != MotionEvent.ACTION_UP) return;
         java.util.List<String> ids = marketSourceIds();
         float top = pickerTop(ids.size());
         float left = pickerLeft();
-        if (x < left || x > left + PICKER_W) {
+        float h = PICKER_HEAD + ids.size() * PICKER_ROW_H + PICKER_PAD;
+        if (action == MotionEvent.ACTION_DOWN) {
+            marketPickerPressInside = x >= left && x <= left + PICKER_W && y >= top && y <= top + h;
+            int row = (int) Math.floor((y - (top + PICKER_HEAD)) / PICKER_ROW_H);
+            if (marketPickerPressInside && row >= 0 && row < ids.size() && row != marketPickerIndex) {
+                marketPickerIndex = row;
+                invalidate();
+            }
+            return;
+        }
+        if (action != MotionEvent.ACTION_UP) return;
+        boolean startedInside = marketPickerPressInside;
+        marketPickerPressInside = false;
+        if (!startedInside) {
             marketPickerOpen = false;
             hall.setSourceButtonFocused(true);
             invalidate();
             return;
         }
         int row = (int) Math.floor((y - (top + PICKER_HEAD)) / PICKER_ROW_H);
-        if (row < 0 || row >= ids.size()) {
-            marketPickerOpen = false;
-            hall.setSourceButtonFocused(true);
-            invalidate();
-            return;
-        }
-        applyMarketSource(ids.get(row));
+        if (row < 0 || row >= ids.size()) return;
+        String chosen = ids.get(row);
+        String oldId = marketSourceId;
+        applyMarketSource(chosen);
+        if (!chosen.equals(oldId)) showToast("已切换市场源：" + marketSourceName());
     }
 
     /** 遥控器/键盘在源切换弹层内导航：上下循环选源，OK 应用并回焦点到源切换按钮，Back 只关弹层。 */
@@ -1168,13 +1190,51 @@ public final class ArcadeView extends View {
         drawUnifiedCardAt(c, gameId, x, y, focus);
     }
 
+    /* ---- 0.5.2.7 小应用 icon / cover 图片解析（走市场源 repo + 磁盘缓存） ---- */
+
+    private tv.wanban.service.market.AppArtwork appArtwork;
+
+    private tv.wanban.service.market.AppArtwork art() {
+        if (appArtwork == null) {
+            appArtwork = new tv.wanban.service.market.AppArtwork(getContext());
+            appArtwork.setOnImageReady(new Runnable() {
+                @Override public void run() { invalidate(); }
+            });
+        }
+        return appArtwork;
+    }
+
+    private android.graphics.Bitmap marketIconBitmap(String gameId) {
+        if (appLibrary != null && gameId != null) {
+            SourceIndex.Item it = appLibrary.item(gameId);
+            if (it != null && !it.iconUrl.isEmpty()) {
+                android.graphics.Bitmap b = art().bitmap(it.iconUrl, it.iconUrlFallback, 256);
+                if (b != null) return b;
+            }
+        }
+        return coverBitmap(WebGameModule.iconAsset(gameId));
+    }
+
+    private android.graphics.Bitmap marketCoverBitmap(String gameId) {
+        if (appLibrary != null && gameId != null) {
+            SourceIndex.Item it = appLibrary.item(gameId);
+            if (it != null && !it.coverUrl.isEmpty()) {
+                android.graphics.Bitmap b = art().bitmap(it.coverUrl, it.coverUrlFallback, 1024);
+                if (b != null) return b;
+            }
+        }
+        return coverBitmap(WebGameModule.coverAsset(gameId));
+    }
+
     /** 统一图标卡绘制（显式坐标；搜索页结果卡也复用同一渲染）。 */
     private void drawUnifiedCardAt(Canvas c, String gameId, float x, float y, boolean focus) {
         GameMetadata meta = metaOf(gameId);
         if (meta == null) return;
         String name = meta.name == null ? "" : meta.name;
         float w = GameCatalog.PLATE_W, h = GameCatalog.PLATE_H, r = GameCatalog.PLATE_RADIUS;
-        android.graphics.Bitmap ownIcon = coverBitmap(WebGameModule.iconAsset(gameId));
+        /* 0.5.2.7 规则：有背景图只铺背景图；无背景图有真 icon 图才画 icon+色块；文字字形/无图走首字色块。 */
+        android.graphics.Bitmap coverArt = marketCoverBitmap(gameId);
+        android.graphics.Bitmap ownIcon = coverArt == null ? marketIconBitmap(gameId) : null;
         boolean hasIcon = ownIcon != null;
         int plate = hasIcon ? Colors.CARD_PLATE_NEUTRAL : UiTokens.fallbackPlate(name);
 
@@ -1191,6 +1251,12 @@ public final class ArcadeView extends View {
         c.drawRoundRect(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f, r - 0.5f, r - 0.5f, p);
         p.setStyle(Paint.Style.FILL);
 
+        if (coverArt != null) {
+            /* 背景图居中裁剪铺满整块，不叠 icon；上方名称与状态标记照常保留 */
+            drawBitmapInRoundRect(c, coverArt, x, y, w, h, r, true);
+            strokeRound(c, x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f, r - 0.5f, 1f,
+                    alpha(Colors.OVERLAY_WHITE, 12f));
+        } else {
         /* 2) 方形图标 112×112 r28 居中（块内 x=64、y=12）。 */
         float ix = x + (w - GameCatalog.ICON_SIZE) / 2f;
         float iy = y + (h - GameCatalog.ICON_SIZE) / 2f;
@@ -1215,6 +1281,7 @@ public final class ArcadeView extends View {
         p.setColor(alpha(Colors.OVERLAY_WHITE, 20f));
         c.drawRoundRect(ix + 0.5f, iy + 0.5f, ix + is - 0.5f, iy + is - 0.5f, ir - 0.5f, ir - 0.5f, p);
         p.setStyle(Paint.Style.FILL);
+        }
 
         /* 3) 状态标记（§14.6）：右上红点 / 进度条 / 失败圆点 !。 */
         drawCardStatus(c, gameId, x, y, w, h);
@@ -1366,6 +1433,58 @@ public final class ArcadeView extends View {
     }
 
     /** 按可用宽度截断并追加省略号；只做度量，不改变调用方的绘制状态（旧弹窗沿用）。 */
+    /* ================= 0.5.2.7 左下角弱提示（WeakToast） ================= */
+
+    private final WeakToast weakToasts = new WeakToast();
+    private String lastToastWarning = "";
+
+    /** 对外统一入口：任何模块要弹弱提示都调这里；画在最顶层屏幕坐标，不被 16:9 画布裁切。 */
+    public void showToast(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        weakToasts.post(text, SystemClock.uptimeMillis());
+        invalidate();
+    }
+
+    /**
+     * 黑色药丸 50% 透明 + 白字，左下角距边留白，5 秒消失；
+     * 最新一条贴底（alpha 1.0），上一条往上叠并更透明（0.65 / 0.35），最多 3 条。
+     */
+    private void drawWeakToasts(Canvas c) {
+        if (!hallWarning.equals(lastToastWarning)) {
+            lastToastWarning = hallWarning;
+            if (hallWarning != null && !hallWarning.isEmpty()) showToast(hallWarning);
+        }
+        long now = SystemClock.uptimeMillis();
+        java.util.List<WeakToast.Item> list = weakToasts.visible(now);
+        if (list.isEmpty()) return;
+        float d = getResources().getDisplayMetrics().density;
+        float pillH = 44f * d, gap = 10f * d, padH = 20f * d, marginL = 28f * d, marginB = 34f * d;
+        float textSize = 15f * d;
+        float maxTextW = Math.max(120f * d, getWidth() * 0.62f - padH * 2f);
+        p.setShadowLayer(0f, 0f, 0f, 0);
+        p.setStyle(Paint.Style.FILL);
+        p.setTextAlign(Paint.Align.LEFT);
+        for (int i = 0; i < list.size(); i++) {
+            float factor = WeakToast.ALPHA_FACTORS[Math.min(i, WeakToast.ALPHA_FACTORS.length - 1)];
+            String shown = fitText(list.get(i).text, textSize, maxTextW);
+            float tw = p.measureText(shown);
+            float left = marginL, bottom = getHeight() - marginB - i * (pillH + gap);
+            float top = bottom - pillH, w = tw + padH * 2f;
+            p.setColor(alpha(0xFF000000, 50f * factor));
+            c.drawRoundRect(left, top, left + w, bottom, pillH / 2f, pillH / 2f, p);
+            p.setColor(alpha(0xFFFFFFFF, 100f * factor));
+            p.setTextSize(textSize);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            c.drawText(shown, left + padH, baselineCenter(p, top, pillH), p);
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private static float baselineCenter(Paint paint, float top, float height) {
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        return top + (height - (fm.descent - fm.ascent)) / 2f - fm.ascent;
+    }
+
     private String fitText(String s, float size, float maxW) {
         String str = s == null ? "" : s;
         p.setTextSize(size);
@@ -2128,12 +2247,81 @@ public final class ArcadeView extends View {
         return sub == null || sub.isEmpty() ? "打开详情，查看支持的操作方式与版本状态。" : sub;
     }
 
+    /**
+     * 0.5.2.7 修复：详情卡点「下载更新」没反应的根因是旧代码统一调了 appLibrary.prepare()，
+     * 而 prepare 对 UPDATABLE 直接返回不下载；可更新态必须走 appLibrary.update()。
+     * 同时每次点击都给出弱提示反馈（开始下载 / 失败原因 / 未能启动），不再静默无响应。
+     */
     private void startDetailDownload(String id) {
         detailRemoveConfirm = false;
-        if (dexRuntime.isApp(id)) appLibrary.prepare(id);
-        else if (RomLibrary.isFc(id)) library.prepare(id);
+        if (id == null || id.isEmpty()) return;
+        if (detailDownloading(id)) { showToast("正在下载中"); return; }
+        int mode = detailModeOf(id);
+        boolean appItem = dexRuntime.isApp(id);
+        boolean fcItem = RomLibrary.isFc(id);
+        if (!appItem && !fcItem) { showToast("该内容暂不支持在线下载"); return; }
+        if (appItem) {
+            if (mode == DetailPage.MODE_UPDATE) appLibrary.update(id);
+            else appLibrary.prepare(id);
+        } else {
+            library.prepare(id);
+        }
+        if (detailDownloading(id)) {
+            downloadWatch.put(id, new DownloadWatch(mode == DetailPage.MODE_UPDATE, SystemClock.uptimeMillis()));
+            showToast((mode == DetailPage.MODE_UPDATE ? "开始更新「" : "开始下载「") + entryDisplayName(id) + "」");
+        } else {
+            String err = appItem ? appLibrary.error(id) : library.error(id);
+            if (err != null && !err.isEmpty()) showToast("下载失败：" + err);
+            else showToast("下载未能启动，请稍后重试");
+        }
         hallRefresh();
         invalidate();
+    }
+
+    /** 0.5.2.7：下载中右侧「取消下载」——直接取消并清理临时文件，弱提示告知结果。 */
+    private void cancelDetailDownload(String id) {
+        if (id == null || id.isEmpty()) return;
+        detailRemoveConfirm = false;
+        boolean cancelled = false;
+        if (dexRuntime.isApp(id)) cancelled = appLibrary.cancel(id);
+        else if (RomLibrary.isFc(id)) cancelled = library.cancel(id);
+        downloadWatch.remove(id);
+        showToast(cancelled ? "已取消下载" : "当前没有正在进行的下载");
+        hallRefresh();
+        invalidate();
+    }
+
+    private static final class DownloadWatch {
+        final boolean updating;
+        final long startedAt;
+        boolean seenRunning;
+        DownloadWatch(boolean updating, long startedAt) { this.updating = updating; this.startedAt = startedAt; }
+    }
+
+    private final java.util.Map<String, DownloadWatch> downloadWatch = new java.util.HashMap<String, DownloadWatch>();
+
+    /** 轮询本页发起过的下载：成功 / 失败 / 取消收尾时弹一次弱提示（页面收起后依然生效）。 */
+    private void tickDownloadWatch() {
+        if (downloadWatch.isEmpty()) return;
+        long now = SystemClock.uptimeMillis();
+        java.util.List<String> ids = new ArrayList<String>(downloadWatch.keySet());
+        boolean changed = false;
+        for (String id : ids) {
+            DownloadWatch w = downloadWatch.get(id);
+            if (w == null) continue;
+            if (detailDownloading(id)) { w.seenRunning = true; continue; }
+            if (!w.seenRunning && now - w.startedAt < 2000L) continue;
+            downloadWatch.remove(id);
+            changed = true;
+            boolean appItem = dexRuntime.isApp(id);
+            String err = appItem ? appLibrary.error(id) : (RomLibrary.isFc(id) ? library.error(id) : "");
+            if (err != null && !err.isEmpty()) {
+                showToast("下载失败：" + err);
+            } else if (isInstalledEntry(id)) {
+                showToast((w.updating ? "更新完成「" : "下载完成「") + entryDisplayName(id) + "」");
+            }
+        }
+        if (changed) hallRefresh();
     }
 
     private void detailActivateCell() {
@@ -2141,6 +2329,9 @@ public final class ArcadeView extends View {
         if (id == null) return;
         int mode = detailModeOf(id);
         boolean downloading = detailDownloading(id);
+        boolean hasRemove = detailHasRemove(id, mode);
+        boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
+        if (!DetailPage.cellVisible(detailCell, hasRemove, hasOpen, downloading)) detailCell = DetailPage.CELL_PRIMARY;
         switch (detailCell) {
             case DetailPage.CELL_FAVORITE:
                 detailRemoveConfirm = false;
@@ -2161,12 +2352,21 @@ public final class ArcadeView extends View {
                 closeDetailPage();
                 return;
             case DetailPage.CELL_PRIMARY:
+                /* 下载中主键 = 后台下载：收起详情回大厅，下载任务继续。 */
+                if (downloading) {
+                    closeDetailPage();
+                    showToast("已转到后台下载");
+                    return;
+                }
                 if (mode == DetailPage.MODE_INSTALLED) {
                     closeDetailPage();
                     startGame(id);
                     return;
                 }
-                if (!downloading) startDetailDownload(id);
+                startDetailDownload(id);
+                break;
+            case DetailPage.CELL_CANCEL_DOWNLOAD:
+                if (downloading) cancelDetailDownload(id);
                 break;
             case DetailPage.CELL_OPEN:
                 closeDetailPage();
@@ -2198,9 +2398,10 @@ public final class ArcadeView extends View {
             int dy = keyCode == KeyEvent.KEYCODE_DPAD_UP ? -1 : (keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : 0);
             String id = detailGameId;
             int mode = detailModeOf(id);
+            boolean downloading = detailDownloading(id);
             boolean hasRemove = detailHasRemove(id, mode);
-            boolean hasOpen = mode == DetailPage.MODE_UPDATE;
-            int next = DetailPage.moveCell(detailCell, dx, dy, hasRemove, hasOpen);
+            boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
+            int next = DetailPage.moveCell(detailCell, dx, dy, hasRemove, hasOpen, downloading);
             if (next != detailCell) detailRemoveConfirm = false;
             detailCell = next;
             invalidate();
@@ -2219,9 +2420,10 @@ public final class ArcadeView extends View {
         float bx = x / BOARD_TO_DESIGN, by = y / BOARD_TO_DESIGN;
         String id = detailGameId;
         int mode = detailModeOf(id);
+        boolean downloading = detailDownloading(id);
         boolean hasRemove = detailHasRemove(id, mode);
-        boolean hasOpen = mode == DetailPage.MODE_UPDATE;
-        int hit = DetailPage.cellAt(DETAIL_PANEL_X, DETAIL_PANEL_Y, bx, by, hasRemove, hasOpen);
+        boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
+        int hit = DetailPage.cellAt(DETAIL_PANEL_X, DETAIL_PANEL_Y, bx, by, hasRemove, hasOpen, downloading);
         if (hit >= 0) {
             detailCell = hit;
             detailActivateCell();
@@ -2239,8 +2441,8 @@ public final class ArcadeView extends View {
         boolean downloading = detailDownloading(id);
         int percent = detailPercent(id);
         boolean hasRemove = detailHasRemove(id, mode);
-        boolean hasOpen = mode == DetailPage.MODE_UPDATE;
-        if (!DetailPage.cellVisible(detailCell, hasRemove, hasOpen)) detailCell = DetailPage.CELL_PRIMARY;
+        boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
+        if (!DetailPage.cellVisible(detailCell, hasRemove, hasOpen, downloading)) detailCell = DetailPage.CELL_PRIMARY;
 
         c.drawColor(Colors.BG_BASE);
         UiTokens.TypeToken titleType = UiTokens.Type.TV_HEADLINE_L;
@@ -2266,10 +2468,46 @@ public final class ArcadeView extends View {
         p.setColor(UiTokens.fallbackPlate(name));
         c.drawRoundRect(hx, hy, hx + hw, hy + hh, hr, hr, p);
 
+        android.graphics.Bitmap coverArt = marketCoverBitmap(id);
+        if (coverArt != null) {
+            /* 0.5.2.7：详情页有背景图优先铺图，不套 icon 色块；底部加柔和暗渐变保证标题/副标题可读。 */
+            drawBitmapInRoundRect(c, coverArt, hx, hy, hw, hh, hr, true);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new android.graphics.LinearGradient(0f, hy + hh * 0.40f, 0f, hy + hh,
+                    new int[]{alpha(0xFF000000, 0f), alpha(0xFF000000, 78f)}, null,
+                    android.graphics.Shader.TileMode.CLAMP));
+            c.drawRoundRect(hx, hy, hx + hw, hy + hh, hr, hr, p);
+            p.setShader(null);
+            float tx = hx + 40f * BOARD_TO_DESIGN;
+            float maxTw = hw - 80f * BOARD_TO_DESIGN;
+            UiTokens.TypeToken nameType = UiTokens.Type.TV_HEADLINE_L;
+            text(c, fitTextTypeface(name, nameType, maxTw), tx,
+                    nameType.baseline(hy + hh - 150f * BOARD_TO_DESIGN), nameType, Colors.TEXT_PRIMARY, 700);
+            UiTokens.TypeToken subType = UiTokens.Type.TV_BODY_S;
+            String sub = cardSubtitle(id);
+            if (sub == null || sub.isEmpty()) sub = mode == DetailPage.MODE_DOWNLOAD ? "市场内容" : "已加入「我的」";
+            text(c, fitTextTypeface(sub, subType, maxTw), tx,
+                    subType.baseline(hy + hh - 96f * BOARD_TO_DESIGN), subType, Colors.TEXT_PRIMARY, 400);
+            int dotColor = downloadingLabel(id, mode).startsWith("下载中") ? Colors.BRAND_PRIMARY
+                    : (mode == DetailPage.MODE_DOWNLOAD ? Colors.TEXT_MUTED
+                    : (mode == DetailPage.MODE_UPDATE ? Colors.BRAND_ACCENT : Colors.STATUS_SUCCESS));
+            float dotY = hy + hh - 46f * BOARD_TO_DESIGN;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(dotColor);
+            c.drawCircle(tx + 8f * BOARD_TO_DESIGN, dotY, 8f * BOARD_TO_DESIGN, p);
+            text(c, downloadingLabel(id, mode), tx + 28f * BOARD_TO_DESIGN,
+                    UiTokens.Type.TV_LABEL_M.baseline(dotY - 22f * BOARD_TO_DESIGN),
+                    UiTokens.Type.TV_LABEL_M, Colors.TEXT_PRIMARY, 500);
+            strokeRound(c, hx + 0.5f, hy + 0.5f, hx + hw - 0.5f, hy + hh - 0.5f, hr - 0.5f, 1f,
+                    alpha(Colors.OVERLAY_WHITE, 14f));
+            drawDetailMetaIntroChips(c, id, meta, hx, hw);
+            return;
+        }
+
         /* 168 r36 图标：优先图标资源，缺省回退亮色 + 首字。 */
         float is = 168f * BOARD_TO_DESIGN, ir = 36f * BOARD_TO_DESIGN;
         float ix = hx + 56f * BOARD_TO_DESIGN, iy = hy + (hh - is) / 2f;
-        android.graphics.Bitmap icon = coverBitmap(WebGameModule.iconAsset(id));
+        android.graphics.Bitmap icon = marketIconBitmap(id);
         if (icon != null) {
             drawBitmapInRoundRect(c, icon, ix, iy, is, is, ir, false);
         } else {
@@ -2294,8 +2532,8 @@ public final class ArcadeView extends View {
         text(c, fitTextTypeface(sub, subType, maxTw), tx,
                 subType.baseline(hy + 180f * BOARD_TO_DESIGN), subType, Colors.TEXT_SECONDARY, 400);
         /* Hero 上的状态行 */
-        int dotColor = mode == DetailPage.MODE_DOWNLOAD ? Colors.TEXT_MUTED
-                : (mode == DetailPage.MODE_UPDATE ? Colors.BRAND_ACCENT : Colors.STATUS_SUCCESS);
+        int dotColor = detailDownloading(id) ? Colors.BRAND_PRIMARY : (mode == DetailPage.MODE_DOWNLOAD ? Colors.TEXT_MUTED
+                : (mode == DetailPage.MODE_UPDATE ? Colors.BRAND_ACCENT : Colors.STATUS_SUCCESS));
         float dotY = hy + 290f * BOARD_TO_DESIGN;
         p.setStyle(Paint.Style.FILL);
         p.setColor(dotColor);
@@ -2305,6 +2543,11 @@ public final class ArcadeView extends View {
                 UiTokens.Type.TV_LABEL_M.baseline(dotY - 22f * BOARD_TO_DESIGN),
                 UiTokens.Type.TV_LABEL_M, Colors.TEXT_PRIMARY, 500);
 
+        drawDetailMetaIntroChips(c, id, meta, hx, hw);
+    }
+
+    /** 详情左栏下半部分：元信息行 + 介绍卡 + 输入方式 chips（背景图分支与非图分支共用）。 */
+    private void drawDetailMetaIntroChips(Canvas c, String id, GameMetadata meta, float hx, float hw) {
         /* 元信息行 @y664 */
         long bytes = detailSizeBytes(id);
         StringBuilder metaLine = new StringBuilder("1 人");
@@ -2400,11 +2643,11 @@ public final class ArcadeView extends View {
                     by + (bh - bt.lineHeight()) / 2f + bt.baseline(0f), bt, Colors.BRAND_ACCENT, 600);
         }
 
-        /* 九宫格：格 196×160 r14，列 x=32/244/456、行 y=96/272/448（相对面板） */
+        /* 格 196×160 r14；下载中主键为「后台下载」，其右侧（右中位 456,272）新增「取消下载」 */
         int[] cells = {DetailPage.CELL_FAVORITE, DetailPage.CELL_REMOVE, DetailPage.CELL_CLOSE,
-                DetailPage.CELL_PRIMARY, DetailPage.CELL_OPEN};
+                DetailPage.CELL_PRIMARY, DetailPage.CELL_OPEN, DetailPage.CELL_CANCEL_DOWNLOAD};
         for (int cell : cells) {
-            if (!DetailPage.cellVisible(cell, hasRemove, hasOpen)) continue;
+            if (!DetailPage.cellVisible(cell, hasRemove, hasOpen, downloading)) continue;
             float left = px0 + DetailPage.CELL_X[cell] * BOARD_TO_DESIGN;
             float top = py0 + DetailPage.CELL_Y[cell] * BOARD_TO_DESIGN;
             float w = DetailPage.CELL_W * BOARD_TO_DESIGN, h = DetailPage.CELL_H * BOARD_TO_DESIGN;
@@ -2419,9 +2662,11 @@ public final class ArcadeView extends View {
                 label = DetailPage.CLOSE_LABEL; glyph = "close";
             } else if (cell == DetailPage.CELL_REMOVE) {
                 label = DetailPage.removeLabel(detailRemoveConfirm); glyph = "remove";
+            } else if (cell == DetailPage.CELL_CANCEL_DOWNLOAD) {
+                label = DetailPage.CANCEL_DOWNLOAD_LABEL; glyph = "close";
             } else if (cell == DetailPage.CELL_PRIMARY) {
                 label = DetailPage.primaryLabel(mode, detailLatestVersion(id), percent, downloading);
-                glyph = mode == DetailPage.MODE_INSTALLED ? "play" : "download";
+                glyph = !downloading && mode == DetailPage.MODE_INSTALLED ? "play" : "download";
             } else {
                 label = DetailPage.OPEN_LABEL; glyph = "play";
             }
@@ -2443,7 +2688,8 @@ public final class ArcadeView extends View {
                 strokeRound(c, left, top, left + w, top + h, rad, 1f, Colors.BORDER_OUTLINE);
             }
             int fg = primary ? Colors.BG_BASE
-                    : (cell == DetailPage.CELL_REMOVE ? Colors.STATUS_ERROR : Colors.TEXT_SECONDARY);
+                    : (cell == DetailPage.CELL_REMOVE || cell == DetailPage.CELL_CANCEL_DOWNLOAD
+                            ? Colors.STATUS_ERROR : Colors.TEXT_SECONDARY);
             drawDetailGlyph(c, glyph, left + w / 2f, top + 60f * BOARD_TO_DESIGN,
                     fav && cell == DetailPage.CELL_FAVORITE ? Colors.BRAND_PRIMARY : fg, fav && cell == DetailPage.CELL_FAVORITE);
             UiTokens.TypeToken lt = cell == DetailPage.CELL_PRIMARY && label.length() > 8
@@ -2453,16 +2699,7 @@ public final class ArcadeView extends View {
                     top + (h - lt.lineHeight()) / 2f + lt.baseline(0f) + 38f * BOARD_TO_DESIGN,
                     lt, fg, lt.weight);
         }
-
-        /* 脚注（底部两行，避免超宽） */
-        UiTokens.TypeToken footType = UiTokens.Type.TV_BODY_S;
-        String foot1 = DetailPage.footnote(mode, detailCurrentVersion(id), detailLatestVersion(id));
-        float fx = px0 + 36f * BOARD_TO_DESIGN, maxFw = pw - 72f * BOARD_TO_DESIGN;
-        float footY = py0 + 646f * BOARD_TO_DESIGN;
-        text(c, fitTextTypeface(foot1, footType, maxFw), fx,
-                footType.baseline(footY), footType, Colors.TEXT_MUTED, 400);
-        text(c, fitTextTypeface("按 M 键也可收藏 · Back 返回", footType, maxFw), fx,
-                footType.baseline(footY + 40f * BOARD_TO_DESIGN), footType, Colors.TEXT_MUTED, 400);
+        /* 0.5.2.7 反馈：去掉面板底部「按 M 键也可收藏 / xx 版本提示」等脚注文字，按钮区已自解释。 */
     }
 
     private void drawWrappedDetail(Canvas c, String body, float x, float top, float maxW,
@@ -2718,8 +2955,8 @@ public final class ArcadeView extends View {
     private void drawClock(Canvas c, float right, float baseline) {
         long now=System.currentTimeMillis();
         if(now/60000!=clockMinute){clockMinute=now/60000;clockText=clockFormat.format(new java.util.Date(now));}
-        /* v2 §14.1：时钟走语义字阶 type/tv/body-s（24/36）+ text/tertiary，与搜索按钮右对齐。 */
-        p.setColor(Colors.TEXT_TERTIARY);
+        /* 0.5.2.7 反馈：时钟改走 TV_TITLE_M（32/44）+ text/primary，清晰正常显示。 */
+        p.setColor(Colors.TEXT_PRIMARY);
         p.setTextSize(CLOCK_TYPE.size());
         p.setTypeface(CLOCK_TYPE.typeface());
         c.drawText(clockText, right - p.measureText(clockText), baseline, p);
@@ -2767,6 +3004,7 @@ public final class ArcadeView extends View {
         prefs.edit().putBoolean("phone_pad_on", on).apply();
         syncPadState();
         resetController();
+        showToast(on ? "虚拟按键显示已开启" : "虚拟按键显示已关闭");
         invalidate();
     }
 
@@ -3024,17 +3262,23 @@ public final class ArcadeView extends View {
     private boolean handleControllerKeyDown(int keyCode,KeyEvent event){
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean controllerHandled=controller && gamepadInput.onKeyDown(event);
-        /* 交互协议 4.2 + 6.6：键盘 M / 手柄 X 的 menu 动作。
-           大厅上下文为卡片详情；游戏内未声明 menu 时由框架弹暂停（手柄 X 按约定仅大厅生效）。 */
+        /* C-03 4.1 / 6：menu 与 pause 切割——大厅为卡片详情；游戏内声明 menu 才交应用，
+           未声明 / 手柄 X / 暂停面板可见一律无触发（大厅暂停面板统一由返回键呼出）。 */
         String token=Keymap.tokenFor(InputSpec.of(screen),keyCode,controller);
         if(InputActions.MENU.equals(token)){
-            if(event.getRepeatCount()>0)return true;
-            if(inMenu()){openCardMenu();return true;}
-            if(controller && keyCode==KeyEvent.KEYCODE_BUTTON_X)return true;
-            if(!InputSpec.of(screen).hasAction(InputActions.MENU)){
-                if(!pauseDialog.visible())openPause();
+            int action=MenuKeyPolicy.resolve(InputSpec.of(screen),inMenu(),pauseDialog.visible(),
+                    controller&&keyCode==KeyEvent.KEYCODE_BUTTON_X);
+            if(action==MenuKeyPolicy.HALL_DETAIL){
+                if(event.getRepeatCount()==0)openCardMenu();
                 return true;
             }
+            if(action==MenuKeyPolicy.TO_APP&&dexRuntime.isApp(screen)){
+                if(event.getRepeatCount()>0)return true;
+                long menuNow=SystemClock.uptimeMillis();
+                dexRuntime.onKeyDown(screen,token,menuNow);
+                if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
+            }
+            return true;
         }
         if(dexRuntime.isApp(screen)){
             InputSpec appSpec=InputSpec.of(screen);
@@ -3640,9 +3884,10 @@ public final class ArcadeView extends View {
         if(dexRuntime.isApp(screen)){
             InputSpec appSpec=InputSpec.of(screen);
             String token=Keymap.tokenFor(appSpec,key,controller);
-            /* 与按下同一口径：pause 与未声明的 cancel 归框架（暂停面板 / 返回栈），不给小应用补发抬手。 */
+            /* 与按下同一口径：pause、未声明的 cancel、以及未声明（或面板已开）的 menu 不给小应用补发抬手。 */
             boolean framework=InputActions.PAUSE.equals(token)
-                    ||(InputActions.CANCEL.equals(token)&&!appSpec.hasAction(token));
+                    ||(InputActions.CANCEL.equals(token)&&!appSpec.hasAction(token))
+                    ||(InputActions.MENU.equals(token)&&(pauseDialog.visible()||!appSpec.hasAction(token)));
             if(token!=null&&!framework){
                 handled=dexRuntime.onKeyUp(screen,token,SystemClock.uptimeMillis())||handled;
                 if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
@@ -3775,9 +4020,13 @@ public final class ArcadeView extends View {
         if(detailOpen)return handleDetailTouch(event,x,y);
         if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
         if(inMenu()&&marketPickerOpen){handleMarketPickerTouch(event,x,y);return true;}
-        /* v2 市场页头「市场源」按钮：触摸 / 鼠标点开切换弹层。 */
-        if(inMenu()&&hall.tab()==HallModel.TAB_MARKET&&event.getActionMasked()==MotionEvent.ACTION_DOWN
-                &&marketSourceButtonAt(x,y)){hall.setSourceButtonFocused(true);openMarketPicker();return true;}
+        /* 0.5.2.7：源按钮改为抬手打开弹层并完整吃掉本次 down/up，不落到背后卡片，也不会同手势开关。 */
+        if(inMenu()&&hall.tab()==HallModel.TAB_MARKET&&marketSourceButtonAt(x,y)){
+            int a=event.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN){pointerDown=false;clearCardHold();hall.setSourceButtonFocused(true);invalidate();return true;}
+            if(a==MotionEvent.ACTION_UP){pointerDown=false;hall.setSourceButtonFocused(true);openMarketPicker();return true;}
+            if(a==MotionEvent.ACTION_CANCEL){pointerDown=false;return true;}
+        }
         /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。
            v0.4：虚拟按键直接吃屏幕坐标（与 viewport 无关），不再传 viewport。 */
         if(phonePadVisible()&&virtualPad.handleTouch(event,virtualSink))return true;
@@ -3899,8 +4148,27 @@ public final class ArcadeView extends View {
                     ? onKeyUp(keyCode, event)
                     : onKeyDown(keyCode, event);
         }
-        if (event.getAction() == KeyEvent.ACTION_UP) { invalidate(); return true; }
-        openPause();
+        /* DEX 小应用的菜单别名键（含 KEYCODE_MENU / SETTINGS / TV_CONTENTS_MENU 等）：
+           与 onKeyDown/onKeyUp 的 menu token 同一口径——声明了 menu 才交应用（暂停面板开着不给），
+           未声明一律无触发，不再绕过声明直接弹大厅暂停面板。 */
+        if (dexRuntime.isApp(screen)) {
+            InputSpec appSpec = InputSpec.of(screen);
+            if (pauseDialog.visible() || !appSpec.hasAction(InputActions.MENU)) {
+                invalidate();
+                return true;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                dexRuntime.onKeyUp(screen, InputActions.MENU, now);
+            } else if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                dexRuntime.onKeyDown(screen, InputActions.MENU, now);
+            }
+            if (dexRuntime.blocked(screen)) { hallWarning = dexRuntime.message(screen); exitToHall(); }
+            invalidate();
+            return true;
+        }
+        /* 其余游戏内菜单键同样不弹大厅暂停面板（宿主暂停统一由返回键处理），吃掉防系统菜单。 */
+        invalidate();
         return true;
     }
 

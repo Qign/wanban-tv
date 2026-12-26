@@ -239,7 +239,8 @@ public final class PauseDialog {
 
         /* 标题「游戏已暂停」左上 + 时钟 HH:mm 右上 */
         UiTokens.TypeToken titleType = UiTokens.Type.TV_BODY_L.withWeight(600);
-        UiTokens.TypeToken clockType = UiTokens.Type.TV_BODY_S;
+        /* 0.5.2.7 反馈：面板时钟加大到 32px（与标题同号）并改主文字色，不再用过小的弱化灰字。 */
+        UiTokens.TypeToken clockType = UiTokens.Type.TV_TITLE_M;
         float headBase = titleType.baseline(PANEL_TOP + bp(28f));
         textLeft(c, TITLE, PANEL_LEFT + bp(32f), headBase, titleType, UiTokens.Colors.TEXT_PRIMARY, 600);
         if (clockText == null || clockText.isEmpty()) {
@@ -249,10 +250,12 @@ public final class PauseDialog {
         paint.setTextSize(clockType.size());
         paint.setTypeface(clockType.typeface());
         float cw = paint.measureText(clockText);
-        textLeft(c, clockText, PANEL_LEFT + PANEL_W - bp(32f) - cw, headBase,
-                clockType, UiTokens.Colors.TEXT_TERTIARY, 400);
+        textLeft(c, clockText, PANEL_LEFT + PANEL_W - bp(32f) - cw,
+                clockType.baseline(PANEL_TOP + bp(28f)),
+                clockType, UiTokens.Colors.TEXT_PRIMARY, clockType.weight);
 
-        UiTokens.TypeToken labelType = UiTokens.Type.TV_LABEL_M.withWeight(600);
+        /* 0.5.2.7 反馈：格子按钮文字（返回大厅 / 重新开始等）统一常规体 400，不再加粗。 */
+        UiTokens.TypeToken labelType = UiTokens.Type.TV_BODY_S;
         for (int cell = 0; cell < CELLS; cell++) {
             float left = cellLeft(cell), top = cellTop(cell);
             float rad = bp(CELL_R_B);
@@ -303,7 +306,7 @@ public final class PauseDialog {
             String text = labelOf(cell);
             String shown = fitLabel(text, labelType, CELL_W - bp(16f));
             textCenter(c, shown, cx, labelType.baseline(top + bp(94f)),
-                    labelType, primary ? UiTokens.Colors.BG_BASE : UiTokens.Colors.TEXT_SECONDARY, true);
+                    labelType, primary ? UiTokens.Colors.BG_BASE : UiTokens.Colors.TEXT_SECONDARY, false);
         }
 
         /* 底部操作提示 */

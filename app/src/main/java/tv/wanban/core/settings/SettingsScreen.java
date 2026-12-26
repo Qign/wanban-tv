@@ -90,8 +90,6 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private int focus = SettingsPage.CATEGORY_GENERAL;
     private int category = SettingsPage.CATEGORY_GENERAL;
     private int updateFocus = SettingsPage.DETAIL_FOCUS_CHECK;
-    private String hint = "";
-    private long hintUntil;
 
     /* 弹窗状态 */
     private boolean appEntryPopupOpen;
@@ -359,10 +357,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         }
     }
 
+    /** 0.5.2.7：统一走宿主左下角全局弱提示，不再画会被手机画布裁掉的底部横条。 */
     private void toast(String text) {
-        hint = text == null ? "" : text;
-        hintUntil = SystemClock.uptimeMillis() + 3200L;
-        view.invalidate();
+        view.showToast(text);
     }
 
     /* ---------------- 按键分发 ---------------- */
@@ -729,23 +726,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         refreshSourceList();
         if (screen == SettingsPage.SCREEN_HOME) drawHome(c);
         else drawUpdateDetail(c);
-        drawHint(c);
+        /* 0.5.2.7：提示已改由 ArcadeView 全局左下角弱提示绘制，不再画旧底部横条。 */
         if (appEntryPopupOpen) drawAppEntryPopup(c);
         if (notesPopupOpen) drawNotesPopup(c);
         if (pluginPopupRow >= 0) drawPluginPopup(c);
     }
 
-    private void drawHint(Canvas c) {
-        if (hint == null || hint.isEmpty()) return;
-        if (SystemClock.uptimeMillis() > hintUntil) {
-            hint = "";
-            return;
-        }
-        rect(c, px(ROW_X), px(948f), px(ROW_X + ROW_W), px(1004f),
-                alpha(UiTokens.Colors.BG_OVERLAY, 0xEB), UiTokens.Shape.CARD);
-        textInBox(c, hint, px(ROW_X + 32f), px(948f), px(56f), px(TEXT_BODY),
-                UiTokens.Colors.BRAND_ACCENT, true);
-    }
 
     private void drawHome(Canvas c) {
         textTop(c, SettingsPage.PAGE_HOME_TITLE, HOME_X, HOME_TITLE_TOP, UiTokens.Type.TV_HEADLINE_L, 700);

@@ -148,11 +148,33 @@ public class V054UiRevampTest {
         assertEquals("打开", DetailPage.primaryLabel(DetailPage.MODE_INSTALLED, "1.0", 0, false));
         assertEquals("下载", DetailPage.primaryLabel(DetailPage.MODE_DOWNLOAD, "1.2", 0, false));
         assertEquals("下载更新 1.2", DetailPage.primaryLabel(DetailPage.MODE_UPDATE, "1.2", 0, false));
-        assertEquals("下载中 45%", DetailPage.primaryLabel(DetailPage.MODE_UPDATE, "1.2", 45, true));
+        assertEquals("后台下载", DetailPage.primaryLabel(DetailPage.MODE_UPDATE, "1.2", 45, true));
         assertEquals("已收藏", DetailPage.favoriteLabel(true));
         assertEquals("收藏", DetailPage.favoriteLabel(false));
         assertEquals("确认移除", DetailPage.removeLabel(true));
         assertEquals("移除", DetailPage.removeLabel(false));
+    }
+
+    @Test public void removeButtonReachableFromAllNeighborPaths() {
+        /* 0.5.2.7 回归：遥控器不能卡死在收藏/关闭格到不了右上「移除」 */
+        assertEquals(DetailPage.CELL_REMOVE, DetailPage.moveCell(DetailPage.CELL_FAVORITE, 1, 0, true, false));
+        assertEquals(DetailPage.CELL_FAVORITE, DetailPage.moveCell(DetailPage.CELL_CLOSE, 0, -1, true, false));
+        assertEquals(DetailPage.CELL_REMOVE, DetailPage.moveCell(DetailPage.CELL_PRIMARY, 1, 0, true, false));
+        assertEquals(DetailPage.CELL_CLOSE, DetailPage.moveCell(DetailPage.CELL_OPEN, -1, 0, true, true));
+        assertEquals(DetailPage.CELL_PRIMARY, DetailPage.moveCell(DetailPage.CELL_FAVORITE, 1, 0, false, false));
+    }
+
+    @Test public void detailDownloadingShowsBackgroundAndCancelAtRightMiddle() {
+        assertTrue(DetailPage.cellVisible(DetailPage.CELL_CANCEL_DOWNLOAD, false, false, true));
+        assertFalse(DetailPage.cellVisible(DetailPage.CELL_CANCEL_DOWNLOAD, true, true, false));
+        assertEquals(DetailPage.CELL_CANCEL_DOWNLOAD,
+                DetailPage.moveCell(DetailPage.CELL_PRIMARY, 1, 0, false, false, true));
+        assertEquals(DetailPage.CELL_PRIMARY,
+                DetailPage.moveCell(DetailPage.CELL_CANCEL_DOWNLOAD, -1, 0, false, false, true));
+        assertEquals(DetailPage.CELL_CANCEL_DOWNLOAD,
+                DetailPage.cellAt(1108f, 232f, 1108f + 456f + 20f, 232f + 272f + 20f, false, false, true));
+        assertEquals(-1,
+                DetailPage.cellAt(1108f, 232f, 1108f + 456f + 20f, 232f + 272f + 20f, false, false, false));
     }
 
     @Test public void fr62EntryModesAndInstalledRouting() {

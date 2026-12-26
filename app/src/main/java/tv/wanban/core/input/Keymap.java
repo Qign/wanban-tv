@@ -50,6 +50,10 @@ public final class Keymap {
                 String key = binding.substring(colon + 1).trim().toLowerCase();
                 int code = keyCode(key);
                 if (code < 0) continue;
+                /* 返回键与菜单键的物理键不可被 keymap 改绑给其它 token：back 恒为 cancel
+                   （保证返回兜底入口稳定进大厅暂停），menu 恒为 menu（不绕过未声明不触发的规则）。 */
+                if (code == KeyEvent.KEYCODE_BACK && !InputActions.CANCEL.equals(token)) continue;
+                if (code == KeyEvent.KEYCODE_MENU && !InputActions.MENU.equals(token)) continue;
                 Map<Integer, String> target;
                 Map<Integer, String> overrides;
                 if (DeviceProfile.KEYBOARD.equals(device)) {
