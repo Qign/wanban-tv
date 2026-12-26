@@ -113,21 +113,26 @@ public final class GameCatalog {
      * created.
      */
     private static int[] order;
+    private static java.util.Map<String, Integer> slotById;
     private static int orderSize = -1;
 
     private static int[] order() {
-        java.util.List<GameMetadata> all = GameRegistry.get().all();
-        int n = all.size();
+        int n = GameRegistry.get().size();
         int[] out = new int[n];
-        int cursor = 0;
-        for (int i = 0; i < n && cursor < n; i++) out[cursor++] = i;
+        java.util.Map<String, Integer> byId = new java.util.HashMap<String, Integer>();
+        for (int i = 0; i < n; i++) {
+            out[i] = i;
+            GameMetadata meta = GameRegistry.get().at(i);
+            if (meta != null && meta.id != null) byId.put(meta.id, i);
+        }
+        slotById = byId;
         return out;
     }
 
     /** Cached order, rebuilt whenever the registry size changes. */
-    static int[] orderCache() {
+    static synchronized int[] orderCache() {
         int size = GameRegistry.get().size();
-        if (order == null || orderSize != size) {
+        if (order == null || slotById == null || orderSize != size) {
             order = order();
             orderSize = size;
         }
@@ -135,17 +140,21 @@ public final class GameCatalog {
     }
 
     /** Drops the cached order; called after the online whitelist registers. */
-    public static void invalidate() {
+    public static synchronized void invalidate() {
         order = null;
+        slotById = null;
         orderSize = -1;
     }
 
     /** Number of hall cards; a slot is the position in the registry order. */
     public static int slots() { return orderCache().length; }
 
-    /** The registry entry a hall position shows; the only card data path. */
+    /** The registry entry a hall position shows; the only card data path（O(1) 直取，不复制全表）. */
     public static GameMetadata metaOfSlot(int slot) {
-        return GameRegistry.get().all().get(orderCache()[clampSlot(slot)]);
+        int[] order = orderCache();
+        if (order.length == 0) return null;
+        int index = order[Math.max(0, Math.min(order.length - 1, slot))];
+        return GameRegistry.get().at(index);
     }
 
     /** Game id shown at a hall slot. */
@@ -163,12 +172,10 @@ public final class GameCatalog {
     /** Reverse lookup used by self-check and tests; -1 when the game is not in the hall. */
     public static int slotOfGame(String game) {
         if (game == null) return -1;
-        for (int slot = 0; slot < orderCache().length; slot++)
-            if (game.equals(gameOfSlot(slot))) return slot;
-        return -1;
+        orderCache();
+        Integer slot = slotById == null ? null : slotById.get(game);
+        return slot == null ? -1 : slot;
     }
-
-    private static int clampSlot(int slot) { return Math.max(0, Math.min(orderCache().length - 1, slot)); }
 
     /** 槽位 0 所在列的块左边（供单测与旧接口用；网格排布以 {@code HallModel} 为准）。 */
     public static float cardX(int slot) {

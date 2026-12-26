@@ -362,7 +362,8 @@ public final class ArcadeView extends View {
 
     public ArcadeView(Context context) {
         super(context);
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        /* 0.5.2.8：大厅不再整层开软件渲染层（1080p 全屏 CPU 软绘位图极慢），
+         * 走默认 GPU 硬件加速；焦点光晕改由多层半透明描边绘制。 */
         prefs = context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
         nes = new NesGameModule(context);
         library = RomLibrary.load(context);
@@ -447,7 +448,15 @@ public final class ArcadeView extends View {
         virtualPad.setEnabled(VirtualPadInput.shouldActivate(context));
         television = !VirtualPadInput.shouldActivate(context);
         gamepadPresent = hasPhysicalGamepad();
-        hallWarning = runHallSelfCheck(context);
+        /* 0.5.2.8：自检挪到首帧上屏之后再跑，绝不占启动关键路径。 */
+        hallWarning = "";
+        final Context appContext = getContext();
+        postDelayed(new Runnable() {
+            @Override public void run() {
+                hallWarning = runHallSelfCheck(appContext);
+                invalidate();
+            }
+        }, 1500L);
         /* v0.4.2：每日首次启动检查一次更新（自动检查开关打开时），失败静默不影响大厅。 */
         UpdateCenter.get(context).checkIfDueOnLaunch();
         /* v0.3.0.1：手机手柄服务只建对象不占端口，用户点入口时才真正监听 8765。 */
@@ -600,7 +609,7 @@ public final class ArcadeView extends View {
     }
 
     private void drawMenu(Canvas c) {
-        hallRefresh();
+        ensureHallFresh();
         if (searchOpen) {
             drawSearch(c);
             return;
@@ -1158,9 +1167,22 @@ public final class ArcadeView extends View {
             drawEmptyHint(c, emptyHint);
             return;
         }
+        /* 0.5.2.8：视口裁剪。画布已被 translate(0, -menuScroll) 且裁剪在 [0, MENU_BOTTOM]，
+         * 内容坐标可见区间即 [menuScroll, menuScroll + MENU_BOTTOM]；屏幕外的卡不绘制。
+         * 800+ 条市场里每帧只画约 30 张可见卡，而不是全量 800 张。 */
+        float visTop = menuScroll - 12f;
+        float visBottom = menuScroll + MENU_BOTTOM + 12f;
         for (HallModel.Section s : hall.sections()) {
-            if (s.hasTitle()) drawSectionHead(c, s.title, s.titleY);
-            for (int i = s.start; i < s.start + s.count; i++) drawUnifiedCard(c, i, ids[i]);
+            if (s.hasTitle() && s.titleY + SECTION_TITLE_TYPE.lineHeight() >= visTop
+                    && s.titleY <= visBottom) {
+                drawSectionHead(c, s.title, s.titleY);
+            }
+            for (int i = s.start; i < s.start + s.count; i++) {
+                float top = hall.cardY(i);
+                if (top > visBottom) break;
+                if (top + GameCatalog.ROW_H < visTop) continue;
+                drawUnifiedCard(c, i, ids[i]);
+            }
         }
     }
 
@@ -1215,11 +1237,11 @@ public final class ArcadeView extends View {
         return coverBitmap(WebGameModule.iconAsset(gameId));
     }
 
-    private android.graphics.Bitmap marketCoverBitmap(String gameId) {
+    private android.graphics.Bitmap marketCoverBitmap(String gameId, int maxDim) {
         if (appLibrary != null && gameId != null) {
             SourceIndex.Item it = appLibrary.item(gameId);
             if (it != null && !it.coverUrl.isEmpty()) {
-                android.graphics.Bitmap b = art().bitmap(it.coverUrl, it.coverUrlFallback, 1024);
+                android.graphics.Bitmap b = art().bitmap(it.coverUrl, it.coverUrlFallback, maxDim);
                 if (b != null) return b;
             }
         }
@@ -1232,18 +1254,31 @@ public final class ArcadeView extends View {
         if (meta == null) return;
         String name = meta.name == null ? "" : meta.name;
         float w = GameCatalog.PLATE_W, h = GameCatalog.PLATE_H, r = GameCatalog.PLATE_RADIUS;
-        /* 0.5.2.7 规则：有背景图只铺背景图；无背景图有真 icon 图才画 icon+色块；文字字形/无图走首字色块。 */
-        android.graphics.Bitmap coverArt = marketCoverBitmap(gameId);
+        /* 0.5.2.7 规则：有背景图只铺背景图；无背景图有真 icon 图才画 icon+色块；文字字形/无图走首字色块。
+         * 卡片列表封面按 512 解码即可清晰显示（块宽约 240px），避免解码 1024 大图撑爆内存缓存。 */
+        android.graphics.Bitmap coverArt = marketCoverBitmap(gameId, 512);
         android.graphics.Bitmap ownIcon = coverArt == null ? marketIconBitmap(gameId) : null;
         boolean hasIcon = ownIcon != null;
         int plate = hasIcon ? Colors.CARD_PLATE_NEUTRAL : UiTokens.fallbackPlate(name);
 
-        /* 1) 长条背景块：纯色；焦点带主色光晕（brand @36%）+ 投影。 */
-        if (focus) p.setShadowLayer(20f, 0f, 7f * BOARD_TO_DESIGN, alpha(Colors.BRAND_PRIMARY, 36f));
+        /* 1) 长条背景块：纯色；焦点主色光晕用三层外扩半透明描边实现（硬件加速下无需 setShadowLayer）。 */
+        if (focus) {
+            float[] radii = {18f, 11f, 6f};
+            float[] alphas = {9f, 14f, 20f};
+            p.setStyle(Paint.Style.STROKE);
+            for (int g = 0; g < radii.length; g++) {
+                float sw = radii[g] * BOARD_TO_DESIGN;
+                p.setStrokeWidth(sw);
+                p.setColor(alpha(Colors.BRAND_PRIMARY, alphas[g]));
+                c.drawRoundRect(x - sw / 2f, y - sw / 2f + 3f * BOARD_TO_DESIGN,
+                        x + w + sw / 2f, y + h + sw / 2f + 3f * BOARD_TO_DESIGN,
+                        r + sw / 2f, r + sw / 2f, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
         p.setStyle(Paint.Style.FILL);
         p.setColor(plate);
         c.drawRoundRect(x, y, x + w, y + h, r, r, p);
-        if (focus) p.setShadowLayer(0f, 0f, 0f, 0);
         /* 1px overlay/white @12% 内描边 */
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1f);
@@ -2436,7 +2471,7 @@ public final class ArcadeView extends View {
     private void drawDetail(Canvas c) {
         String id = detailGameId;
         if (id == null) return;
-        hallRefresh();
+        ensureHallFresh();
         int mode = detailModeOf(id);
         boolean downloading = detailDownloading(id);
         int percent = detailPercent(id);
@@ -2468,7 +2503,7 @@ public final class ArcadeView extends View {
         p.setColor(UiTokens.fallbackPlate(name));
         c.drawRoundRect(hx, hy, hx + hw, hy + hh, hr, hr, p);
 
-        android.graphics.Bitmap coverArt = marketCoverBitmap(id);
+        android.graphics.Bitmap coverArt = marketCoverBitmap(id, 1024);
         if (coverArt != null) {
             /* 0.5.2.7：详情页有背景图优先铺图，不套 icon 色块；底部加柔和暗渐变保证标题/副标题可读。 */
             drawBitmapInRoundRect(c, coverArt, hx, hy, hw, hh, hr, true);
@@ -3639,6 +3674,32 @@ public final class ArcadeView extends View {
         return plan.ids;
     }
 
+    private volatile boolean hallDirty = true;
+    private int lastLibSig = -1;
+    private long lastHallRefreshAt;
+
+    private int librarySignature() {
+        return (library == null ? 0 : library.dataVersion()) * 31
+                + (appLibrary == null ? 0 : appLibrary.dataVersion()) * 17
+                + (webAppLibrary == null ? 0 : webAppLibrary.dataVersion());
+    }
+
+    /**
+     * 0.5.2.8：替代原先 drawMenu 每 32ms 一次的无条件 hallRefresh()。
+     * 只在数据确实变化（清单后台解析完成、下载/安装回调 bump dataVersion、主动置脏）
+     * 或下载进行中（约 4fps 刷进度条）时重建大厅布局；平时一帧都不重建。
+     */
+    private void ensureHallFresh() {
+        long now = android.os.SystemClock.uptimeMillis();
+        int sig = librarySignature();
+        boolean downloading = (library != null && library.downloading())
+                || (appLibrary != null && appLibrary.downloading());
+        if (hallDirty || sig != lastLibSig
+                || (downloading && now - lastHallRefreshAt >= 250L)) {
+            hallRefresh();
+        }
+    }
+
     private void hallRefresh() {
         if(hall==null)return;
         hall.setMineIds(hallMineIds());
@@ -3647,6 +3708,9 @@ public final class ArcadeView extends View {
         if(count==0)hall.setCardIndex(0);
         else if(hall.cardIndex()>=count)hall.setCardIndex(count-1);
         selected=hall.cardIndex();
+        hallDirty = false;
+        lastLibSig = librarySignature();
+        lastHallRefreshAt = android.os.SystemClock.uptimeMillis();
     }
 
     private void hallToggleFavorite(String id) {

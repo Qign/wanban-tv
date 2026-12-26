@@ -165,12 +165,14 @@ public class V0402ChangesTest {
         assertFalse("0.5.2.4 已由 0.5.2.5 接续", gradle.contains("appVersionName = \"0.5.2.4\""));
         assertFalse("0.5.2.5 已由 0.5.2.6 接续", gradle.contains("appVersionName = \"0.5.2.5\""));
         assertFalse("0.5.2.6 已由 0.5.2.7 接续", gradle.contains("appVersionName = \"0.5.2.6\""));
-        assertTrue("versionName 升到 0.5.2.7", gradle.contains("appVersionName = \"0.5.2.7\""));
+        assertFalse("0.5.2.7 已由 0.5.2.8 接续", gradle.contains("appVersionName = \"0.5.2.7\""));
+        assertTrue("versionName 升到 0.5.2.8", gradle.contains("appVersionName = \"0.5.2.8\""));
         Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 66", 66, Integer.parseInt(matcher.group(1)));
+        assertEquals("versionCode 升到 67", 67, Integer.parseInt(matcher.group(1)));
         assertFalse("不能残留 64 的 versionCode", gradle.contains("appVersionCode = 64"));
         assertFalse("不能残留 65 的 versionCode", gradle.contains("appVersionCode = 65"));
+        assertFalse("不能残留 66 的 versionCode", gradle.contains("appVersionCode = 66"));
     }
 
     /* ---------------- 工具 ---------------- */

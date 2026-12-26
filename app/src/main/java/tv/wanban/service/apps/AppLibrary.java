@@ -82,12 +82,17 @@ public final class AppLibrary {
 
     /** canonical id → index item. Written on the main thread only. */
     private final Map<String, SourceIndex.Item> entries = new LinkedHashMap<String, SourceIndex.Item>();
+    /** 本机已安装包内 manifest 解析出的条目（仅主线程写），供离线无索引条目时启动回退。 */
+    private final Map<String, SourceIndex.Item> localItems = new HashMap<String, SourceIndex.Item>();
     /** canonical id → installed.json 事实源（active / previous）。主线程读写。 */
     private final Map<String, AppInstallRecord> records = new HashMap<String, AppInstallRecord>();
     private final Map<String, String> errors = new ConcurrentHashMap<String, String>();
     private final Map<String, Job> jobs = new ConcurrentHashMap<String, Job>();
     private volatile View target;
     private volatile String lastIndexText = "";
+    private volatile String lastRemoteText = "";
+    private final java.util.concurrent.atomic.AtomicInteger dataVersion =
+            new java.util.concurrent.atomic.AtomicInteger();
     private volatile InstallHook installHook;
     private volatile boolean checking;
     private volatile String lastCheckError = "";
@@ -111,19 +116,29 @@ public final class AppLibrary {
         this.checkFile = new File(marketDir, "check-result.json");
         this.main = new Handler(Looper.getMainLooper());
         reconcileInstalled();
+        /* 0.5.2.8「先进入，先玩本地的」：本地已装小应用直接用包内 manifest 注册元数据，
+         * 不等市场清单；断网 / 市场源未返回也能在大厅看到并启动。 */
+        registerLocalInstalledMetadata();
         loadCheckResult();
         MarketSources sources = MarketSources.load(this.context);
         this.source = sources.appSource();
         this.cacheFile = source == null ? null : new File(marketDir, source.id + ".json");
         if (source == null) return;
-        if (source.isAsset()) {
-            String text = readAsset(source.assetPath());
-            if (text != null) applyIndex(text);
-        } else if (source.isRemote()) {
-            String cached = readText(cacheFile);
-            if (cached != null) applyIndex(cached);
-            refreshRemote();
-        }
+        /* 0.5.2.8：市场清单读盘与 JSON 解析放后台线程，主线程只提交解析好的结果；
+         * 缓存先于远端提交，远端拿到后再覆盖，避免旧缓存盖新数据。 */
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                String text = source.isAsset() ? readAsset(source.assetPath()) : readText(cacheFile);
+                final SourceIndex parsed = text == null ? null : parseIndex(text);
+                final String cachedText = text;
+                if (parsed != null) {
+                    main.post(new Runnable() {
+                        @Override public void run() { applyIndex(parsed, cachedText, true); }
+                    });
+                }
+                if (source.isRemote()) refreshRemote();
+            }
+        });
     }
 
     public void setTarget(View view) { this.target = view; }
@@ -135,6 +150,9 @@ public final class AppLibrary {
     }
 
     public SourceIndex.Item item(String id) { return id == null ? null : entries.get(id); }
+
+    /** 本机已安装包内 manifest 对应的条目（市场索引缺失时的启动回退）；未安装或解析失败为 null。 */
+    public SourceIndex.Item localItem(String id) { return id == null ? null : localItems.get(id); }
 
     /** Canonical ids of every item currently in the app source, in manifest order. */
     public String[] entryIds() {
@@ -169,7 +187,14 @@ public final class AppLibrary {
      */
     public int state(String id) {
         SourceIndex.Item item = item(id);
-        if (item == null) return HallCardText.MISSING;
+        if (item == null) {
+            /* 清单尚未解析或离线缺条目时，本机已安装目录完整即可玩。 */
+            String active = installedVersion(id);
+            if (active != null && DexInstaller.isInstalled(filesDir, id, active)) {
+                return HallCardText.READY;
+            }
+            return errors.containsKey(id) ? HallCardText.FAILED : HallCardText.MISSING;
+        }
         if (jobs.containsKey(id)) return HallCardText.DOWNLOADING;
         String active = installedVersion(id);
         if (active != null && DexInstaller.isInstalled(filesDir, item.id, active)) {
@@ -202,7 +227,10 @@ public final class AppLibrary {
      */
     public boolean prepare(String id) {
         SourceIndex.Item item = item(id);
-        if (item == null) return false;
+        if (item == null) {
+            String active = installedVersion(id);
+            return active != null && DexInstaller.isInstalled(filesDir, id, active);
+        }
         int st = state(id);
         if (st == HallCardText.READY || st == HallCardText.UPDATABLE) return true;
         if (jobs.containsKey(id)) return false;
@@ -247,14 +275,14 @@ public final class AppLibrary {
 
     /** 移除小应用：删包目录、所有版本、存档与数据目录（卸载才清存档，更新不走这里）。 */
     public boolean remove(String id) {
-        SourceIndex.Item item = item(id);
-        if (item == null) return false;
+        if (id == null) return false;
         Job job = jobs.get(id);
         if (job != null) job.cancelled = true;
         errors.remove(id);
-        records.remove(item.id);
-        boolean deleted = DexInstaller.deleteApp(filesDir, item.id);
-        AppDataStore.clear(context, item.id);
+        records.remove(id);
+        localItems.remove(id);
+        boolean deleted = DexInstaller.deleteApp(filesDir, id);
+        AppDataStore.clear(context, id);
         refresh();
         return deleted;
     }
@@ -281,13 +309,14 @@ public final class AppLibrary {
         pool.execute(new Runnable() {
             @Override public void run() {
                 final String text = httpGetText(url);
-                if (text != null) writeText(cacheFile, text);
+                final SourceIndex parsed = text == null ? null : parseIndex(text);
+                if (text != null && parsed != null) writeText(cacheFile, text);
                 main.post(new Runnable() {
                     @Override public void run() {
-                        if (text == null) {
+                        if (text == null || parsed == null) {
                             completeCheck("网络不可用");
                         } else {
-                            applyIndex(text);
+                            applyIndex(parsed, text, false);
                             completeCheck("");
                         }
                     }
@@ -379,6 +408,25 @@ public final class AppLibrary {
                         rec == null ? "" : rec.sourceId, rec == null ? 0L : rec.installedAt);
                 records.put(id, healed);
                 writeText(DexInstaller.recordFile(filesDir, id), healed.toJson());
+            }
+        }
+    }
+
+    /** 用本机已安装目录里的 manifest.json 注册元数据；幂等，市场清单后到会原地更新版本信息。 */
+    private void registerLocalInstalledMetadata() {
+        for (Map.Entry<String, AppInstallRecord> row : records.entrySet()) {
+            String id = row.getKey();
+            if (id == null || GameRegistry.get().find(id) != null) continue;
+            String active = row.getValue().active;
+            if (active == null || active.isEmpty()) continue;
+            String text = readText(new File(DexInstaller.appDir(filesDir, id, active), "manifest.json"));
+            if (text == null) continue;
+            try {
+                SourceIndex.Item pkg = SourceIndex.parsePackageItem(text);
+                localItems.put(id, pkg);
+                ensureMetadata(id, pkg);
+            } catch (Exception bad) {
+                Log.w(TAG, "local package manifest ignored: " + id + " " + bad.getMessage());
             }
         }
     }
@@ -477,6 +525,7 @@ public final class AppLibrary {
      * → 清理旧版本（只留 active + previous）→ 通知大厅 evict 旧实例。
      */
     private void applyInstalled(SourceIndex.Item item, Job job) {
+        localItems.put(item.id, item);
         AppDataStore.commit(context, item.id);
         String previous = null;
         if (job.updating && job.previous != null && !item.version.equals(job.previous)) {
@@ -570,26 +619,35 @@ public final class AppLibrary {
             @Override public void run() {
                 String text = httpGetText(url);
                 if (text == null || text.equals(lastIndexText)) return;
+                final SourceIndex parsed = parseIndex(text);
+                if (parsed == null) return;
                 writeText(cacheFile, text);
                 main.post(new Runnable() {
-                    @Override public void run() { applyIndex(text); }
+                    @Override public void run() { applyIndex(parsed, text, false); }
                 });
             }
         });
     }
 
-    /** Main thread. Registers new items; skips downgrades and incompatible SDK versions. */
-    private void applyIndex(String text) {
-        if (text == null || text.trim().isEmpty()) return;
-        SourceIndex index;
+    /** 后台线程：只解析 JSON，不碰大厅注册表与界面状态。 */
+    private SourceIndex parseIndex(String text) {
+        if (text == null || text.trim().isEmpty()) return null;
         try {
-            index = SourceIndex.parseSource(text, source.id);
+            return SourceIndex.parseSource(text, source.id);
         } catch (Exception error) {
             Log.e(TAG, "index rejected: " + error.getMessage());
-            return;
+            return null;
         }
+    }
+
+    /** Main thread. Registers new items; skips downgrades and incompatible SDK versions. */
+    private void applyIndex(SourceIndex index, String text, boolean fromCache) {
+        if (index == null || text == null) return;
+        if (fromCache && !lastRemoteText.isEmpty()) return;
+        if (text.equals(lastIndexText)) return;
         for (String warning : index.warnings) Log.w(TAG, "index: " + warning);
         lastIndexText = text;
+        if (!fromCache) lastRemoteText = text;
         Map<String, SourceIndex.Item> next = new LinkedHashMap<String, SourceIndex.Item>();
         for (SourceIndex.Item item : index.items) {
             if (item.apiVersion > SourceIndex.HOST_SDK_VERSION) continue;
@@ -603,6 +661,10 @@ public final class AppLibrary {
         GameCatalog.invalidate();
         refresh();
     }
+
+    public int dataVersion() { return dataVersion.get(); }
+
+    public boolean downloading() { return !jobs.isEmpty(); }
 
     private void ensureMetadata(String id, SourceIndex.Item item) {
         if (GameRegistry.get().find(id) != null) return;
@@ -748,6 +810,7 @@ public final class AppLibrary {
     }
 
     private void refresh() {
+        dataVersion.incrementAndGet();
         View view = target;
         if (view != null) view.postInvalidate();
     }

@@ -6,8 +6,8 @@ plugins {
 }
 
 // Single source of truth for the version: the manifest and the APK file name both use it.
-val appVersionName = "0.5.2.7"
-val appVersionCode = 66
+val appVersionName = "0.5.2.8"
+val appVersionCode = 67
 
 // v0.2.5.1: 鍥哄畾闀挎湡绛惧悕銆俴eystore/ 閲屾斁涓€鎶婁笉浼氭崲鐨?key锛宒ebug 涓?release 鍏辩敤瀹冿紝
 // 杩欐牱浠ュ悗瑕嗙洊瀹夎涓嶄細鍥犱负绛惧悕鍙樺寲鑰屼涪鏁版嵁锛堟湰鍦?ROM銆佹渶楂樺垎銆佹敹钘忛兘鐣欏湪 data 鐩綍锛夈€?

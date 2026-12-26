@@ -25,6 +25,9 @@ public final class RomEntry {
     /** Filled lazily once the file is on disk. */
     public NesHeader header = NesHeader.NONE;
     boolean probed;
+    /** 0.5.2.8：磁盘 ready 状态短时缓存（500ms），避免每帧对每个可见 ROM 做文件系统 stat。 */
+    volatile long readyCheckAt;
+    volatile boolean readyCached;
 
     /** v0.2.5.9: 老调用点保持 6 参，说明留空、不标遥控器可玩。 */
     public RomEntry(String slug, String name, String file, long bytes, String type, int year) {

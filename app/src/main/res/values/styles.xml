@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 0.5.2.8：启动窗口底色直接用大厅同款深底 #0A0C11，替代系统 Material 默认深灰底。
+         冷启动即便后台初始化或首帧绘制略慢，用户看到的也是与大厅一致的深色界面而非灰屏。 -->
+    <style name="Theme.Wanban" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0A0C11</item>
+    </style>
+</resources>

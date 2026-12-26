@@ -50,18 +50,32 @@ public final class WebAppLibrary {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private volatile View target;
     private volatile String lastText = "";
+    private volatile String lastRemoteText = "";
+    private final java.util.concurrent.atomic.AtomicInteger dataVersion =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     private WebAppLibrary(Context context) {
         this.context = context.getApplicationContext() == null
                 ? context : context.getApplicationContext();
         this.cacheFile = new File(new File(this.context.getFilesDir(), "market"), "webapps.json");
         this.main = new Handler(Looper.getMainLooper());
-        String cached = readText(cacheFile);
-        if (cached != null) install(cached);
-        refreshRemote();
+        /* 0.5.2.8：缓存读盘挪后台，首帧不等在线网页应用清单；22 号离线 H5 首帧即可玩。 */
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                final String cached = readText(cacheFile);
+                if (cached != null) {
+                    main.post(new Runnable() {
+                        @Override public void run() { install(cached, true); }
+                    });
+                }
+                refreshRemote();
+            }
+        });
     }
 
     public void setTarget(View view) { this.target = view; }
+
+    public int dataVersion() { return dataVersion.get(); }
 
     private void refreshRemote() {
         pool.execute(new Runnable() {
@@ -70,20 +84,23 @@ public final class WebAppLibrary {
                 if (text == null || text.equals(lastText)) return;
                 writeText(cacheFile, text);
                 main.post(new Runnable() {
-                    @Override public void run() { install(text); }
+                    @Override public void run() { install(text, false); }
                 });
             }
         });
     }
 
-    /** 解析并安装清单；任何坏条目只跳过自身，整份拒绝时保留旧缓存状态。 */
-    private void install(String text) {
+    /** 主线程解析并安装清单；任何坏条目只跳过自身，整份拒绝时保留旧缓存状态。 */
+    private void install(String text, boolean fromCache) {
         if (text == null || text.trim().isEmpty() || text.equals(lastText)) return;
+        if (fromCache && !lastRemoteText.isEmpty()) return;
         List<String> warnings = new ArrayList<String>();
         try {
             int installed = WebAppConfig.install(text, warnings);
             for (String warning : warnings) Log.w(TAG, "webapps: " + warning);
             lastText = text;
+            if (!fromCache) lastRemoteText = text;
+            dataVersion.incrementAndGet();
             Log.i(TAG, "webapps installed: " + installed);
             View view = target;
             if (view != null) view.postInvalidate();

@@ -112,8 +112,11 @@ public final class MarketSources {
         return null;
     }
 
-    /** Reads the bundled registry; never throws (an absent/corrupt file yields an empty list). */
-    public static MarketSources load(Context context) {
+    private static MarketSources cached;
+
+    /** Reads the bundled registry once per process; never throws (an absent/corrupt file yields an empty list). */
+    public static synchronized MarketSources load(Context context) {
+        if (cached != null) return cached;
         try {
             InputStream in = context.getAssets().open(ASSET_PATH);
             try {
@@ -121,14 +124,15 @@ public final class MarketSources {
                 byte[] buffer = new byte[4096];
                 int got;
                 while ((got = in.read(buffer)) > 0) out.write(buffer, 0, got);
-                return parse(new String(out.toByteArray(), StandardCharsets.UTF_8), new ArrayList<String>());
+                cached = parse(new String(out.toByteArray(), StandardCharsets.UTF_8), new ArrayList<String>());
             } finally {
                 in.close();
             }
         } catch (Exception error) {
             Log.e(TAG, "sources.json unreadable: " + error);
-            return new MarketSources(new ArrayList<Source>());
+            cached = new MarketSources(new ArrayList<Source>());
         }
+        return cached;
     }
 
     /**

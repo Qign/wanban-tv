@@ -21,8 +21,9 @@ import java.util.concurrent.Executors;
 /**
  * 0.5.2.7 小应用图标 / 封面图加载器：内存 LruCache + files/market/art 磁盘缓存 + 后台拉取。
  *
- * <p>渲染线程只读内存或本地磁盘（带采样压缩），未命中时触发后台 HTTP 下载（加速地址失败回退直连），
- * 下完后回调主线程刷新界面。下载失败进入 30 秒冷却，避免每帧重复打网络请求。
+ * <p>0.5.2.8：渲染线程<b>只读内存缓存</b>；内存未命中（即便磁盘已有缓存文件）一律丢后台线程解码，
+ * 解码完写入内存缓存并回调主线程刷新，彻底消除主线程同步 BitmapFactory 解码造成的滚动卡顿。
+ * 下载失败进入 30 秒冷却，避免每帧重复打网络请求。
  */
 public final class AppArtwork {
     private static final long FAIL_RETRY_MS = 30_000L;
@@ -30,7 +31,7 @@ public final class AppArtwork {
     private static final String UA = "WanbanTV-Artwork/1.0";
 
     private final File dir;
-    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(32 * 1024 * 1024) {
+    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(40 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap value) {
             return value == null ? 0 : value.getByteCount();
         }
@@ -51,8 +52,8 @@ public final class AppArtwork {
     public void setOnImageReady(Runnable onImageReady) { this.onImageReady = onImageReady; }
 
     /**
-     * 同步返回已就绪位图；尚未就绪时触发后台下载并返回 null（调用方先画回退色块，下完自动刷新）。
-     * @param maxDim 解码最长边目标像素（图标 256、封面 1024）
+     * 只同步读内存缓存；未命中时触发后台读盘解码或下载并返回 null（调用方先画回退色块，就绪后自动刷新）。
+     * @param maxDim 解码最长边目标像素（图标 256、列表封面 512、详情封面 1024）
      */
     public Bitmap bitmap(String url, String fallbackUrl, int maxDim) {
         if (url == null || url.isEmpty()) return null;
@@ -60,46 +61,48 @@ public final class AppArtwork {
         String memKey = file.getAbsolutePath() + "@" + maxDim;
         Bitmap cached = memory.get(memKey);
         if (cached != null && !cached.isRecycled()) return cached;
-
-        if (file.isFile()) {
-            Bitmap decoded = decodeSampled(file, maxDim);
-            if (decoded != null) {
-                memory.put(memKey, decoded);
-                return decoded;
-            }
-            // 半截或损坏的缓存文件清掉，触发重新拉取
-            //noinspection ResultOfMethodCallIgnored
-            file.delete();
-        }
         enqueue(url, fallbackUrl, file, memKey, maxDim);
         return null;
     }
 
-    private void enqueue(String url, String fallbackUrl, File file, String memKey, int maxDim) {
-        String flightKey = file.getAbsolutePath() + "@" + maxDim;
+    private void enqueue(final String url, final String fallbackUrl, final File file,
+                         final String memKey, final int maxDim) {
+        final String flightKey = memKey;
         if (!inFlight.add(flightKey)) return;
-        Long lastFail = failedAt.get(flightKey);
-        long now = System.currentTimeMillis();
-        if (lastFail != null && now - lastFail.longValue() < FAIL_RETRY_MS) {
-            inFlight.remove(flightKey);
-            return;
-        }
         pool.execute(new Runnable() {
             @Override public void run() {
-                boolean ok = download(url, file);
-                if (!ok && fallbackUrl != null && !fallbackUrl.isEmpty() && !fallbackUrl.equals(url)) {
-                    ok = download(fallbackUrl, file);
+                Bitmap bmp = null;
+                /* 1) 磁盘已有缓存文件：后台解码，不进网络冷却判断。 */
+                if (file.isFile()) {
+                    bmp = decodeSampled(file, maxDim);
+                    if (bmp == null) {
+                        // 半截或损坏的缓存文件清掉，触发重新拉取
+                        //noinspection ResultOfMethodCallIgnored
+                        file.delete();
+                    }
+                }
+                /* 2) 磁盘没有或损坏：冷却期内跳过网络，否则后台下载后再解码。 */
+                if (bmp == null) {
+                    Long lastFail = failedAt.get(flightKey);
+                    long now = System.currentTimeMillis();
+                    boolean inCooldown = lastFail != null && now - lastFail.longValue() < FAIL_RETRY_MS;
+                    if (!inCooldown) {
+                        boolean ok = download(url, file);
+                        if (!ok && fallbackUrl != null && !fallbackUrl.isEmpty() && !fallbackUrl.equals(url)) {
+                            ok = download(fallbackUrl, file);
+                        }
+                        if (ok) {
+                            failedAt.remove(flightKey);
+                            bmp = decodeSampled(file, maxDim);
+                        }
+                    }
+                    if (bmp == null) failedAt.put(flightKey, System.currentTimeMillis());
                 }
                 inFlight.remove(flightKey);
-                if (ok) {
-                    failedAt.remove(flightKey);
-                    // 后台预解码放进内存缓存，主线程下一帧直接可用
-                    Bitmap bmp = decodeSampled(file, maxDim);
-                    if (bmp != null) memory.put(memKey, bmp);
+                if (bmp != null) {
+                    memory.put(memKey, bmp);
                     Runnable cb = onImageReady;
                     if (cb != null) main.post(cb);
-                } else {
-                    failedAt.put(flightKey, System.currentTimeMillis());
                 }
             }
         });

@@ -79,41 +79,44 @@ public class V0268ChangesTest {
     }
 
     @Test public void focusFirstRowKeepsTheColumn() {
-        /* 收藏 9/16 占满第一行两格，其余 13 张排下面。 */
+        /* 收藏占第一行两格，其余 13 张排在后面的节；即便滑到最后一节深处，也回「页面第一行」。 */
         HallModel model = hall("tv.wanban.web.dino,tv.wanban.web.gamesontv",
                 new String[] {"tv.wanban.web.dino", "tv.wanban.web.gamesontv",
                         "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12", "a13"});
-        model.setCardIndex(13);
+
+        /* 1) 页面第一行放得下该列：列号严格保持。 */
+        model.setCardIndex(3);
         int column = model.displayColumn(model.cardIndex());
-        HallModel.Section sec = null;
-        for (int i = 0; i < model.sectionCount(); i++) {
-            HallModel.Section s = model.section(i);
-            if (13 >= s.start && 13 < s.start + s.count) sec = s;
-        }
-        assertTrue("前置条件：能找到焦点所在节", sec != null);
-        assertTrue("前置条件：焦点不在本节第一行", 13 - sec.start >= 6);
-
+        assertTrue("前置条件：焦点避开页面第一行", model.displayRow(model.cardIndex()) > 0);
         model.focusFirstRow();
-
-        /* v2：回顶落到「所在节」的第一行，列沿用回顶前那一列。 */
+        assertEquals("回到页面第一行", 0, model.displayRow(model.cardIndex()));
         assertEquals("列沿用回顶前那一列", column, model.displayColumn(model.cardIndex()));
-        assertEquals("落在本节第一行同一列", sec.start + column, model.cardIndex());
+        assertEquals("落在页面第一行同一列", 0 + column, model.cardIndex());
+
+        /* 2) 滑进后面很深的节（模拟市场「其他」深处）：也回页面第一行，不留在后面那节。 */
+        model.setCardIndex(13);
+        assertTrue("前置条件：焦点在后面节深处", model.cardIndex() >= 10);
+        model.focusFirstRow();
+        assertEquals("深层返回也回页面第一行", 0, model.displayRow(model.cardIndex()));
+        assertEquals("第一行只有两格时夹紧到该行末张", 1, model.cardIndex());
     }
 
     @Test public void focusFirstRowFallsBackWhenTheColumnIsEmpty() {
-        /* 收藏只有 1 张 → 第一行只有第 0 列，其余列是空位。 */
+        /* 第一行只有 1 张 → 第一行只有第 0 列，其余列是空位。 */
         HallModel model = hall("tv.wanban.web.dino",
                 new String[] {"tv.wanban.web.dino",
                         "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11"});
         model.setCardIndex(5);
         int col = model.displayColumn(model.cardIndex());
-        assertTrue("前置条件：焦点避开第一行", model.displayRow(model.cardIndex()) > 0);
+        assertTrue("前置条件：焦点避开页面第一行", model.displayRow(model.cardIndex()) > 0);
+        assertEquals(4, col);
 
         model.focusFirstRow();
 
-        /* v2：「全部」第一行 6 个位置都放得下，回顶保持列号落在本节第一行。 */
-        assertEquals("列不变", col, model.displayColumn(model.cardIndex()));
-        assertEquals("落在本节第一行", 1 + col, model.cardIndex());
+        /* 0.5.2.8：回「页面第一行」；该列在第一行是空位时退到第一行最后一张（第 0 列）。 */
+        assertEquals("退到第一行第 0 列", 0, model.cardIndex());
+        assertEquals("落在页面第一行", 0, model.displayRow(model.cardIndex()));
+        assertEquals("列夹紧到第一行有效列", 0, model.displayColumn(model.cardIndex()));
     }
 
     @Test public void focusResetDoesNotStealTheTabFocusRule() {

@@ -1,6 +1,7 @@
 package tv.wanban.sdk;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,11 +30,14 @@ public final class GameRegistry {
     private static GameRegistry instance;
 
     private final List<GameMetadata> games = new ArrayList<>();
+    /* 0.5.2.8：800+ 市场源下线性 find / upsert 会退化成 O(N²)，这里用 id 索引做到 O(1)。 */
+    private final Map<String, GameMetadata> byId = new HashMap<>();
+    private final Map<String, Integer> indexById = new HashMap<>();
     private final Map<String, Factory> modules = new LinkedHashMap<>();
     /* 交互协议步骤 1：每款内容的 input 声明值对象；旧 GameMetadata 注册时自动派生。 */
     private final Map<String, InputSpec> specs = new LinkedHashMap<>();
 
-    public static GameRegistry get() {
+    public static synchronized GameRegistry get() {
         if (instance == null) {
             GameRegistry registry = new GameRegistry();
             registry.registerBuiltIns();
@@ -46,10 +50,19 @@ public final class GameRegistry {
         return register(metadata, InputSpec.fromMetadata(metadata));
     }
 
-    /** 注册内容及其 {@code input} 声明；声明为空时按旧字段自动派生。 */
-    public GameMetadata register(GameMetadata metadata, InputSpec input) {
-        games.add(metadata);
-        specs.put(metadata.id, input == null ? InputSpec.fromMetadata(metadata) : input);
+    /** 注册内容及其 {@code input} 声明；声明为空时按旧字段自动派生。同 id 原地替换，不重复追加。 */
+    public synchronized GameMetadata register(GameMetadata metadata, InputSpec input) {
+        if (metadata == null || metadata.id == null) return null;
+        InputSpec spec = input == null ? InputSpec.fromMetadata(metadata) : input;
+        Integer at = indexById.get(metadata.id);
+        if (at != null) {
+            games.set(at, metadata);
+        } else {
+            indexById.put(metadata.id, games.size());
+            games.add(metadata);
+        }
+        byId.put(metadata.id, metadata);
+        specs.put(metadata.id, spec);
         return metadata;
     }
 
@@ -58,45 +71,39 @@ public final class GameRegistry {
      * 输入声明，不改变大厅顺序；新 id 则追加。
      */
     public GameMetadata upsert(GameMetadata metadata, InputSpec input) {
-        if (metadata == null || metadata.id == null) return null;
-        InputSpec spec = input == null ? InputSpec.fromMetadata(metadata) : input;
-        for (int i = 0; i < games.size(); i++) {
-            if (metadata.id.equals(games.get(i).id)) {
-                games.set(i, metadata);
-                specs.put(metadata.id, spec);
-                return metadata;
-            }
-        }
-        return register(metadata, spec);
+        return register(metadata, input);
     }
 
     /** 某款内容的输入声明；未注册返回 null。 */
-    public InputSpec spec(String id) { return id == null ? null : specs.get(id); }
+    public synchronized InputSpec spec(String id) { return id == null ? null : specs.get(id); }
 
     /** Registration port reserved for the L2 engine; nothing dispatches to it before A3. */
-    public void register(String key, Factory factory) { modules.put(key, factory); }
+    public synchronized void register(String key, Factory factory) { modules.put(key, factory); }
 
-    public GameModule create(String key) {
+    public synchronized GameModule create(String key) {
         Factory factory = modules.get(key);
         return factory == null ? null : factory.create();
     }
 
-    public List<String> moduleKeys() { return new ArrayList<>(modules.keySet()); }
+    public synchronized List<String> moduleKeys() { return new ArrayList<>(modules.keySet()); }
 
-    public GameMetadata find(String id) {
-        if (id == null) return null;
-        for (int i = 0; i < games.size(); i++) if (id.equals(games.get(i).id)) return games.get(i);
-        return null;
+    public synchronized GameMetadata find(String id) {
+        return id == null ? null : byId.get(id);
     }
 
-    public GameMetadata byName(String name) {
+    public synchronized GameMetadata byName(String name) {
         for (int i = 0; i < games.size(); i++) if (games.get(i).name.equals(name)) return games.get(i);
         return null;
     }
 
-    public List<GameMetadata> all() { return new ArrayList<>(games); }
+    public synchronized List<GameMetadata> all() { return new ArrayList<>(games); }
 
-    public int size() { return games.size(); }
+    /** 按注册顺序直接取下标处的条目，不复制整表（供大厅槽位映射逐帧使用）。 */
+    public synchronized GameMetadata at(int index) {
+        return index >= 0 && index < games.size() ? games.get(index) : null;
+    }
+
+    public synchronized int size() { return games.size(); }
 
     private void registerBuiltIns() {
         final int RM = GameMetadata.DEV_REMOTE, KB = GameMetadata.DEV_KEYBOARD;

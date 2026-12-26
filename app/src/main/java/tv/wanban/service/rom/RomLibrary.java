@@ -72,6 +72,15 @@ public final class RomLibrary {
     private volatile String proxy = "";
     private boolean accelerator;
     private volatile String lastIndexText = "";
+    private volatile String lastRemoteText = "";
+    private final java.util.concurrent.atomic.AtomicInteger dataVersion =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    private static final class ParsedIndex {
+        String repo, base, proxy;
+        Map<String, RomEntry> entries;
+        java.util.List<GameMetadata> metas;
+    }
 
     private RomLibrary(Context context) {
         Context app = context.getApplicationContext();
@@ -83,15 +92,25 @@ public final class RomLibrary {
         this.accelerator = prefs.getBoolean(KEY_ACCELERATOR, true);
         this.source = MarketSources.load(this.context).fcSource();
         if (source == null) return;
-        if (source.isAsset()) {
-            String text = readAsset(source.assetPath());
-            if (text != null) applyIndex(text);
-        } else if (source.isRemote()) {
-            String cached = readText(cacheFile);
-            if (cached != null) applyIndex(cached);
-            refreshRemote();
-        }
+        /* 0.5.2.8「先进入，先玩本地的」：fc-rom.json（800+ 条、约 200KB）不在主线程同步解析。
+         * 后台读缓存并解析成对象后 post 回主线程轻量提交，随后再拉远端；断网时最多只显示
+         * 本地已装小应用与内置离线内容，已下载 ROM 在缓存解析提交后立即出现在「我的」。 */
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                String text = source.isAsset() ? readAsset(source.assetPath()) : readText(cacheFile);
+                final String cachedText = text;
+                final ParsedIndex parsed = parseIndex(cachedText);
+                if (parsed != null) {
+                    main.post(new Runnable() {
+                        @Override public void run() { commitIndex(parsed, cachedText, true); }
+                    });
+                }
+                if (source.isRemote()) refreshRemote();
+            }
+        });
     }
+
+    public int dataVersion() { return dataVersion.get(); }
 
     public static synchronized RomLibrary load(Context context) {
         if (instance == null) instance = new RomLibrary(context);
@@ -133,12 +152,12 @@ public final class RomLibrary {
     boolean accelerator() { return accelerator; }
 
     /**
-     * 解析并整表替换 FC 白名单（缓存或远端拉取到的 {@code fc-rom.json}）。
-     * 坏 JSON 整份拒绝、保留旧表；条目重复 slug 只认第一条；注册元数据用 upsert，
-     * 刷新时原地更新而不在大厅重复追加。
+     * 后台线程解析 {@code fc-rom.json} 并预建元数据，不碰注册表与 UI 状态。
+     * 坏 JSON 整份拒绝、返回 null（调用方保留旧表）；重复 slug 只认第一条。
      */
-    private void applyIndex(String text) {
-        if (text == null || text.trim().isEmpty() || text.equals(lastIndexText)) return;
+    private ParsedIndex parseIndex(String text) {
+        if (text == null || text.trim().isEmpty()) return null;
+        ParsedIndex parsed = new ParsedIndex();
         String nextRepo;
         String nextBase;
         String nextProxy;
@@ -178,16 +197,31 @@ public final class RomLibrary {
             }
         } catch (Exception error) {
             Log.e(TAG, "fc-rom.json rejected: " + error);
-            return;
+            return null;
         }
-        repo = nextRepo;
-        base = nextBase;
-        proxy = nextProxy;
-        entries = next;
+        parsed.repo = nextRepo;
+        parsed.base = nextBase;
+        parsed.proxy = nextProxy;
+        parsed.entries = next;
+        parsed.metas = new ArrayList<GameMetadata>(next.size());
+        for (RomEntry item : next.values()) parsed.metas.add(metadata(item));
+        return parsed;
+    }
+
+    /** 主线程轻量提交：替换 volatile 表引用 + O(1) upsert，856 条约几毫秒完成。 */
+    private void commitIndex(ParsedIndex parsed, String text, boolean fromCache) {
+        if (parsed == null || text == null) return;
+        if (fromCache && !lastRemoteText.isEmpty()) return;
+        if (text.equals(lastIndexText)) return;
+        repo = parsed.repo;
+        base = parsed.base;
+        proxy = parsed.proxy;
+        entries = parsed.entries;
         GameRegistry registry = GameRegistry.get();
-        for (RomEntry item : next.values()) registry.upsert(metadata(item), null);
+        for (GameMetadata meta : parsed.metas) registry.upsert(meta, null);
         GameCatalog.invalidate();
         lastIndexText = text;
+        if (!fromCache) lastRemoteText = text;
         refresh();
     }
 
@@ -228,10 +262,12 @@ public final class RomLibrary {
                     text = httpGetText(PROXY_PREFIX + url);
                 }
                 if (text == null || text.equals(lastIndexText)) return;
+                final ParsedIndex parsed = parseIndex(text);
+                if (parsed == null) return;
                 writeText(cacheFile, text);
                 final String fresh = text;
                 main.post(new Runnable() {
-                    @Override public void run() { applyIndex(fresh); }
+                    @Override public void run() { commitIndex(parsed, fresh, false); }
                 });
             }
         });
@@ -332,11 +368,20 @@ public final class RomLibrary {
         RomEntry item = entries.get(gameId);
         if (item == null) return HallCardText.READY;
         if (downloader.isRunning(gameId)) return HallCardText.DOWNLOADING;
-        File file = file(gameId);
-        if (RomStore.ready(file, item.bytes)) {
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean ready;
+        if (item.readyCheckAt != 0L && now - item.readyCheckAt < 500L) {
+            ready = item.readyCached;
+        } else {
+            File file = RomStore.target(dir, item.file);
+            ready = RomStore.ready(file, item.bytes);
+            item.readyCached = ready;
+            item.readyCheckAt = now;
+        }
+        if (ready) {
             synchronized (item) {
                 if (!item.probed) {
-                    item.header = RomStore.probe(file);
+                    item.header = RomStore.probe(RomStore.target(dir, item.file));
                     item.probed = true;
                 }
             }
@@ -382,6 +427,7 @@ public final class RomLibrary {
         String primary = item.url(repo, base, proxy, accelerator);
         String fallback = item.url(repo, base, proxy, !accelerator);
         synchronized (item) { item.probed = false; }
+        item.readyCheckAt = 0L;
         downloader.start(gameId, primary, fallback, out, item.bytes, watch);
         refresh();
     }
@@ -405,6 +451,7 @@ public final class RomLibrary {
         if (downloader.isRunning(gameId)) downloader.cancel(gameId);
         errors.remove(gameId);
         synchronized (item) { item.probed = false; }
+        item.readyCheckAt = 0L;
         File out = file(gameId);
         if (out != null) {
             File part = RomStore.part(out);
@@ -470,6 +517,7 @@ public final class RomLibrary {
     };
 
     private void refresh() {
+        dataVersion.incrementAndGet();
         View view = target;
         if (view != null) view.postInvalidate();
     }

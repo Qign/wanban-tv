@@ -219,6 +219,7 @@ public final class DexRuntime {
     private Loaded load(String slot) {
         AppLibrary library = AppLibrary.get();
         SourceIndex.Item item = library == null ? null : library.item(slot);
+        if (item == null && library != null) item = library.localItem(slot);
         if (item == null) {
             failOnly(slot, "小应用清单缺失");
             return null;

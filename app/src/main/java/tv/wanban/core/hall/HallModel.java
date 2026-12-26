@@ -743,21 +743,24 @@ public final class HallModel {
     }
 
     /**
-     * 返回键回顶：焦点收回到第一行，列尽量保持（第一行该列是空位则退回第一张）。
+     * 返回键回顶：视图回页面顶部，焦点落到「当前页（Tab）的第一行」，列号尽量保持；
+     * 若第一行不足该列（如首行所属分节卡数少于列号），夹紧到第一行最后一张。
+     * 保证回顶后焦点框一定在可视首屏内，不再出现「画面回顶、选中还留在下面的节」。
      */
     public void focusFirstRow() {
         if (cardCount() <= 0) {
             card = 0;
             return;
         }
-        /* v2 分节口径：回顶落到「所在节」的第一行，列尽量保持（该列没卡就退回本列末张）。 */
-        Section s = sectionOfIndex(card);
-        if (s == null) {
-            card = 0;
+        List<Section> list = sections();
+        if (list.isEmpty()) {
+            card = Math.min(Math.max(0, card), cardCount() - 1);
             return;
         }
-        int col = Math.min(displayColumn(card), Math.max(0, s.count - 1));
-        card = s.start + col;
+        Section first = list.get(0);
+        int col = displayColumn(card);
+        int firstRowLastCol = Math.min(COLUMNS, first.count) - 1;
+        card = first.start + Math.max(0, Math.min(col, firstRowLastCol));
     }
 
     /** 按整页显示行/列找卡（跨节连续坐标）。 */

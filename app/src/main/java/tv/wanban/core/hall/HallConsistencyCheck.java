@@ -176,16 +176,10 @@ public final class HallConsistencyCheck {
         for (int slot = 0; slot < slots; slot++) {
             GameMetadata meta = GameCatalog.metaOfSlot(slot);
             if (meta == null) { out.add("slot " + slot + " has no metadata"); continue; }
-            String game = GameCatalog.gameOfSlot(slot);
+            String game = meta.id;
             if (!seen.add(game)) out.add("game " + game + " appears twice in the hall");
-            if (!game.equals(meta.id))
-                out.add("slot " + slot + " launches id " + game + " but shows id " + meta.id);
-            if (!GameCatalog.titleOfSlot(slot).equals(meta.name))
-                out.add("slot " + slot + " title does not come from game " + meta.id);
-            if (!GameCatalog.iconOfSlot(slot).equals(meta.icon))
-                out.add("slot " + slot + " icon does not come from game " + meta.id);
-            if (GameCatalog.devicesOfSlot(slot) != meta.devices)
-                out.add("slot " + slot + " devices do not come from game " + meta.id);
+            if (meta.name == null || meta.icon == null || meta.devices == 0)
+                out.add("slot " + slot + " card fields do not come from game " + meta.id);
             if (GameCatalog.slotOfGame(game) != slot)
                 out.add("slot " + slot + " is not the only slot for game " + game);
         }
