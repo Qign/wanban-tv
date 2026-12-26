@@ -140,10 +140,135 @@ public final class LiveProbeTest {
         if (!view.isFile()) view = new File("../app/src/main/java/tv/wanban/arcade/LiveProbeActivity.java");
         String source = new String(Files.readAllBytes(view.toPath()), StandardCharsets.UTF_8);
         assertTrue("OK 键打开节目单", source.contains("openList()"));
-        assertTrue("节目单内确认换台并关闭", source.contains("confirmPick()"));
-        assertTrue("←→ 切分组", source.contains("moveGroup(-1)") && source.contains("moveGroup(1)"));
+        assertTrue("双栏确认走 LiveListNav", source.contains("nav.confirm()"));
+        assertTrue("↑↓ 走双栏模型（左栏切组 / 右栏选台）",
+                source.contains("nav.up()") && source.contains("nav.down()"));
+        assertTrue("← / → 走双栏模型（→ 进右栏、← 回左栏）",
+                source.contains("nav.left()") && source.contains("nav.right()"));
+        assertFalse("旧的单层 moveRow/moveGroup 交互已移除",
+                source.contains("moveRow(") || source.contains("moveGroup("));
         assertTrue("m3u 解析来源 LiveProbeConfig.parseM3u", source.contains("LiveProbeConfig.parseM3u("));
         assertTrue("远程清单 v2 取源", source.contains("LiveProbeConfig.parseSource("));
+    }
+
+    /* ---------- 节目单双栏焦点：左栏分组 / 右栏频道 ---------- */
+
+    private static LiveListNav sampleNav() {
+        LiveListNav nav = new LiveListNav();
+        List<String> names = java.util.Arrays.asList("央视频道", "卫视频道", "其他");
+        List<int[]> members = java.util.Arrays.asList(
+                new int[]{0, 1}, new int[]{2, 3}, new int[]{4});
+        nav.setGroups(names, members, 3); /* 正在播放：卫视频道第 2 个（总表下标 3） */
+        return nav;
+    }
+
+    @Test public void navOpensOnLeftPaneSyncedToPlayingChannel() {
+        LiveListNav nav = sampleNav();
+        nav.open(3);
+        assertEquals("打开时焦点在左栏", LiveListNav.PANE_LEFT, nav.pane());
+        assertEquals("左栏光标落在正在播放频道所在分组", 1, nav.group());
+        assertEquals("右栏光标落在正在播放的频道行", 1, nav.row());
+        assertEquals("右栏预览的是当前分组频道", 3, nav.currentChannelIndex());
+    }
+
+    @Test public void navLeftPaneUpDownMovesGroupsOnly() {
+        LiveListNav nav = sampleNav();
+        nav.open(3);
+        nav.down();
+        assertEquals("左栏 ↓ 只切分组，不进入右栏", LiveListNav.PANE_LEFT, nav.pane());
+        assertEquals("左栏 ↓ 切到下一分组", 2, nav.group());
+        assertEquals("切到不含播放中的分组时右栏光标回首个频道", 0, nav.row());
+        nav.down();
+        assertEquals("左栏到底不越界", 2, nav.group());
+        nav.up();
+        assertEquals("回到正在播放频道所在分组", 1, nav.group());
+        assertEquals("右栏光标对准该组的播放中频道", 1, nav.row());
+        nav.up();
+        assertEquals(0, nav.group());
+        assertEquals("首组无播放频道时右栏光标在首项", 0, nav.row());
+        assertEquals("左栏 ↑ 始终停留在左栏", LiveListNav.PANE_LEFT, nav.pane());
+    }
+
+    @Test public void navOkOrRightEntersRightPaneWithoutSwitching() {
+        LiveListNav nav = sampleNav();
+        nav.open(3);
+        assertEquals("左栏按 OK 只切焦点，不换台", -1, nav.confirm());
+        assertEquals("OK 后焦点到右栏", LiveListNav.PANE_RIGHT, nav.pane());
+        assertEquals("未确认前分组不变", 1, nav.group());
+
+        nav.open(3);
+        nav.right();
+        assertEquals("→ 进入右栏", LiveListNav.PANE_RIGHT, nav.pane());
+        nav.open(3);
+        nav.left();
+        assertEquals("左栏按 ← 原地不动", LiveListNav.PANE_LEFT, nav.pane());
+    }
+
+    @Test public void navRightPaneUpDownSelectsAndOkConfirms() {
+        LiveListNav nav = sampleNav();
+        nav.open(3);
+        nav.right();
+        nav.up();
+        assertEquals("右栏 ↑ 选上一频道", 0, nav.row());
+        nav.up();
+        assertEquals("右栏顶不越界", 0, nav.row());
+        nav.down();
+        nav.down();
+        assertEquals("右栏 ↓ 选到末尾不回绕", 1, nav.row());
+        assertEquals("右栏 OK 返回选中频道总表下标", 3, nav.confirm());
+        assertEquals("确认后焦点仍在右栏", LiveListNav.PANE_RIGHT, nav.pane());
+        nav.right();
+        assertEquals("右栏再按 → 不越界到别处", LiveListNav.PANE_RIGHT, nav.pane());
+    }
+
+    @Test public void navLeftKeyFromRightPaneReturnsToLeftPane() {
+        LiveListNav nav = sampleNav();
+        nav.open(3);
+        nav.right();
+        nav.up();
+        assertEquals(0, nav.row());
+        nav.left();
+        assertEquals("右栏按 ← 回到左栏", LiveListNav.PANE_LEFT, nav.pane());
+        assertEquals("回到左栏后分组不变", 1, nav.group());
+        assertEquals("回到左栏后右栏预览光标保留", 0, nav.row());
+        nav.down();
+        assertEquals("左栏 ↓ 切组后右栏跟随新组", 2, nav.group());
+        assertEquals("切组后右栏立即显示新组频道", 4, nav.currentChannelIndex());
+    }
+
+    @Test public void navRefreshKeepsCursorAndCanResyncToPlaying() {
+        LiveListNav nav = sampleNav();
+        nav.open(3);
+        nav.down();
+        nav.setGroups(java.util.Arrays.asList("央视频道", "卫视频道", "其他"),
+                java.util.Arrays.asList(new int[]{0, 1}, new int[]{2, 3}, new int[]{4}), 0);
+        assertEquals("刷新后保留当前分组（越界才收敛）", 2, nav.group());
+        nav.syncToPlaying();
+        assertEquals("重新同步后回到新的播放频道分组", 0, nav.group());
+        assertEquals(0, nav.row());
+        nav.setGroups(java.util.Arrays.asList("央视频道"),
+                java.util.Arrays.asList(new int[]{0, 1}), 1);
+        assertEquals("分组减少时下标收敛", 0, nav.group());
+        nav.syncToPlaying();
+        assertEquals("同步后行号落在播放频道", 1, nav.row());
+        nav.setGroups(java.util.Arrays.asList("央视频道"),
+                java.util.Arrays.asList(new int[]{0}), 0);
+        assertEquals("组内频道减少时行号收敛到末尾", 0, nav.row());
+    }
+
+    @Test public void livePageBottomHintAutoHidesAndClockSitsTopRight() throws Exception {
+        File view = new File("src/main/java/tv/wanban/arcade/LiveProbeActivity.java");
+        if (!view.isFile()) view = new File("../app/src/main/java/tv/wanban/arcade/LiveProbeActivity.java");
+        String source = new String(Files.readAllBytes(view.toPath()), StandardCharsets.UTF_8);
+        assertTrue("底部操作说明首次进入显示 5 秒后隐藏",
+                source.contains("STATUS_HIDE_MS = 5000L")
+                        && source.contains("postDelayed(hideStatus, STATUS_HIDE_MS)"));
+        assertTrue("右上角时间用黑色半透底",
+                source.contains("clockBg.setColor(UiTokens.alpha(UiTokens.Colors.OVERLAY_SCRIM, 55f))"));
+        assertTrue("时间文字用白色 text/primary",
+                source.contains("clock.setTextColor(UiTokens.Colors.TEXT_PRIMARY)"));
+        assertTrue("时钟贴右上角", source.contains("Gravity.TOP | Gravity.END"));
+        assertTrue("节目单打开时时钟让位", source.contains("clock.setVisibility(View.GONE)"));
     }
 
     @Test public void myTabHasDirectLiveEntryWithoutAdb() throws Exception {

@@ -1237,7 +1237,7 @@ public final class ArcadeView extends View {
 
     /**
      * v2 统一图标卡（§14.2 / §14.4 / §14.5 / §14.6）：
-     * 长条背景块 240×136 r32（中性面或回退深色 + 1px overlay/white @12% 内描边 + 投影），
+     * 长条背景块 240×136 r32（中性面或回退深色纯色填充，v0.5.3.4 去掉块与图标内描边），
      * 方形图标 112 r28 居中（自带图标位图 / 回退亮色 + 名称首字 60px），
      * 名称在块下 16（type/tv/title-s 28/40，默认 text/secondary 500、焦点 text/primary 600），
      * 状态只留：可更新 12px 红点、下载中底部 200×5 进度条、失败 20px 红底 !。
@@ -1320,18 +1320,10 @@ public final class ArcadeView extends View {
         p.setStyle(Paint.Style.FILL);
         p.setColor(plate);
         c.drawRoundRect(x, y, x + w, y + h, r, r, p);
-        /* 1px overlay/white @12% 内描边 */
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1f);
-        p.setColor(alpha(Colors.OVERLAY_WHITE, 12f));
-        c.drawRoundRect(x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f, r - 0.5f, r - 0.5f, p);
-        p.setStyle(Paint.Style.FILL);
 
         if (coverArt != null) {
             /* 背景图居中裁剪铺满整块，不叠 icon；上方名称与状态标记照常保留 */
             drawBitmapInRoundRect(c, coverArt, x, y, w, h, r, true);
-            strokeRound(c, x + 0.5f, y + 0.5f, x + w - 0.5f, y + h - 0.5f, r - 0.5f, 1f,
-                    alpha(Colors.OVERLAY_WHITE, 12f));
         } else {
         /* 2) 方形图标 112×112 r28 居中（块内 x=64、y=12）。 */
         float ix = x + (w - GameCatalog.ICON_SIZE) / 2f;
@@ -1351,12 +1343,6 @@ public final class ArcadeView extends View {
                 textCenteredAt(c, letter, ix + is / 2f, base, letterType, Colors.TEXT_PRIMARY, 600);
             }
         }
-        /* 图标 1px overlay/white @20% 内描边（自带图标与回退都加）。 */
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1f);
-        p.setColor(alpha(Colors.OVERLAY_WHITE, 20f));
-        c.drawRoundRect(ix + 0.5f, iy + 0.5f, ix + is - 0.5f, iy + is - 0.5f, ir - 0.5f, ir - 0.5f, p);
-        p.setStyle(Paint.Style.FILL);
         }
 
         /* 3) 状态标记（§14.6）：右上红点 / 进度条 / 失败圆点 !。 */
