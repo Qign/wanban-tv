@@ -63,6 +63,36 @@ public final class LiveProbeTest {
         assertFalse(LiveProbeConfig.isM3u8Url(null));
     }
 
+    @Test public void manifestDeclaresProbeClassCorrectly() throws Exception {
+        File manifest = new File("src/main/AndroidManifest.xml");
+        if (!manifest.isFile()) manifest = new File("../app/src/main/AndroidManifest.xml");
+        assertTrue("AndroidManifest.xml not found", manifest.isFile());
+        String text = new String(Files.readAllBytes(manifest.toPath()), StandardCharsets.UTF_8);
+        assertTrue("探针类在 tv.wanban.arcade 包根下，Manifest 应声明 .LiveProbeActivity",
+                text.contains("android:name=\".LiveProbeActivity\""));
+        assertFalse("namespace 已是 tv.wanban.arcade，禁止重复 .arcade 前缀",
+                text.contains("android:name=\".arcade.LiveProbeActivity\""));
+        assertTrue("直播页由宿主内部拉起，不再对外导出（也不需要 adb 调试）",
+                text.contains("android:exported=\"false\""));
+    }
+
+    @Test public void myTabHasDirectLiveEntryWithoutAdb() throws Exception {
+        File view = new File("src/main/java/tv/wanban/core/hall/ArcadeView.java");
+        if (!view.isFile()) view = new File("../app/src/main/java/tv/wanban/core/hall/ArcadeView.java");
+        String arcade = new String(Files.readAllBytes(view.toPath()), StandardCharsets.UTF_8);
+        assertTrue("「我的」页头有直播按钮文案", arcade.contains("▶ 直播"));
+        assertTrue("直播按钮绘制在「我的」页", arcade.contains("drawLiveHeadButton(c)"));
+        assertTrue("直接拉起 LiveProbeActivity，不再靠 adb",
+                arcade.contains("LiveProbeActivity.class.getName()"));
+        assertTrue("确认键与触摸都走 openLive()", arcade.contains("openLive();return;")
+                && arcade.contains("hall.setLiveButtonFocused(true);openLive();"));
+
+        File model = new File("src/main/java/tv/wanban/core/hall/HallModel.java");
+        if (!model.isFile()) model = new File("../app/src/main/java/tv/wanban/core/hall/HallModel.java");
+        String hallModel = new String(Files.readAllBytes(model.toPath()), StandardCharsets.UTF_8);
+        assertTrue("我的页直播入口有独立焦点态", hallModel.contains("boolean liveButtonFocused()"));
+    }
+
     @Test public void hostContainsNoStreamUrls() throws Exception {
         File src = new File("src/main");
         if (!src.isDirectory()) src = new File("../app/src/main");

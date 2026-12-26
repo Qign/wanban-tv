@@ -33,6 +33,8 @@ public final class UpdateCenter {
     static final String PREF_CHANNEL = "update_channel";
     static final String PREF_AUTO = "update_auto_check";
     static final String PREF_LAST_CHECK = "update_last_check";
+    /* 失败时间单独记，不与成功检查时间混用；用于启动自动检查的短退避，避免断网时每次启动都打 GitHub。 */
+    static final String PREF_LAST_FAIL = "update_last_fail";
     /* 上次「发现新版本」的那条 release：进程被杀后还能把卡片画出来，按钮给「重新下载」。 */
     static final String PREF_RELEASE_VERSION = "update_release_version";
     static final String PREF_RELEASE_DATE = "update_release_date";
@@ -49,7 +51,16 @@ public final class UpdateCenter {
     static final boolean AUTO_CHECK_DEFAULT = true;
 
     private static final int TIMEOUT_MS = 8000;
-    private static final int MAX_BODY = 128 * 1024;
+    /**
+     * 单次 GitHub API 响应体上限：Beta 通道查 /releases 列表，当前 30 条约 140KB，
+     * 512KB 足够，取 1MB 留足余量（内存开销可接受）；读满即显式报「响应过大」，不截断后继续解析。
+     */
+    static final int MAX_BODY = 1024 * 1024;
+    /** 启动自动检查在连续失败后的退避窗口（手动检查不受影响）。 */
+    static final long FAIL_BACKOFF_MS = 10 * 60 * 1000L;
+    static final String TEXT_TOO_LARGE = "更新响应过大，请稍后重试";
+    static final String TEXT_PARSE_FAILED = "更新信息解析失败，请稍后重试";
+    static final String TEXT_EMPTY_LIST = "更新列表为空，请稍后重试";
 
     public interface Listener {
         void onUpdateState(UpdateState state);
@@ -213,10 +224,11 @@ public final class UpdateCenter {
 
     /* ---------------- 检查 ---------------- */
 
-    /** 自动检查：只在「今天还没查过」时联网，避免每次启动都打 GitHub。 */
+    /** 自动检查：只在「今天还没查过」且不在失败退避窗口内时联网，避免每次启动都打 GitHub。 */
     public void checkIfDueOnLaunch() {
         if (!autoCheck()) return;
         if (checkedToday()) return;
+        if (failedRecently()) return;
         checkNow();
     }
 
@@ -227,6 +239,12 @@ public final class UpdateCenter {
         return day.equals(new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()));
     }
 
+    /** 失败退避只看 PREF_LAST_FAIL，绝不借用成功的 PREF_LAST_CHECK。 */
+    boolean failedRecently() {
+        long at = prefs.getLong(PREF_LAST_FAIL, 0L);
+        return at > 0L && System.currentTimeMillis() - at < FAIL_BACKOFF_MS;
+    }
+
     /** 手动/自动检查的入口；返回 false 表示已有一次在途，本次忽略。 */
     public boolean checkNow() {
         if (downloader.running()) return false;
@@ -235,35 +253,36 @@ public final class UpdateCenter {
         pool.execute(new Runnable() {
             @Override public void run() {
                 UpdateState next;
+                UpdateChannel channel = channel();
                 try {
-                    UpdateChannel channel = channel();
-                    String body = fetch(GitHubUpdater.checkUrl(channel));
                     long now = System.currentTimeMillis();
-                    if (body == null) {
-                        next = state.toFailed(GitHubUpdater.TEXT_FAILED, now);
+                    /* 一次请求、一次解析；把网络/超限/解析/空列表分开，避免拿截断 body 反复 parseList。 */
+                    CheckOutcome outcome = CheckOutcome.from(fetch(GitHubUpdater.checkUrl(channel)), channel);
+                    if (!outcome.ok()) {
+                        next = state.toFailed(outcome.error, now);
+                        prefs.edit().putLong(PREF_LAST_FAIL, now).apply();
                     } else {
-                        ReleaseInfo info = channel == UpdateChannel.BETA
-                                ? ReleaseInfo.parseList(body, channel)
-                                : ReleaseInfo.parse(body, channel);
-                        if (info == null) {
-                            next = state.toFailed("更新信息解析失败，请稍后重试", now);
+                        ReleaseInfo info = outcome.info;
+                        int compare = GitHubUpdater.compareDigits(GitHubUpdater.parse(info.version),
+                                GitHubUpdater.parse(BuildConfig.VERSION_NAME));
+                        if (compare > 0) {
+                            next = state.toFound(info, now);
+                            saveRelease(info);
                         } else {
-                            int compare = GitHubUpdater.compareDigits(GitHubUpdater.parse(info.version),
-                                    GitHubUpdater.parse(BuildConfig.VERSION_NAME));
-                            if (compare > 0) {
-                                next = state.toFound(info, now);
-                                saveRelease(info);
-                            } else {
-                                next = state.toLatest(info.version, now);
-                                /* 远端已经不新了（比如本地装了更新版），历史记录一并作废。 */
-                                clearRelease();
-                            }
+                            next = state.toLatest(info.version, now);
+                            /* 远端已经不新了（比如本地装了更新版），历史记录一并作废。 */
+                            clearRelease();
                         }
+                        /* 只有成功解析才更新最后检查时间；失败不写，当天自动检查仍可重试。 */
+                        prefs.edit().putLong(PREF_LAST_CHECK, now)
+                                .remove(PREF_LAST_FAIL).apply();
+                        /* 复用已解析结果，不在同一份 body 上重复 parseList。 */
+                        cacheCurrentVersionBody(channel, info);
                     }
-                    prefs.edit().putLong(PREF_LAST_CHECK, now).apply();
-                    cacheCurrentVersionBody(channel, body);
                 } catch (Throwable error) {
-                    next = state.toFailed(GitHubUpdater.TEXT_FAILED, System.currentTimeMillis());
+                    long now = System.currentTimeMillis();
+                    next = state.toFailed(GitHubUpdater.TEXT_FAILED, now);
+                    prefs.edit().putLong(PREF_LAST_FAIL, now).apply();
                 }
                 checking.set(false);
                 publish(next);
@@ -327,23 +346,21 @@ public final class UpdateCenter {
 
     /**
      * FR-63：拉取并缓存当前已安装版本对应的 GitHub Release body（best-effort，拿不到不阻塞主状态）。
-     * 纯逻辑拆成可测的缓存读写 + 后台尽力拉取。
+     * 直接复用本次检查已解析出的 {@link ReleaseInfo}，绝不对同一份 body 再做一次 parseList；
+     * 只有本地版本不在本次结果里时才补一次 tag 请求。
      */
-    private void cacheCurrentVersionBody(UpdateChannel channel, String latestBodyJson) {
+    private void cacheCurrentVersionBody(UpdateChannel channel, ReleaseInfo parsedLatest) {
         try {
             String local = BuildConfig.VERSION_NAME;
-            /* 若本次拉到的就是本地版本（已最新态），直接落盘省一次请求。 */
-            ReleaseInfo parsedLatest = channel == UpdateChannel.BETA
-                    ? ReleaseInfo.parseList(latestBodyJson, channel)
-                    : ReleaseInfo.parse(latestBodyJson, channel);
             if (parsedLatest != null && local.equals(parsedLatest.version)
                     && parsedLatest.noteItemCount() > 0) {
                 saveCurrentBody(local, parsedLatest.body);
                 return;
             }
             if (hasCurrentVersionNotes()) return; // 已有缓存不重复拉
-            String tagJson = fetch(GitHubUpdater.tagUrl(local));
-            ReleaseInfo localInfo = ReleaseInfo.parse(tagJson, channel);
+            FetchResult tag = fetch(GitHubUpdater.tagUrl(local));
+            if (!tag.ok()) return;
+            ReleaseInfo localInfo = ReleaseInfo.parse(tag.body, channel);
             if (localInfo != null && local.equals(localInfo.version) && localInfo.noteItemCount() > 0) {
                 saveCurrentBody(local, localInfo.body);
             }
@@ -372,9 +389,82 @@ public final class UpdateCenter {
         return currentVersionRelease() != null;
     }
 
-    /* ---------------- 网络 ---------------- */
+    /* ---------------- 网络（纯逻辑可脱机单测） ---------------- */
 
-    private static String fetch(String url) {
+    /** 一次 HTTP 读取的结果：成功带 body，失败带明确原因（网络 / 响应过大）。 */
+    static final class FetchResult {
+        final String body;
+        final String error;
+
+        private FetchResult(String body, String error) {
+            this.body = body;
+            this.error = error;
+        }
+
+        static FetchResult ok(String body) { return new FetchResult(body, null); }
+        static FetchResult fail(String error) { return new FetchResult(null, error); }
+        boolean ok() { return error == null; }
+    }
+
+    /** 一次检查的分类结果：把成功解析的 ReleaseInfo 与失败原因分开，避免重复解析。 */
+    static final class CheckOutcome {
+        final ReleaseInfo info;
+        final String error;
+
+        private CheckOutcome(ReleaseInfo info, String error) {
+            this.info = info;
+            this.error = error;
+        }
+
+        static CheckOutcome ok(ReleaseInfo info) { return new CheckOutcome(info, null); }
+        static CheckOutcome failed(String error) { return new CheckOutcome(null, error); }
+        boolean ok() { return error == null && info != null; }
+
+        /** 区分：网络失败 / 响应超限 / JSON 解析失败 / 空列表。 */
+        static CheckOutcome from(FetchResult fetched, UpdateChannel channel) {
+            if (fetched == null) return failed(GitHubUpdater.TEXT_FAILED);
+            if (!fetched.ok()) return failed(fetched.error);
+            String body = fetched.body;
+            if (body == null || body.trim().isEmpty()) return failed(TEXT_PARSE_FAILED);
+            if (channel == UpdateChannel.BETA && "[]".equals(body.trim())) {
+                return failed(TEXT_EMPTY_LIST);
+            }
+            ReleaseInfo info = channel == UpdateChannel.BETA
+                    ? ReleaseInfo.parseList(body, channel)
+                    : ReleaseInfo.parse(body, channel);
+            if (info == null) return failed(TEXT_PARSE_FAILED);
+            return ok(info);
+        }
+    }
+
+    /**
+     * Content-Length 预检：压缩传输时它是压缩后长度，大于上限必然超限；小于等于上限仍要在读取时兜底。
+     * @return 超限时返回明确错误，否则 null
+     */
+    static String checkContentLength(long contentLength, int limit) {
+        return contentLength > limit ? TEXT_TOO_LARGE : null;
+    }
+
+    /** 按上限读满响应体；一旦还有后续字节就显式报「响应过大」，绝不静默截断后交给 parseList。 */
+    static FetchResult readBody(InputStream in, int limit) {
+        if (in == null) return FetchResult.fail(GitHubUpdater.TEXT_FAILED);
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int got;
+            while ((got = in.read(buffer)) > 0) {
+                if (out.size() + got > limit) return FetchResult.fail(TEXT_TOO_LARGE);
+                out.write(buffer, 0, got);
+            }
+            return FetchResult.ok(out.toString("UTF-8"));
+        } catch (Exception error) {
+            return FetchResult.fail(GitHubUpdater.TEXT_FAILED);
+        } finally {
+            try { in.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    private static FetchResult fetch(String url) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
@@ -383,22 +473,14 @@ public final class UpdateCenter {
             connection.setInstanceFollowRedirects(true);
             connection.setRequestProperty("User-Agent", GitHubUpdater.USER_AGENT);
             connection.setRequestProperty("Accept", "application/vnd.github+json");
-            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
-            InputStream in = connection.getInputStream();
-            try {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buffer = new byte[4096];
-                int got;
-                while ((got = in.read(buffer)) > 0) {
-                    out.write(buffer, 0, got);
-                    if (out.size() >= MAX_BODY) break;
-                }
-                return out.toString("UTF-8");
-            } finally {
-                in.close();
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                return FetchResult.fail(GitHubUpdater.TEXT_FAILED);
             }
+            String lengthError = checkContentLength(connection.getContentLength(), MAX_BODY);
+            if (lengthError != null) return FetchResult.fail(lengthError);
+            return readBody(connection.getInputStream(), MAX_BODY);
         } catch (Exception error) {
-            return null;
+            return FetchResult.fail(GitHubUpdater.TEXT_FAILED);
         } finally {
             if (connection != null) connection.disconnect();
         }

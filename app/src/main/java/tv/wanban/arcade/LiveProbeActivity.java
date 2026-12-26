@@ -37,13 +37,11 @@ import tv.wanban.service.market.MiniJson;
 import tv.wanban.service.nes.NesLog;
 
 /**
- * 直播解码最小验证页（临时探针，不进大厅/市场入口）。
+ * 直播播放页（v0.5.3.2：「我的」页头「▶ 直播」入口直接拉起，不再走 adb 调试）。
  *
  * <p>只做一件事：从分发仓库 {@code wanban-apps/live-probe.json} 拉取 m3u8 链接，用系统
  * {@link VideoView}（底层 framework MediaPlayer）全屏试播，供电视实测 HLS 兼容性。
- * 宿主代码与资源不包含任何 m3u8 流地址；遥控器 ↑↓/←→ 换台、OK 重播、Back 退出。
- *
- * <p>启动命令：{@code adb shell am start -n tv.wanban.arcade/.arcade.LiveProbeActivity}
+ * 宿主代码与资源不包含任何 m3u8 流地址；遥控器 ↑↓/←→ 换台、OK 重播、Back 返回大厅。
  */
 public final class LiveProbeActivity extends Activity {
     private static final String TAG = "WanbanLiveProbe";
@@ -154,7 +152,7 @@ public final class LiveProbeActivity extends Activity {
         requestAudio();
         LiveProbeConfig.Channel ch = channels.get(index);
         setStatus("[" + (index + 1) + "/" + channels.size() + "] " + ch.name
-                + " · " + verb + " · ↑↓ 换台 · OK 重播 · Back 退出");
+                + " · " + verb + " · ↑↓ 换台 · OK 重播 · Back 返回大厅");
         video.setVideoPath(ch.url);
         video.start();
     }
@@ -194,7 +192,7 @@ public final class LiveProbeActivity extends Activity {
                 writeText(cache, remote);
                 applyManifest(remote, false);
             } else if (cached == null) {
-                setStatus("清单拉取失败（raw 与代理均不通）· Back 退出");
+                setStatus("清单拉取失败（raw 与代理均不通）· Back 返回大厅");
             }
         });
     }

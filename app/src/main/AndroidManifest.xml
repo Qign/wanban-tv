@@ -45,19 +45,19 @@
         <!-- v0.4.2：下载好的安装包在应用私有目录（files/update/），系统安装器读不到
              私有路径，这里用只读 provider 把固定那一个 APK 暴露成 content:// URI。
              不开放任意路径读取，也不导出给其它应用长期访问。 -->
-        <!-- 直播解码验证探针：仅 adb 显式 ComponentName 拉起，不进大厅/市场入口；
-             待电视实测后按结论移除或转正式播放器。 -->
-        <activity
-            android:name=".arcade.LiveProbeActivity"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:screenOrientation="landscape" />
-
         <provider
             android:name=".UpdateApkProvider"
             android:authorities="tv.wanban.arcade.updates"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- v0.5.3.2：直播页由「我的」页头「▶ 直播」入口直接拉起，不再走 adb 调试；
+             只供宿主内部启动，不对外导出。 -->
+        <activity
+            android:name=".LiveProbeActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape" />
     </application>
 </manifest>

@@ -24,7 +24,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class GitHubUpdater {
     public static final String LATEST_URL = "https://api.github.com/repos/Qign/wanban-tv/releases/latest";
-    /** Beta 通道查 releases 列表：GitHub 的 latest 接口会排除 Pre-release，列表接口不会。 */
+    /**
+     * Beta 通道查 releases 列表：GitHub 的 latest 接口会排除 Pre-release，列表接口不会。
+     * per_page 保持 30：列表按创建时间排序而非版本号排序，降为 10 会漏掉版本号最大的 prerelease；
+     * 响应体积由 {@link UpdateCenter#MAX_BODY}（1MB）兜底，超限显式报错而非静默截断。
+     */
     public static final String RELEASES_URL = "https://api.github.com/repos/Qign/wanban-tv/releases?per_page=30";
     static final String TEXT_CHECKING = "正在检查更新…";
     public static final String TEXT_FAILED = "网络异常，请稍后重试";

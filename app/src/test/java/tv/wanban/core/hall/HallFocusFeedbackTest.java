@@ -79,6 +79,34 @@ public class HallFocusFeedbackTest {
         assertEquals(1, host.searchActivated);
     }
 
+    @Test public void mineFocusChainGoesTopToLiveButtonToCards() {
+        HallModel hall = new HallModel("");
+        hall.setMineIds(new String[] {"a", "b", "c", "d", "e", "f", "g", "h"});
+        hall.setTab(HallModel.TAB_MINE);
+        hall.setTabFocused(true);
+        FakeHost host = new FakeHost(hall, 0);
+        HallFocusModel model = new HallFocusModel(hall, host);
+
+        model.move(0, 1);
+        assertTrue("「我的」Tab 下按 ↓ 先落直播入口", hall.liveButtonFocused());
+        assertFalse(hall.tabFocused());
+        assertEquals(HallFocusModel.TOP_ITEM_COUNT, model.focus());
+
+        model.move(1, 0);
+        assertTrue("直播入口左右不滑走", hall.liveButtonFocused());
+        model.activate(model.focus());
+        assertEquals("确认键直接进入直播页", 1, host.sourceButtonActivations);
+
+        model.move(0, 1);
+        assertFalse("再按 ↓ 落到首卡", hall.liveButtonFocused());
+        assertEquals(0, hall.cardIndex());
+        model.move(0, -1);
+        assertTrue("首节首卡按 ↑ 回到直播入口", hall.liveButtonFocused());
+        model.move(0, -1);
+        assertTrue("直播入口再按 ↑ 回到顶栏 Tab", hall.tabFocused());
+        assertEquals(HallModel.TAB_MINE, hall.focusedTab());
+    }
+
     @Test public void marketFocusChainGoesTopToSourceButtonToCards() {
         HallModel hall = new HallModel("");
         hall.setMarketIds(new String[] {"a", "b", "c", "d", "e", "f", "g", "h"});

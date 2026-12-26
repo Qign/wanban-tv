@@ -96,6 +96,8 @@ public final class HallModel {
     private boolean searchFocused;
     /** 市场页头「源切换」按钮是否持有焦点（仅市场 Tab）。 */
     private boolean sourceButtonFocused;
+    /** 「我的」页头「直播」入口按钮是否持有焦点（仅我的 Tab，v0.5.3.2）。 */
+    private boolean liveButtonFocused;
     /** 市场单源源配置声明了 tabs 时的页签行（§14.12）。 */
     private String[] sourceTabs = EMPTY;
     private int sourceTab;
@@ -149,12 +151,14 @@ public final class HallModel {
         searchFocused = false;
         sourceButtonFocused = false;
         sourceTabFocused = false;
+        liveButtonFocused = false;
     }
 
     boolean tabFocused() { return tabFocused; }
 
     void setTabFocused(boolean focused) {
         tabFocused = focused;
+        liveButtonFocused = false;
         if (!focused) {
             searchFocused = false;
         } else {
@@ -177,6 +181,20 @@ public final class HallModel {
             tabFocused = false;
             searchFocused = false;
             sourceTabFocused = false;
+            liveButtonFocused = false;
+        }
+    }
+
+    /** 「我的」页头「直播」入口按钮是否持有焦点。 */
+    boolean liveButtonFocused() { return liveButtonFocused; }
+
+    void setLiveButtonFocused(boolean focused) {
+        liveButtonFocused = focused && tab == TAB_MINE;
+        if (liveButtonFocused) {
+            tabFocused = false;
+            searchFocused = false;
+            sourceButtonFocused = false;
+            sourceTabFocused = false;
         }
     }
 
@@ -191,6 +209,7 @@ public final class HallModel {
         tabFocused = true;
         sourceButtonFocused = false;
         sourceTabFocused = false;
+        liveButtonFocused = false;
         if (index >= TAB_COUNT) {
             searchFocused = true;
             return;
@@ -239,6 +258,7 @@ public final class HallModel {
             focusedSourceTab = sourceTab;
             tabFocused = false;
             sourceButtonFocused = false;
+            liveButtonFocused = false;
         }
     }
 
@@ -250,6 +270,7 @@ public final class HallModel {
         tabFocused = false;
         sourceButtonFocused = false;
         searchFocused = false;
+        liveButtonFocused = false;
     }
 
     /** 确认切换某个页签（指针点击 / FocusModel）；返回是否变化。 */
@@ -262,6 +283,7 @@ public final class HallModel {
         card = 0;
         tabFocused = false;
         sourceButtonFocused = false;
+        liveButtonFocused = false;
         return changed;
     }
 
@@ -619,6 +641,7 @@ public final class HallModel {
             return;
         }
         if (sourceButtonFocused) return; /* 源切换按钮用确认键弹列表选源 */
+        if (liveButtonFocused) return; /* 直播入口按钮只用确认键进入 */
         if (sourceTabFocused) {
             int n = sourceTabs.length;
             if (n <= 0) { sourceTabFocused = false; return; }
@@ -642,6 +665,7 @@ public final class HallModel {
             return;
         }
         if (sourceButtonFocused) return;
+        if (liveButtonFocused) return;
         if (sourceTabFocused) {
             int n = sourceTabs.length;
             if (n <= 0) { sourceTabFocused = false; return; }
@@ -657,6 +681,13 @@ public final class HallModel {
 
     void moveUp() {
         if (tabFocused) return;
+        if (liveButtonFocused) {
+            liveButtonFocused = false;
+            tabFocused = true;
+            searchFocused = false;
+            focusedTab = TAB_MINE;
+            return;
+        }
         if (sourceButtonFocused) {
             sourceButtonFocused = false;
             tabFocused = true;
@@ -687,7 +718,8 @@ public final class HallModel {
             card = target;
             return;
         }
-        /* 首节第一行再按上：市场先到源切换按钮（有自定义页签时先到页签行），「我的」回顶栏 Tab。 */
+        /* 首节第一行再按上：市场先到源切换按钮（有自定义页签时先到页签行），
+           「我的」先到页头直播入口，再按上回顶栏 Tab。 */
         if (tab == TAB_MARKET) {
             if (sourceTabs.length > 0) {
                 sourceTabFocused = true;
@@ -697,6 +729,9 @@ public final class HallModel {
                 sourceButtonFocused = true;
                 tabFocused = false;
             }
+        } else if (tab == TAB_MINE) {
+            liveButtonFocused = true;
+            tabFocused = false;
         } else {
             tabFocused = true;
             searchFocused = false;
@@ -709,6 +744,12 @@ public final class HallModel {
             if (searchFocused) return; /* 搜索按钮不参与向下进卡片 */
             tabFocused = false;
             if (tab == TAB_MARKET) sourceButtonFocused = true; /* 市场 Tab 下按先落源切换按钮 */
+            else if (tab == TAB_MINE) liveButtonFocused = true; /* 我的 Tab 下按先落直播入口 */
+            return;
+        }
+        if (liveButtonFocused) {
+            liveButtonFocused = false;
+            card = 0;
             return;
         }
         if (sourceButtonFocused) {
@@ -748,6 +789,7 @@ public final class HallModel {
      * 保证回顶后焦点框一定在可视首屏内，不再出现「画面回顶、选中还留在下面的节」。
      */
     public void focusFirstRow() {
+        liveButtonFocused = false;
         if (cardCount() <= 0) {
             card = 0;
             return;

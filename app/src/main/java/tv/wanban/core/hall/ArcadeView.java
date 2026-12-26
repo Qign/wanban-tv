@@ -3,6 +3,7 @@ package tv.wanban.core.hall;
 import static tv.wanban.core.ui.UiTokens.*;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -20,6 +21,7 @@ import android.view.WindowInsets;
 
 import java.util.ArrayList;
 import tv.wanban.arcade.MainActivity;
+import tv.wanban.arcade.LiveProbeActivity;
 import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.InputActions;
 import tv.wanban.sdk.InputEvent;
@@ -414,9 +416,14 @@ public final class ArcadeView extends View {
             @Override public int tabAt(float x, float y) { return hallTabAt(x, y); }
             @Override public boolean searchAt(float x, float y) { return hallSearchAt(x, y); }
             @Override public boolean sourceButtonAt(float x, float y) {
-                return hall.tab() == HallModel.TAB_MARKET && marketSourceButtonAt(x, y);
+                if (hall.tab() == HallModel.TAB_MARKET) return marketSourceButtonAt(x, y);
+                if (hall.tab() == HallModel.TAB_MINE) return liveButtonAt(x, y);
+                return false;
             }
-            @Override public void activateSourceButton() { openMarketPicker(); }
+            @Override public void activateSourceButton() {
+                if (hall.tab() == HallModel.TAB_MINE) openLive();
+                else openMarketPicker();
+            }
             @Override public int sourceTabAt(float x, float y) { return marketSourceTabAt(x, y); }
             @Override public int sourceTabCount() {
                 MarketLayout.Tab[] tabs = currentSourceTabs();
@@ -880,6 +887,8 @@ public final class ArcadeView extends View {
                 PAGE_TITLE_TYPE, Colors.TEXT_PRIMARY, 700);
         /* 0.5.2.8 反馈 4：市场源下方的小提示（共 N 款内容）去掉，不再留。 */
         if (tab == HallModel.TAB_MARKET) drawMarketHeadButtons(c);
+        /* v0.5.3.2：「我的」页头右侧直接放「▶ 直播」入口，不再走 adb 调试拉起。 */
+        if (tab == HallModel.TAB_MINE) drawLiveHeadButton(c);
         p.setStyle(Paint.Style.FILL);
         p.setColor(Colors.BORDER_OUTLINE);
         c.drawRect(CONTENT_LEFT, PAGE_LINE_Y, CONTENT_RIGHT, PAGE_LINE_Y + PAGE_LINE_H, p);
@@ -941,6 +950,35 @@ public final class ArcadeView extends View {
         float w = marketSourceBtnWidth();
         float left = HEAD_BTN_SRC_RIGHT - w;
         return x >= left && x <= left + w;
+    }
+
+    /* 「我的」页头「▶ 直播」入口：与市场源按钮同款几何与焦点态（v0.5.3.2）。 */
+    private static final float LIVE_BTN_W = 200f * BOARD_TO_DESIGN;
+    private static final String LIVE_BTN_LABEL = "▶ 直播";
+
+    private void drawLiveHeadButton(Canvas c) {
+        drawHeadButton(c, HEAD_BTN_SRC_RIGHT - LIVE_BTN_W, LIVE_BTN_W,
+                LIVE_BTN_LABEL, hall.liveButtonFocused());
+    }
+
+    private boolean liveButtonAt(float x, float y) {
+        float yy = y + menuScroll;
+        float left = HEAD_BTN_SRC_RIGHT - LIVE_BTN_W;
+        return x >= left && x <= HEAD_BTN_SRC_RIGHT
+                && yy >= HEAD_BTN_Y && yy <= HEAD_BTN_Y + HEAD_BTN_H;
+    }
+
+    /** 从「我的」页头入口直接进入直播页（系统 VideoView 解码，清单来自分发仓库）。 */
+    private void openLive() {
+        try {
+            Intent intent = new Intent();
+            intent.setClassName(getContext(), LiveProbeActivity.class.getName());
+            intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            getContext().startActivity(intent);
+        } catch (Throwable error) {
+            hallWarning = "直播入口启动失败，请重试";
+            invalidate();
+        }
     }
 
     /* ---------------- 市场源切换弹层（§13.4 单按钮 + 弹层，v2 样式） ---------------- */
@@ -1206,7 +1244,8 @@ public final class ArcadeView extends View {
      */
     private void drawUnifiedCard(Canvas c, int index, String gameId) {
         boolean focus = !hall.tabFocused() && !hall.sourceTabFocused()
-                && !hall.sourceButtonFocused() && hall.cardIndex() == index;
+                && !hall.sourceButtonFocused() && !hall.liveButtonFocused()
+                && hall.cardIndex() == index;
         float x = hall.cardX(index);
         float y = hall.cardY(index) - (focus ? FOCUS_LIFT : 0f);
         drawUnifiedCardAt(c, gameId, x, y, focus);
@@ -3791,6 +3830,7 @@ public final class ArcadeView extends View {
             return;
         }
         if(hall.sourceButtonFocused()){openMarketPicker();return;}
+        if(hall.liveButtonFocused()){openLive();return;}
         if(hall.sourceTabFocused()){
             hall.selectSourceTab(hall.focusedSourceTab());
             hall.setSourceTabFocused(false);
@@ -3953,6 +3993,7 @@ public final class ArcadeView extends View {
          * 否则焦点在 tab 上、画面还停在下面几栏，看不见自己选到哪儿。
          */
         if(hall.tabFocused() || hall.sourceButtonFocused()){ menuScroll=0f; return; }
+        if(hall.liveButtonFocused()){ menuScroll=0f; return; }
         /* v0.4.2：设置模块是固定 1080p 设计稿布局，整页不滚动。 */
         if(hall.tab()==HallModel.TAB_SETTINGS){ menuScroll=0f; return; }
         float top=hall.cardY(hall.cardIndex());
@@ -4144,6 +4185,13 @@ public final class ArcadeView extends View {
             if(a==MotionEvent.ACTION_UP){pointerDown=false;hall.setSourceButtonFocused(true);openMarketPicker();return true;}
             if(a==MotionEvent.ACTION_CANCEL){pointerDown=false;return true;}
         }
+        /* v0.5.3.2：「我的」页头直播入口同样抬手进入，不穿透到背后卡片。 */
+        if(inMenu()&&hall.tab()==HallModel.TAB_MINE&&liveButtonAt(x,y)){
+            int a=event.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN){pointerDown=false;clearCardHold();hall.setLiveButtonFocused(true);invalidate();return true;}
+            if(a==MotionEvent.ACTION_UP){pointerDown=false;hall.setLiveButtonFocused(true);openLive();return true;}
+            if(a==MotionEvent.ACTION_CANCEL){pointerDown=false;return true;}
+        }
         /* v0.2.6.4（1220 反馈 6）：电视版虚拟按键已删除，触摸只处理手机九键虚拟键。
            v0.4：虚拟按键直接吃屏幕坐标（与 viewport 无关），不再传 viewport。 */
         if(phonePadVisible()&&virtualPad.handleTouch(event,virtualSink))return true;
@@ -4318,7 +4366,7 @@ public final class ArcadeView extends View {
     private void openCardMenu() {
         if (intro.visible() || hallExit.isVisible() || searchOpen || detailOpen || pauseDialog.visible()) return;
         if (hall.tab() == HallModel.TAB_SETTINGS) return;
-        if (hall.tabFocused() || hall.sourceButtonFocused()) return;
+        if (hall.tabFocused() || hall.sourceButtonFocused() || hall.liveButtonFocused()) return;
         String id = hall.selectedId();
         if (id == null || id.isEmpty()) return;
         openDetailPage(id);
