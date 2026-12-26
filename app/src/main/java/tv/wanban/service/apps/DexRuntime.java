@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 
 import tv.wanban.sdk.AppContext;
+import tv.wanban.sdk.Capabilities;
 import tv.wanban.sdk.GameApp;
 import tv.wanban.sdk.GameMetadata;
 import tv.wanban.sdk.GameRegistry;
@@ -41,6 +42,11 @@ public final class DexRuntime {
         void onAppFailure(String id, String message);
     }
 
+    /** SDK v1 兼容新增 capability: toast —— 宿主弱提示回调，service 层不反向依赖 core.hall。 */
+    public interface ToastSink {
+        void show(String text);
+    }
+
     private static final class Loaded {
         final DexClassLoader loader;
         final GameApp app;
@@ -60,6 +66,7 @@ public final class DexRuntime {
     /** 一次性提示（例如自动回滚成功后告知已回退到哪一版），由大厅取走后显示。 */
     private final Map<String, String> notices = new HashMap<String, String>();
     private Listener listener;
+    private volatile ToastSink toastSink;
 
     public DexRuntime(Context context) {
         Context app = context.getApplicationContext();
@@ -69,6 +76,13 @@ public final class DexRuntime {
     }
 
     public void setListener(Listener listener) { this.listener = listener; }
+
+    public void setToastSink(ToastSink toastSink) { this.toastSink = toastSink; }
+
+    /** 清单是否声明了 capability: toast（纯逻辑，便于单测）。 */
+    public static boolean acceptsToast(SourceIndex.Item item) {
+        return item != null && item.hasCapability(Capabilities.TOAST);
+    }
 
     /** C-01：分发小应用按注册元数据的 kind 判定，不再看槽位号段。 */
     public static boolean isApp(String slot) {
@@ -281,7 +295,7 @@ public final class DexRuntime {
                 error[0] = "小应用「" + item.name + "」入口无效";
                 return null;
             }
-            GameApp app = construct(raw, new DexAppContext(context, packaged, dir));
+            GameApp app = construct(raw, new DexAppContext(context, packaged, dir, toastSink));
             Loaded result = new Loaded(loader, app);
             loaded.put(slot, result);
             return result;

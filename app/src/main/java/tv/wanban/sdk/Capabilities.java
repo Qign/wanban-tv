@@ -9,9 +9,11 @@ public final class Capabilities {
     public static final String PAUSE = "pause";
     public static final String AUDIO = "audio";
     public static final String OVERLAY_PAD = "overlay.pad";
+    /** SDK v1 兼容新增：小应用短提示转交宿主左下角 WeakToast（未声明时静默）。 */
+    public static final String TOAST = "toast";
 
     public static final String[] ALL = {
-            INPUT_DPAD, INPUT_SECOND, BESTSCORE, SAVE, PAUSE, AUDIO, OVERLAY_PAD
+            INPUT_DPAD, INPUT_SECOND, BESTSCORE, SAVE, PAUSE, AUDIO, OVERLAY_PAD, TOAST
     };
 
     private Capabilities() { }

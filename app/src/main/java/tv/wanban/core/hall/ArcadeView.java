@@ -102,6 +102,7 @@ public final class ArcadeView extends View {
     private static final float PAGE_LINE_Y = 244f * BOARD_TO_DESIGN;
     private static final float PAGE_LINE_H = 1f;
     private static final UiTokens.TypeToken PAGE_TITLE_TYPE = UiTokens.Type.TV_DISPLAY_M;
+    /* 0.5.2.8 反馈 4：市场页头副标题已不再绘制，常量保留避免历史测试引用断裂。 */
     private static final UiTokens.TypeToken PAGE_SUB_TYPE = UiTokens.Type.TV_BODY_S;
     private static final UiTokens.TypeToken NAV_TEXT_TYPE = UiTokens.Type.TV_TITLE_M;
     private static final UiTokens.TypeToken NAV_TEXT_ON_TYPE = UiTokens.Type.TV_TITLE_M.withWeight(600);
@@ -377,6 +378,9 @@ public final class ArcadeView extends View {
         /* v0.5.2：插件中心（手机手柄 H5 在线插件）——启动读缓存 + 后台静默刷新清单，不自动下载。 */
         PluginCenter.load(context);
         dexRuntime = new DexRuntime(context);
+        dexRuntime.setToastSink(new DexRuntime.ToastSink() {
+            @Override public void show(String text) { showToast(text); }
+        });
         appLibrary.setInstallHook(new AppLibrary.InstallHook() {
             @Override public void onInstalled(String id) {
                 /* 更新 / 重装成功后丢掉旧版本的类与实例缓存，下次启动按新的 active 加载。 */
@@ -626,7 +630,8 @@ public final class ArcadeView extends View {
             drawSettingsRows(c);
             c.restoreToCount(stack);
             syncIntroCard();
-            if (!hallWarning.isEmpty()) drawMenuFooter(c);
+            /* 0.5.2.8 反馈 2：设置页左下角旧提示（在线 ROM 数量 / 已移除记录）全部去掉，
+             * 状态提示由全局弱提示 toast 接管。 */
             return;
         }
         /*
@@ -871,14 +876,7 @@ public final class ArcadeView extends View {
         int tab = hall.tab();
         text(c, HallModel.title(tab), CONTENT_LEFT, PAGE_TITLE_TYPE.baseline(PAGE_TITLE_TOP),
                 PAGE_TITLE_TYPE, Colors.TEXT_PRIMARY, 700);
-        String sub = pageSubtitle(tab);
-        if (!sub.isEmpty()) {
-            p.setTextSize(PAGE_SUB_TYPE.size());
-            p.setTypeface(PAGE_SUB_TYPE.typeface());
-            float w = p.measureText(sub);
-            text(c, sub, CONTENT_RIGHT - w, PAGE_LINE_Y - 8f * BOARD_TO_DESIGN,
-                    PAGE_SUB_TYPE, Colors.TEXT_TERTIARY, 400);
-        }
+        /* 0.5.2.8 反馈 4：市场源下方的小提示（共 N 款内容）去掉，不再留。 */
         if (tab == HallModel.TAB_MARKET) drawMarketHeadButtons(c);
         p.setStyle(Paint.Style.FILL);
         p.setColor(Colors.BORDER_OUTLINE);
@@ -1135,7 +1133,7 @@ public final class ArcadeView extends View {
         return true;
     }
 
-    /** 页头右侧辅助文案（§14.7：市场 = 共 N 款内容 · 下载后进入「我的」；「我的」不显示数量）。 */
+    /** 0.5.2.8 反馈 4：页头右侧辅助文案已按反馈不再绘制；方法体保留供历史测试核对文案口径。 */
     private String pageSubtitle(int tab) {
         if (tab == HallModel.TAB_MARKET)
             return "共 " + hall.ids().length + " 款内容 · 下载后进入「我的」";
@@ -1475,8 +1473,12 @@ public final class ArcadeView extends View {
 
     /** 对外统一入口：任何模块要弹弱提示都调这里；画在最顶层屏幕坐标，不被 16:9 画布裁切。 */
     public void showToast(String text) {
-        if (text == null || text.trim().isEmpty()) return;
-        weakToasts.post(text, SystemClock.uptimeMillis());
+        if (text == null) return;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return;
+        /* 小应用或清单错误文案可能很长，统一限长，避免 WeakToast 存超长文本。 */
+        weakToasts.post(trimmed.length() > 120 ? trimmed.substring(0, 120) + "…" : trimmed,
+                SystemClock.uptimeMillis());
         invalidate();
     }
 
@@ -1495,7 +1497,10 @@ public final class ArcadeView extends View {
         float d = getResources().getDisplayMetrics().density;
         float pillH = 44f * d, gap = 10f * d, padH = 20f * d, marginL = 28f * d, marginB = 34f * d;
         float textSize = 15f * d;
-        float maxTextW = Math.max(120f * d, getWidth() * 0.62f - padH * 2f);
+        /* 手机虚拟按键显示时左下是摇杆/方向键、右下是 A/B，弱提示改落底部中央空隙，避免压键。 */
+        boolean padVisible = phonePadVisible();
+        float maxTextW = Math.max((padVisible ? 96f : 120f) * d,
+                getWidth() * WeakToast.textWidthRatio(padVisible) - padH * 2f);
         p.setShadowLayer(0f, 0f, 0f, 0);
         p.setStyle(Paint.Style.FILL);
         p.setTextAlign(Paint.Align.LEFT);
@@ -1503,8 +1508,10 @@ public final class ArcadeView extends View {
             float factor = WeakToast.ALPHA_FACTORS[Math.min(i, WeakToast.ALPHA_FACTORS.length - 1)];
             String shown = fitText(list.get(i).text, textSize, maxTextW);
             float tw = p.measureText(shown);
-            float left = marginL, bottom = getHeight() - marginB - i * (pillH + gap);
-            float top = bottom - pillH, w = tw + padH * 2f;
+            float w = tw + padH * 2f;
+            float left = padVisible ? (getWidth() - w) / 2f : marginL;
+            float bottom = getHeight() - marginB - i * (pillH + gap);
+            float top = bottom - pillH;
             p.setColor(alpha(0xFF000000, 50f * factor));
             c.drawRoundRect(left, top, left + w, bottom, pillH / 2f, pillH / 2f, p);
             p.setColor(alpha(0xFFFFFFFF, 100f * factor));
@@ -2583,12 +2590,32 @@ public final class ArcadeView extends View {
 
     /** 详情左栏下半部分：元信息行 + 介绍卡 + 输入方式 chips（背景图分支与非图分支共用）。 */
     private void drawDetailMetaIntroChips(Canvas c, String id, GameMetadata meta, float hx, float hw) {
-        /* 元信息行 @y664 */
+        /* 元信息行 @y664：0.5.2.8 后续沟通 3——行首补「应用类型」胶囊，不增行高。 */
+        float metaCursor = CONTENT_LEFT;
+        String typeLabel = detailTypeLabel(id);
+        if (!typeLabel.isEmpty()) {
+            UiTokens.TypeToken tagType = UiTokens.Type.TV_LABEL_S;
+            float tagPad = 16f * BOARD_TO_DESIGN, tagH = 40f * BOARD_TO_DESIGN;
+            float tagY = 664f * BOARD_TO_DESIGN - 4f * BOARD_TO_DESIGN;
+            p.setStyle(Paint.Style.FILL);
+            p.setTextSize(tagType.size());
+            p.setTypeface(tagType.typeface());
+            float tagW = p.measureText(typeLabel) + tagPad * 2f;
+            p.setColor(Colors.BG_ELEVATED);
+            c.drawRoundRect(metaCursor, tagY, metaCursor + tagW, tagY + tagH,
+                    UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
+            strokeRound(c, metaCursor, tagY, metaCursor + tagW, tagY + tagH,
+                    UiTokens.Shape.BUTTON, 1f, Colors.BORDER_OUTLINE);
+            text(c, typeLabel, metaCursor + tagPad,
+                    tagType.baseline(tagY + (tagH - tagType.lineHeight()) / 2f),
+                    tagType, Colors.TEXT_PRIMARY, 500);
+            metaCursor += tagW + 16f * BOARD_TO_DESIGN;
+        }
         long bytes = detailSizeBytes(id);
         StringBuilder metaLine = new StringBuilder("1 人");
         if (bytes > 0L) metaLine.append(" · ").append(HallCardText.sizeHint(bytes).replace("未下载 ", ""));
         metaLine.append(" · 兼容 1080p / 720p");
-        text(c, metaLine.toString(), CONTENT_LEFT, UiTokens.Type.TV_BODY_S.baseline(664f * BOARD_TO_DESIGN),
+        text(c, metaLine.toString(), metaCursor, UiTokens.Type.TV_BODY_S.baseline(664f * BOARD_TO_DESIGN),
                 UiTokens.Type.TV_BODY_S, Colors.TEXT_SECONDARY, 400);
 
         /* 介绍卡 936×196 r24 @y714 */
@@ -2629,6 +2656,17 @@ public final class ArcadeView extends View {
                     rowY + (rowH - ct.lineHeight()) / 2f + ct.baseline(0f), ct,
                     on ? Colors.TEXT_PRIMARY : Colors.TEXT_MUTED, 500);
         }
+    }
+
+    /** 详情卡类型标签：按载体口径由现有元数据推导，见 {@link DetailTypeLabel}。 */
+    private String detailTypeLabel(String id) {
+        GameMetadata meta = metaOf(id);
+        SourceIndex.Item item = appLibrary == null ? null : appLibrary.item(id);
+        return DetailTypeLabel.of(
+                meta == null ? null : meta.kind,
+                item == null ? null : item.kind,
+                item == null ? null : item.type,
+                WebGameModule.isOffline(id));
     }
 
     private String downloadingLabel(String id, int mode) {
@@ -2828,17 +2866,6 @@ public final class ArcadeView extends View {
     public void settingsFocusTopTab() {
         hall.setTabFocused(true);
         invalidate();
-    }
-
-    private void drawMenuFooter(Canvas c) {
-        /* v2：底栏两行改走语义字阶 type/tv/body-s（24/36）+ 状态角色色。 */
-        text(c, library.acceleratorLine(), CONTENT_LEFT, 676f, UiTokens.Type.TV_BODY_S, Colors.STATUS_SUCCESS, 400);
-        String busyLine = library.downloadLine();
-        if (!busyLine.isEmpty()) text(c, busyLine, 720f, 676f, UiTokens.Type.TV_BODY_S, Colors.BRAND_ACCENT, 400);
-        if (!hallWarning.isEmpty()) text(c, hallWarning, CONTENT_LEFT, 702f, UiTokens.Type.TV_BODY_S, Colors.STATUS_ERROR, 400);
-        /* v0.2.5.4: 操作提示与"最近按键"只在设置页「按键调试」打开时出现，默认干净。 */
-        else if (keyDebugOn()) text(c, "收藏会落盘 · 返回键回大厅 · 最近按键 " + KeyDiagnostics.name(lastKeyCode),
-                CONTENT_LEFT, 702f, UiTokens.Type.TV_BODY_S, Colors.TEXT_MUTED, 400);
     }
 
     /* v0.2.5.2: 后台下载跑完以后把介绍卡的状态/进度/按钮一起拉齐。 */
@@ -4333,25 +4360,32 @@ public final class ArcadeView extends View {
     private void removeGame(String id) {
         GameMetadata meta = metaOf(id);
         String name = meta == null ? ("游戏 " + id) : meta.name;
+        int removedIndex = hall.cardIndex();
+        boolean removed = false;
         if (dexRuntime.isApp(id)) {
             if (appLibrary.remove(id)) {
                 dexRuntime.evict(id);
                 hallWarning = "已移除 " + name + "（本机存档已清除，可重新安装）";
+                removed = true;
             } else hallWarning = "移除失败 " + name + "：本机小应用没有删掉";
-            hallRefresh();
-            invalidate();
-            return;
-        }
-        if (!RomLibrary.isFc(id)) {
+        } else if (!RomLibrary.isFc(id)) {
             /* 预置 ROM 随包发布，删了补不回来，这里只提示不真删。 */
             hallWarning = name + " 是预置游戏，不能移除";
-            hallRefresh();
-            invalidate();
-            return;
+        } else if (library.remove(id)) {
+            hallWarning = "已移除 " + name + "（市场里可重新下载）";
+            removed = true;
+        } else {
+            hallWarning = "移除失败 " + name + "：本机 ROM 没有删掉";
         }
-        if (library.remove(id)) hallWarning = "已移除 " + name + "（市场里可重新下载）";
-        else hallWarning = "移除失败 " + name + "：本机 ROM 没有删掉";
         hallRefresh();
+        /* 0.5.2.8 反馈 1：卸载后「我的」列表少一项，焦点与画面都对准被卸载项的前一个应用，
+         * 不再留在原下标跳到后一项、把视觉画面往上顶。 */
+        if (removed) {
+            int target = Math.max(0, Math.min(Math.max(0, hall.cardCount() - 1), removedIndex - 1));
+            hall.setCardIndex(target);
+            selected = target;
+            scrollToSelected();
+        }
         invalidate();
     }
 

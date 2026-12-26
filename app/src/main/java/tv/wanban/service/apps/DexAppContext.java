@@ -26,12 +26,15 @@ final class DexAppContext implements AppContext {
     private final SourceIndex.Item item;
     private final File assetsRoot;
     private final SharedPreferences prefs;
+    private final DexRuntime.ToastSink toastSink;
 
-    DexAppContext(Context context, SourceIndex.Item item, File appDir) {
+    DexAppContext(Context context, SourceIndex.Item item, File appDir,
+                  DexRuntime.ToastSink toastSink) {
         this.item = item;
         this.assetsRoot = new File(appDir, "assets");
         /* 存档按 app id 命名、与版本目录无关：更新换版本时分数与键值原样保留。 */
         this.prefs = AppDataStore.prefs(context, item.id);
+        this.toastSink = toastSink;
     }
 
     @Override public int designWidth() { return DESIGN_WIDTH; }
@@ -75,5 +78,12 @@ final class DexAppContext implements AppContext {
 
     @Override public void playAudio(String name) {
         /* Capability audio is not supplied in the pilot (C-02 degradation matrix): stay silent. */
+    }
+
+    @Override public void toast(String text) {
+        /* Capability toast: declared mini-apps route short tips to the host WeakToast. */
+        if (!DexRuntime.acceptsToast(item) || toastSink == null || text == null) return;
+        String value = text.trim();
+        if (!value.isEmpty()) toastSink.show(value);
     }
 }

@@ -7,7 +7,8 @@ import java.io.InputStream;
  * 宿主注入给小应用的上下文，也是唯一的能力入口（SDK v1，见知识库 C-02 第四章）。
  *
  * <p>能力按清单 {@code capabilities} 供给：未声明 save 时写操作为空操作、读返回 null；
- * 未声明 bestscore 时 {@link #bestScore()} 恒为 0；未声明 audio 时 {@link #playAudio(String)} 静默。
+ * 未声明 bestscore 时 {@link #bestScore()} 恒为 0；未声明 audio 时 {@link #playAudio(String)} 静默；
+ * 未声明 toast 时 {@link #toast(String)} 空操作（SDK v1 兼容新增，default 实现不影响老入口）。
  */
 public interface AppContext {
     /** 设计视口：固定 1280×720，宿主负责缩放到实际画布。 */
@@ -33,4 +34,10 @@ public interface AppContext {
 
     /** capability: audio —— 播放包内 {@code assets/audio/<name>}；不可用或不存在时静默。 */
     void playAudio(String name);
+
+    /**
+     * capability: toast —— 把轻提示交给宿主左下角 WeakToast（5s、最多 3 条自动堆叠）。
+     * SDK v1 兼容新增：默认空实现，未声明 {@code toast} 能力时静默。
+     */
+    default void toast(String text) { }
 }

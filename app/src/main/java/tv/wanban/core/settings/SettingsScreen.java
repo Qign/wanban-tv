@@ -252,12 +252,24 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return focusItem(pluginPopupFocus + step);
         }
         if (screen == SettingsPage.SCREEN_UPDATE) {
-            if (dx != 0 && updateFocus == SettingsPage.DETAIL_FOCUS_CHANNEL) {
-                switchChannel(dx < 0 ? UpdateChannel.STABLE : UpdateChannel.BETA);
+            UpdateState state = center.state();
+            if (dx != 0) {
+                /* 0.5.2.8 反馈 6：「查看完整说明」在「下载更新 / 安装更新」左侧，按左/按右直接横向切换。 */
+                if (dx < 0 && updateFocus == SettingsPage.DETAIL_FOCUS_ACTION
+                        && SettingsPage.focusable(SettingsPage.DETAIL_FOCUS_NOTES, state, hasCurrentNotes())) {
+                    return focusItem(SettingsPage.DETAIL_FOCUS_NOTES);
+                }
+                if (dx > 0 && updateFocus == SettingsPage.DETAIL_FOCUS_NOTES
+                        && SettingsPage.focusable(SettingsPage.DETAIL_FOCUS_ACTION, state, hasCurrentNotes())) {
+                    return focusItem(SettingsPage.DETAIL_FOCUS_ACTION);
+                }
+                if (updateFocus == SettingsPage.DETAIL_FOCUS_CHANNEL) {
+                    switchChannel(dx < 0 ? UpdateChannel.STABLE : UpdateChannel.BETA);
+                }
                 return true;
             }
             if (dy == 0) return true;
-            int next = SettingsPage.nextDetailFocus(updateFocus, dy, center.state(), hasCurrentNotes());
+            int next = SettingsPage.nextDetailFocus(updateFocus, dy, state, hasCurrentNotes());
             return focusItem(next);
         }
         return moveHome(dy, dx);
@@ -673,6 +685,16 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         view.invalidate();
     }
 
+    /** 0.5.2.8 反馈 6：手机触摸滑动走 SCROLL 动词，直接滚「查看完整更新说明」弹窗内容。 */
+    public boolean scrollNotes(float dy) {
+        if (!notesPopupOpen) return false;
+        float next = Math.max(0f, Math.min(maxNotesScrollPx, notesScrollPx + dy));
+        if (next == notesScrollPx) return false;
+        notesScrollPx = next;
+        view.invalidate();
+        return true;
+    }
+
     private void openNotesPopup(UpdateState state) {
         notesIsNewVersion = SettingsPage.showsRelease(state);
         if (notesIsNewVersion) {
@@ -698,7 +720,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 installApk();
                 break;
             case DOWNLOADING:
-                toast("正在下载 " + state.percent() + "%，请稍候");
+                center.cancelDownload();
+                toast("已取消下载");
                 break;
             default:
                 break;
@@ -960,7 +983,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             strokeRect(c, px(boardX), px(boardY), px(boardX + boardW), px(boardY + boardH),
                     UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.CARD, px(1f));
         }
-        if (focused) ring(c, px(boardX), px(boardY), px(boardX + boardW), px(boardY + boardH), UiTokens.Shape.CARD);
+        /* 0.5.2.8 反馈 6：下载更新 / 安装更新 / 取消下载这类填充主按钮选中时加白框。 */
+        if (focused) {
+            if (primary) whiteRing(c, px(boardX), px(boardY), px(boardX + boardW), px(boardY + boardH),
+                    UiTokens.Shape.CARD);
+            else ring(c, px(boardX), px(boardY), px(boardX + boardW), px(boardY + boardH), UiTokens.Shape.CARD);
+        }
         int color = !enabled ? UiTokens.Colors.TEXT_DISABLED
                 : (primary ? UiTokens.Colors.BG_BASE : UiTokens.Colors.TEXT_PRIMARY);
         textCenterInBox(c, label, px(boardX + boardW / 2f), px(boardY), px(boardH),
@@ -1032,7 +1060,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         textInBox(c, meta, px(168f), px(CARD2_Y + 108f), px(30f), px(TEXT_BODY),
                 UiTokens.Colors.TEXT_TERTIARY, false);
 
-        boolean enabled = SettingsPage.actionEnabled(state);
+        boolean enabled = SettingsPage.actionEnabled(state) || SettingsPage.cancelEnabled(state);
         if (hasNotes) {
             drawButton(c, "查看完整说明", 1212f, CARD2_Y + 28f, 260f, BTN_H, false, true,
                     updateFocus == SettingsPage.DETAIL_FOCUS_NOTES && !anyPopupOpen());
@@ -1400,6 +1428,18 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(sw);
         paint.setColor(UiTokens.Colors.BRAND_PRIMARY);
+        c.drawRoundRect(l - half, t - half, r + half, b + half,
+                radius + half, radius + half, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    /** 0.5.2.8 反馈 6：主操作按钮（下载更新 / 安装更新 / 取消下载）选中时的白框。 */
+    private void whiteRing(Canvas c, float l, float t, float r, float b, float radius) {
+        float sw = UiTokens.FOCUS_STROKE;
+        float half = sw / 2f;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(sw);
+        paint.setColor(UiTokens.Colors.OVERLAY_WHITE);
         c.drawRoundRect(l - half, t - half, r + half, b + half,
                 radius + half, radius + half, paint);
         paint.setStyle(Paint.Style.FILL);

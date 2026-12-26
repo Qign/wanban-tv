@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import tv.wanban.core.ui.UiTokens;
 
 /**
@@ -219,9 +220,12 @@ public final class PauseDialog {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path path = new Path();
+    /** 0.5.2.8 反馈 3：格子按钮文字强制常规体，避免系统字体/伪粗体回退成加粗。 */
+    private static final Typeface LABEL_FACE = Typeface.create("sans-serif", Typeface.NORMAL);
 
     void draw(Canvas c) {
         if (!visible) return;
+        paint.setFakeBoldText(false);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(UiTokens.alpha(UiTokens.Colors.OVERLAY_SCRIM, 60f));
         c.drawRect(0, 0, UiTokens.DESIGN_W, UiTokens.DESIGN_H, paint);
@@ -254,7 +258,8 @@ public final class PauseDialog {
                 clockType.baseline(PANEL_TOP + bp(28f)),
                 clockType, UiTokens.Colors.TEXT_PRIMARY, clockType.weight);
 
-        /* 0.5.2.7 反馈：格子按钮文字（返回大厅 / 重新开始等）统一常规体 400，不再加粗。 */
+        /* 0.5.2.7/0.5.2.8 反馈：九宫格按钮文字（重新开始 / 音效 / 返回大厅 / 手机手柄等）
+         * 统一显式常规体 400，不再加粗。 */
         UiTokens.TypeToken labelType = UiTokens.Type.TV_BODY_S;
         for (int cell = 0; cell < CELLS; cell++) {
             float left = cellLeft(cell), top = cellTop(cell);
@@ -317,7 +322,7 @@ public final class PauseDialog {
 
     private String fitLabel(String s, UiTokens.TypeToken type, float maxW) {
         paint.setTextSize(type.size());
-        paint.setTypeface(type.typeface());
+        paint.setTypeface(LABEL_FACE);
         if (paint.measureText(s) <= maxW) return s;
         String out = s;
         while (out.length() > 1 && paint.measureText(out + "…") > maxW) {
@@ -441,7 +446,8 @@ public final class PauseDialog {
             int color, boolean bold) {
         paint.setColor(color);
         paint.setTextSize(type.size());
-        paint.setTypeface(UiTokens.typefaceForWeight(bold ? 600 : type.weight));
+        paint.setTypeface(bold ? UiTokens.typefaceForWeight(600) : LABEL_FACE);
+        paint.setFakeBoldText(false);
         paint.setTextAlign(Paint.Align.CENTER);
         c.drawText(value, cx, baseline, paint);
         paint.setTextAlign(Paint.Align.LEFT);

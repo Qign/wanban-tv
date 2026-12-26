@@ -384,12 +384,12 @@ public final class SettingsPage {
         }
     }
 
-    /** v2 全宽详情卡主按钮文案（§14.11：下载更新 / 安装更新 / 下载中 N% / 重新下载）。 */
+    /** v2 全宽详情卡主按钮文案（§14.11：下载更新 / 取消下载 / 安装更新 / 重新下载）。 */
     public static String detailActionLabel(UpdateState state) {
         if (state == null || state.release == null) return "";
         switch (state.phase) {
             case FOUND: return "下载更新";
-            case DOWNLOADING: return "下载中 " + state.percent() + "%";
+            case DOWNLOADING: return "取消下载";
             case READY: return TEXT_INSTALL;
             case FAILED: return TEXT_REDOWNLOAD;
             default: return "";
@@ -399,6 +399,11 @@ public final class SettingsPage {
     public static boolean actionEnabled(UpdateState state) {
         if (state == null || state.release == null) return false;
         return state.phase != UpdatePhase.DOWNLOADING && state.phase != UpdatePhase.CHECKING;
+    }
+
+    /** 0.5.2.8 反馈 6：下载中主按钮改为可点的「取消下载」。 */
+    public static boolean cancelEnabled(UpdateState state) {
+        return state != null && state.release != null && state.phase == UpdatePhase.DOWNLOADING;
     }
 
     public static boolean showsRelease(UpdatePhase phase) {
@@ -434,7 +439,7 @@ public final class SettingsPage {
 
     public static boolean focusable(int focus, UpdateState state, boolean hasCurrentNotes) {
         if (focus == DETAIL_FOCUS_CHECK || focus == DETAIL_FOCUS_CHANNEL) return true;
-        if (focus == DETAIL_FOCUS_ACTION) return hasDetailAction(state);
+        if (focus == DETAIL_FOCUS_ACTION) return hasDetailAction(state) || cancelEnabled(state);
         if (focus == DETAIL_FOCUS_NOTES) return hasDetailNotesButton(state, hasCurrentNotes);
         return false;
     }

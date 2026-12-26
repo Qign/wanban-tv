@@ -299,7 +299,8 @@ public final class UpdateCenter {
         return true;
     }
 
-    void cancelDownload() {
+    /** 0.5.2.8 反馈 6：下载中在版本更新页取消下载（设置页跨包调用）。 */
+    public void cancelDownload() {
         downloader.cancel();
     }
 

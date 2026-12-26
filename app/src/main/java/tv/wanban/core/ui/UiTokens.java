@@ -406,8 +406,8 @@ public final class UiTokens {
     public static final float TOPBAR_SEARCH_W = 132f * BOARD_TO_DESIGN;
     public static final float TOPBAR_SEARCH_H = 52f * BOARD_TO_DESIGN;
     public static final float TOPBAR_SEARCH_Y = 18f * BOARD_TO_DESIGN;
-    /** 搜索按钮右缘 x=1712 画板 px。 */
-    public static final float TOPBAR_SEARCH_RIGHT = 1712f * BOARD_TO_DESIGN;
+    /** 搜索按钮右缘 x=1620 画板 px（0.5.2.8 反馈 7：左移与右侧时钟拉开间距）。 */
+    public static final float TOPBAR_SEARCH_RIGHT = 1620f * BOARD_TO_DESIGN;
 
     /* 旧字阶（v1 弹窗/暂停面板沿用；单位 Canvas）——数值对齐 §2.2 语义字阶 */
     /** @deprecated 改用 {@link Type#TV_DISPLAY_M}。 */

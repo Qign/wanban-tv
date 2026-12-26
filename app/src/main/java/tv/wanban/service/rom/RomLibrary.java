@@ -89,7 +89,8 @@ public final class RomLibrary {
         this.dir = RomStore.dir(this.context.getFilesDir());
         this.cacheFile = new File(new File(this.context.getFilesDir(), "market"), "fc-rom.json");
         this.main = new Handler(Looper.getMainLooper());
-        this.accelerator = prefs.getBoolean(KEY_ACCELERATOR, true);
+        /* 0.5.2.8 反馈 5：下载代理加速默认「直连」；用户手动切换过则按落盘值优先。 */
+        this.accelerator = prefs.getBoolean(KEY_ACCELERATOR, false);
         this.source = MarketSources.load(this.context).fcSource();
         if (source == null) return;
         /* 0.5.2.8「先进入，先玩本地的」：fc-rom.json（800+ 条、约 200KB）不在主线程同步解析。

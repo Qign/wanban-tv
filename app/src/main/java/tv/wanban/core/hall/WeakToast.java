@@ -14,6 +14,12 @@ public final class WeakToast {
     public static final long DURATION_MS = 5000L;
     public static final float[] ALPHA_FACTORS = {1f, 0.65f, 0.35f};
 
+    /**
+     * 弱提示文字最大宽度占屏宽的比例：普通模式贴左下角用 0.62；
+     * 手机虚拟按键显示时改落底部中央空隙，收窄到 0.27 以避开左摇杆与右下 A/B 键。
+     */
+    public static float textWidthRatio(boolean padVisible) { return padVisible ? 0.27f : 0.62f; }
+
     public static final class Item {
         public final String text;
         public long createdAt;

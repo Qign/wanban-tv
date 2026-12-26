@@ -46,10 +46,11 @@ public final class DetailPage {
     public static final int ENTRY_COUNT = 3;
 
     public static final String[] ENTRY_LABELS = {"直接进入应用", "先进入详情页", "智能详情页"};
+    /** 0.5.2.8 反馈 8：入口弹窗三条提示文案。 */
     public static final String[] ENTRY_DESCS = {
-            "点开即启动，不经过详情页，速度最快",
-            "每次都先看详情，再按「打开」启动",
-            "平时直接进入；检测到有更新时先进入详情页，其余与「直接进入应用」相同",
+            "点开即启动，按菜单键进入详情页",
+            "先进详情页，可管理可启动",
+            "默认点开即启动，有更新时进详情页",
     };
 
     private DetailPage() { }

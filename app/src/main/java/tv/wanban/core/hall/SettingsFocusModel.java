@@ -24,6 +24,9 @@ public final class SettingsFocusModel implements FocusModel {
 
     @Override public boolean move(int dx, int dy) { return screen.moveItem(dx, dy); }
 
+    /** 0.5.2.8 反馈 6：手机滑动滚动「查看完整更新说明」弹窗（电脑 ↑↓ 仍走 moveItem）。 */
+    @Override public boolean scroll(float dy) { return screen.scrollNotes(dy); }
+
     @Override public boolean activate(int index) { return screen.activateItem(index); }
 
     @Override public int hit(float x, float y) { return screen.hitItem(x, y); }
