@@ -1218,7 +1218,9 @@ public final class ArcadeView extends View {
 
     private tv.wanban.service.market.AppArtwork art() {
         if (appArtwork == null) {
-            appArtwork = new tv.wanban.service.market.AppArtwork(getContext());
+            appArtwork = appLibrary == null
+                    ? new tv.wanban.service.market.AppArtwork(getContext())
+                    : appLibrary.artwork();
             appArtwork.setOnImageReady(new Runnable() {
                 @Override public void run() { invalidate(); }
             });

@@ -73,6 +73,7 @@ public final class AppLibrary {
 
     private final Context context;
     private final File filesDir;
+    private final tv.wanban.service.market.AppArtwork artwork;
     private final File marketDir;
     private final File cacheFile;
     private final File checkFile;
@@ -112,6 +113,7 @@ public final class AppLibrary {
         Context app = context.getApplicationContext();
         this.context = app == null ? context : app;
         this.filesDir = this.context.getFilesDir();
+        this.artwork = new tv.wanban.service.market.AppArtwork(this.context);
         this.marketDir = new File(filesDir, "market");
         this.checkFile = new File(marketDir, "check-result.json");
         this.main = new Handler(Looper.getMainLooper());
@@ -142,6 +144,9 @@ public final class AppLibrary {
     }
 
     public void setTarget(View view) { this.target = view; }
+
+    /** 大厅与 AppLibrary 共用同一个图片缓存实例，避免双份内存缓存与重复下载。 */
+    public tv.wanban.service.market.AppArtwork artwork() { return artwork; }
 
     /** C-01：按注册元数据的 kind 判定，不再看槽位号段。 */
     public boolean isApp(String id) {
@@ -658,8 +663,20 @@ public final class AppLibrary {
         }
         entries.clear();
         entries.putAll(next);
+        java.util.Set<String> imageUrls = new java.util.HashSet<String>();
+        for (SourceIndex.Item item : entries.values()) {
+            addImageUrl(imageUrls, item.iconUrl);
+            addImageUrl(imageUrls, item.iconUrlFallback);
+            addImageUrl(imageUrls, item.coverUrl);
+            addImageUrl(imageUrls, item.coverUrlFallback);
+        }
+        artwork.prune(imageUrls);
         GameCatalog.invalidate();
         refresh();
+    }
+
+    private static void addImageUrl(java.util.Set<String> urls, String url) {
+        if (url != null && !url.isEmpty()) urls.add(url);
     }
 
     public int dataVersion() { return dataVersion.get(); }

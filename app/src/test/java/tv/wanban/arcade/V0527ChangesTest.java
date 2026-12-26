@@ -6,9 +6,12 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.util.List;
 
 import org.junit.Test;
+
+import tv.wanban.service.market.AppArtwork;
 
 import tv.wanban.core.hall.WeakToast;
 import tv.wanban.core.input.PadLayout;
@@ -99,6 +102,70 @@ public class V0527ChangesTest {
         assertEquals(Integer.valueOf(0xFFE6ECF2), layout.textColorOf(layout.switchElement));
         assertFalse("bad color 有 warning 记录", warnings.isEmpty());
         assertNull(new PadLayout("空", java.util.Collections.<String, PadLayout.Element>emptyMap()).color);
+    }
+
+    @Test public void artworkCachePrunesOrphansByActiveUrlWhitelist() throws Exception {
+        File dir = new File(System.getProperty("java.io.tmpdir"),
+                "wanban-art-prune-" + System.nanoTime());
+        assertTrue(dir.mkdirs() || dir.isDirectory());
+        try {
+            String keepUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/Qign/wanban-apps/main/covers/hextris-v2.jpg";
+            String oldUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/Qign/wanban-apps/main/covers/hextris.jpg";
+            File keep = new File(dir, md5Name(keepUrl));
+            File old = new File(dir, md5Name(oldUrl));
+            File orphan = new File(dir, "deadbeef.img");
+            File meta = new File(dir, "index.json");
+            write(keep, 128); write(old, 128); write(orphan, 128); write(meta, 128);
+            AppArtwork.pruneDisk(dir, java.util.Collections.singleton(keepUrl), System.currentTimeMillis());
+            assertTrue("当前封面保留", keep.isFile());
+            assertTrue("非图片文件不动", meta.isFile());
+            assertFalse("旧 URL 孤儿删除", old.exists());
+            assertFalse("未知孤儿删除", orphan.exists());
+        } finally {
+            deleteAll(dir);
+        }
+    }
+
+    @Test public void artworkCacheCapsDiskAndExpiresOldEntries() throws Exception {
+        File dir = new File(System.getProperty("java.io.tmpdir"),
+                "wanban-art-cap-" + System.nanoTime());
+        assertTrue(dir.mkdirs() || dir.isDirectory());
+        try {
+            String url = "https://example.com/cover.jpg";
+            File fresh = new File(dir, md5Name(url));
+            File stale = new File(dir, "stale.img");
+            write(fresh, 64); write(stale, 64);
+            long now = System.currentTimeMillis();
+            assertTrue(stale.setLastModified(now - 31L * 24 * 60 * 60 * 1000L));
+            AppArtwork.pruneDisk(dir, java.util.Collections.<String>emptySet(), now);
+            assertTrue("近期文件保留", fresh.isFile());
+            assertFalse("超 30 天未访问删除", stale.exists());
+
+            write(fresh, 17 * 1024 * 1024);
+            AppArtwork.pruneDisk(dir, java.util.Collections.singleton(url), now);
+            assertFalse("超 16 MB 容量上限被裁剪", fresh.exists());
+        } finally {
+            deleteAll(dir);
+        }
+    }
+
+    private static String md5Name(String url) throws Exception {
+        byte[] digest = java.security.MessageDigest.getInstance("MD5")
+                .digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest) sb.append(String.format(java.util.Locale.US, "%02x", b & 0xff));
+        return sb.toString() + ".img";
+    }
+
+    private static void write(File f, int bytes) throws Exception {
+        java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+        try { out.write(new byte[bytes]); } finally { out.close(); }
+    }
+
+    private static void deleteAll(File dir) {
+        File[] files = dir.listFiles();
+        if (files != null) for (File f : files) f.delete();
+        dir.delete();
     }
 
     private static String repeat(char c, int count) {

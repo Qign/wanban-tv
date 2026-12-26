@@ -28,6 +28,9 @@ import java.util.concurrent.Executors;
 public final class AppArtwork {
     private static final long FAIL_RETRY_MS = 30_000L;
     private static final long MAX_BYTES = 8L * 1024L * 1024L;
+    private static final long MAX_DISK_BYTES = 16L * 1024L * 1024L;
+    private static final long MAX_IDLE_MS = 30L * 24L * 60L * 60L * 1000L;
+    private static final long PRUNE_INTERVAL_MS = 10L * 60L * 1000L;
     private static final String UA = "WanbanTV-Artwork/1.0";
 
     private final File dir;
@@ -41,15 +44,76 @@ public final class AppArtwork {
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile Runnable onImageReady;
+    private volatile long lastPruneAt;
 
     public AppArtwork(Context context) {
         Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         this.dir = new File(app.getFilesDir(), "market/art");
         //noinspection ResultOfMethodCallIgnored
         this.dir.mkdirs();
+        prune(null);
     }
 
     public void setOnImageReady(Runnable onImageReady) { this.onImageReady = onImageReady; }
+
+    /**
+     * 索引刷新后按当前清单全部 icon/cover URL 白名单清理孤儿磁盘缓存，
+     * 并做容量与访问时间兜底；白名单模式不限频，兜底模式 10 分钟最多扫一次。
+     */
+    public void prune(final java.util.Set<String> keepUrls) {
+        final boolean whitelist = keepUrls != null && !keepUrls.isEmpty();
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                long now = System.currentTimeMillis();
+                if (!whitelist && now - lastPruneAt < PRUNE_INTERVAL_MS) return;
+                pruneDisk(dir, keepUrls, now);
+                lastPruneAt = now;
+            }
+        });
+    }
+
+    /** 白名单内保留，其余删除；无白名单时按 30 天未访问淘汰，最后按 16 MB 容量裁剪。 */
+    public static void pruneDisk(File dir, java.util.Set<String> keepUrls, long now) {
+        if (dir == null) return;
+        File[] files = dir.listFiles();
+        if (files == null || files.length == 0) return;
+        boolean whitelist = keepUrls != null && !keepUrls.isEmpty();
+        java.util.HashSet<String> keepNames = new java.util.HashSet<String>();
+        if (whitelist) {
+            for (String url : keepUrls) {
+                if (url != null && !url.isEmpty()) keepNames.add(fileNameFor(url));
+            }
+            if (keepNames.isEmpty()) return;
+        }
+        java.util.ArrayList<File> imgs = new java.util.ArrayList<File>();
+        for (File f : files) {
+            if (f.isFile() && f.getName().endsWith(".img")) imgs.add(f);
+        }
+        java.util.Collections.sort(imgs, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) {
+                long d = a.lastModified() - b.lastModified();
+                return d < 0 ? -1 : (d > 0 ? 1 : 0);
+            }
+        });
+        long total = 0L;
+        for (int i = 0; i < imgs.size(); i++) {
+            File f = imgs.get(i);
+            boolean keep = !whitelist || keepNames.contains(f.getName());
+            if (!keep || (!whitelist && now - f.lastModified() > MAX_IDLE_MS)) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            } else {
+                total += f.length();
+            }
+        }
+        for (int i = 0; i < imgs.size() && total > MAX_DISK_BYTES; i++) {
+            File f = imgs.get(i);
+            if (!f.isFile()) continue;
+            long len = f.length();
+            //noinspection ResultOfMethodCallIgnored
+            if (f.delete()) total -= len;
+        }
+    }
 
     /**
      * 只同步读内存缓存；未命中时触发后台读盘解码或下载并返回 null（调用方先画回退色块，就绪后自动刷新）。
@@ -169,8 +233,11 @@ public final class AppArtwork {
     }
 
     private File fileFor(String url) {
-        String name = hex(md5(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        return new File(dir, name + ".img");
+        return new File(dir, fileNameFor(url));
+    }
+
+    private static String fileNameFor(String url) {
+        return hex(md5(url.getBytes(java.nio.charset.StandardCharsets.UTF_8))) + ".img";
     }
 
     private static byte[] md5(byte[] data) {
