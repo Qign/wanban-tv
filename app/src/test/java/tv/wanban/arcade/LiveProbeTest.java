@@ -10,57 +10,116 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import tv.wanban.service.live.LiveProbeConfig;
 
-/** 直播验证清单的解析与「宿主不内置 m3u8 流地址」边界守门。 */
+/** 直播源（m3u 节目单）解析与「宿主不内置播放流地址」边界守门。 */
 public final class LiveProbeTest {
 
-    private static final String SAMPLE = "{"
-            + "\"version\":1,"
-            + "\"items\":["
-            + "{\"id\":\"a\",\"name\":\"A\",\"url\":\"http://example.invalid/live.m3u8\"},"
-            + "{\"id\":\"b\",\"name\":\"B\",\"url\":\"https://example.invalid/l.m3u8?token=1\"},"
-            + "{\"id\":\"bad1\",\"name\":\"C\",\"url\":\"https://example.invalid/live.flv\"},"
-            + "{\"id\":\"bad2\",\"name\":\"\",\"url\":\"https://example.invalid/live.m3u8\"},"
-            + "{\"id\":\"a\",\"name\":\"Dup\",\"url\":\"https://example.invalid/other.m3u8\"}"
-            + "]}";
+    private static final String MANIFEST = "{"
+            + "\"version\":2,"
+            + "\"source\":\"https://raw.githubusercontent.com/vbskycn/iptv/refs/heads/master/tv/iptv4.m3u\""
+            + "}";
+
+    private static final String M3U = ""
+            + "#EXTM3U x-tvg-url=\"http://epg.example.invalid/e.xml\"\n"
+            + "#EXTINF:-1 tvg-name=\"CCTV13\" tvg-logo=\"https://example.invalid/logo.png\" group-title=\"央视频道\", CCTV13\n"
+            + "http://example.invalid/live/cctv13.m3u8\n"
+            + "#EXTINF:-1 tvg-name=\"CGTN法语\" group-title=\"央视频道\", CGTN, 法语\n"
+            + "https://example.invalid/cgtn.m3u8?token=1&t=2\n"
+            + "#EXTINF:-1 tvg-name=\"支持作者\" tvg-logo=\"\" group-title=\"央视频道\", 支持作者\n"
+            + "https://example.invalid/ad.mp4\n"
+            + "#EXTINF:-1 tvg-name=\"2013年春晚\" group-title=\"春晚频道\", 2013年春晚\n"
+            + "https://example.invalid/2013.mp4\n"
+            + "#EXTINF:-1 tvg-name=\"2026-12-26 18:06:45\" tvg-id=\"更新时间\" group-title=\"更新时间\", 2026-12-26 18:06:45\n"
+            + "https://example.invalid/meta.mp4\n"
+            + "#EXTINF:-1 tvg-name=\"坏链接\" group-title=\"其他\", 坏链接\n"
+            + "https://example.invalid/live.flv\n"
+            + "#EXTINF:-1 group-title=\"卫视频道\", 东方卫视\n"
+            + "http://example.invalid/dfws.m3u8\n"
+            + "#EXTINF:-1 group-title=\"卫视频道\", 东方卫视\n"
+            + "http://example.invalid/dfws.m3u8\n";
 
     @Test public void manifestPointsToDistributionRepoOnly() {
         assertTrue(LiveProbeConfig.MANIFEST_URL.contains("Qign/wanban-apps/main/live-probe.json"));
         assertTrue(LiveProbeConfig.PROXY_URL.contains("Qign/wanban-apps/main/live-probe.json"));
         assertFalse(LiveProbeConfig.MANIFEST_URL.toLowerCase(java.util.Locale.US).contains(".m3u8"));
         assertFalse(LiveProbeConfig.PROXY_URL.toLowerCase(java.util.Locale.US).contains(".m3u8"));
+        assertTrue("兜底源是节目单地址（.m3u）而非播放流",
+                LiveProbeConfig.DEFAULT_SOURCE.startsWith("https://raw.githubusercontent.com/")
+                        && LiveProbeConfig.DEFAULT_SOURCE.endsWith("/tv/iptv4.m3u"));
     }
 
-    @Test public void parseSkipsBadRows() throws Exception {
+    @Test public void parseSourceReadsV2Manifest() throws Exception {
         List<String> warnings = new ArrayList<String>();
-        List<LiveProbeConfig.Channel> channels = LiveProbeConfig.parse(SAMPLE, warnings);
-        assertEquals(2, channels.size());
-        assertEquals("a", channels.get(0).id);
-        assertEquals("http://example.invalid/live.m3u8", channels.get(0).url);
-        assertEquals("b", channels.get(1).id);
-        assertEquals(3, warnings.size());
+        String source = LiveProbeConfig.parseSource(MANIFEST, warnings);
+        assertEquals("https://raw.githubusercontent.com/vbskycn/iptv/refs/heads/master/tv/iptv4.m3u", source);
+        assertTrue(warnings.isEmpty());
     }
 
-    @Test public void versionMismatchRejected() {
+    @Test public void parseSourceRejectsWrongVersionOrBadUrl() throws Exception {
         try {
-            LiveProbeConfig.parse("{\"version\":2,\"items\":[]}", new ArrayList<String>());
+            LiveProbeConfig.parseSource("{\"version\":1,\"items\":[]}", new ArrayList<String>());
             org.junit.Assert.fail("expected ParseException");
         } catch (tv.wanban.service.market.MiniJson.ParseException expected) {
             assertTrue(expected.getMessage().contains("version"));
         }
+        List<String> warnings = new ArrayList<String>();
+        assertNull("非 m3u 地址的 source 不接受",
+                LiveProbeConfig.parseSource("{\"version\":2,\"source\":\"https://example.invalid/a.flv\"}", warnings));
+        assertEquals(1, warnings.size());
+        assertNull(LiveProbeConfig.parseSource("{\"version\":2,\"source\":\"\"}", new ArrayList<String>()));
     }
 
-    @Test public void urlGuard() {
-        assertTrue(LiveProbeConfig.isM3u8Url("http://example.invalid/a/b.m3u8"));
-        assertTrue(LiveProbeConfig.isM3u8Url("https://example.invalid/a.m3u8?k=v&t=1"));
-        assertTrue(LiveProbeConfig.isM3u8Url("HTTPS://EXAMPLE.INVALID/A.M3U8"));
-        assertFalse(LiveProbeConfig.isM3u8Url("ftp://example.invalid/a.m3u8"));
-        assertFalse(LiveProbeConfig.isM3u8Url("https://example.invalid/a.flv"));
-        assertFalse(LiveProbeConfig.isM3u8Url("https://example.invalid/a.m3u8.txt"));
-        assertFalse(LiveProbeConfig.isM3u8Url(null));
+    @Test public void proxyMirrorOnlyForRawGithub() {
+        String raw = "https://raw.githubusercontent.com/vbskycn/iptv/refs/heads/master/tv/iptv4.m3u";
+        assertEquals("https://gh-proxy.com/raw.githubusercontent.com/vbskycn/iptv/refs/heads/master/tv/iptv4.m3u",
+                LiveProbeConfig.proxyMirror(raw));
+        assertNull(LiveProbeConfig.proxyMirror("https://example.invalid/a.m3u"));
+        assertNull(LiveProbeConfig.proxyMirror(null));
+    }
+
+    @Test public void parseM3uGroupsFiltersAndDedupes() {
+        List<String> warnings = new ArrayList<String>();
+        List<LiveProbeConfig.Channel> channels = LiveProbeConfig.parseM3u(M3U, warnings);
+        assertEquals(4, channels.size());
+        assertEquals("CCTV13", channels.get(0).name);
+        assertEquals("央视频道", channels.get(0).group);
+        assertEquals("http://example.invalid/live/cctv13.m3u8", channels.get(0).url);
+        assertEquals("CGTN, 法语", channels.get(1).name);
+        assertEquals("https://example.invalid/cgtn.m3u8?token=1&t=2", channels.get(1).url);
+        assertEquals("2013年春晚", channels.get(2).name);
+        assertEquals("春晚频道", channels.get(2).group);
+        assertEquals("东方卫视", channels.get(3).name);
+        assertEquals("卫视频道", channels.get(3).group);
+        // 跳过：支持作者（广告）、更新时间（元信息）、坏链接（flv）、东方卫视重复项
+        assertEquals(4, warnings.size());
+    }
+
+    @Test public void parseM3uHandlesEmptyAndMalformedInput() {
+        assertTrue(LiveProbeConfig.parseM3u(null, new ArrayList<String>()).isEmpty());
+        assertTrue(LiveProbeConfig.parseM3u("", new ArrayList<String>()).isEmpty());
+        assertTrue(LiveProbeConfig.parseM3u("#EXTM3U\n", new ArrayList<String>()).isEmpty());
+        List<LiveProbeConfig.Channel> bare = LiveProbeConfig.parseM3u(
+                "http://example.invalid/no-extinf.m3u8\n", new ArrayList<String>());
+        assertTrue("没有 EXTINF 的裸地址不进入节目单", bare.isEmpty());
+    }
+
+    @Test public void urlGuards() {
+        assertTrue(LiveProbeConfig.isM3uUrl("https://example.invalid/tv/iptv4.m3u"));
+        assertTrue(LiveProbeConfig.isM3uUrl("https://example.invalid/tv/iptv4.m3u?raw=1"));
+        assertTrue(LiveProbeConfig.isM3uUrl("https://example.invalid/tv/iptv4.m3u8"));
+        assertFalse(LiveProbeConfig.isM3uUrl("https://example.invalid/tv/iptv4.txt"));
+        assertFalse(LiveProbeConfig.isM3uUrl("ftp://example.invalid/tv/iptv4.m3u"));
+        assertTrue(LiveProbeConfig.isStreamUrl("http://example.invalid/a/b.m3u8"));
+        assertTrue(LiveProbeConfig.isStreamUrl("https://example.invalid/a.m3u8?k=v&t=1"));
+        assertTrue(LiveProbeConfig.isStreamUrl("HTTPS://EXAMPLE.INVALID/A.MP4"));
+        assertFalse(LiveProbeConfig.isStreamUrl("ftp://example.invalid/a.m3u8"));
+        assertFalse(LiveProbeConfig.isStreamUrl("https://example.invalid/a.flv"));
+        assertFalse(LiveProbeConfig.isStreamUrl("https://example.invalid/a.m3u8.txt"));
+        assertFalse(LiveProbeConfig.isStreamUrl(null));
     }
 
     @Test public void manifestDeclaresProbeClassCorrectly() throws Exception {
@@ -74,6 +133,17 @@ public final class LiveProbeTest {
                 text.contains("android:name=\".arcade.LiveProbeActivity\""));
         assertTrue("直播页由宿主内部拉起，不再对外导出（也不需要 adb 调试）",
                 text.contains("android:exported=\"false\""));
+    }
+
+    @Test public void livePageHasChannelListOverlay() throws Exception {
+        File view = new File("src/main/java/tv/wanban/arcade/LiveProbeActivity.java");
+        if (!view.isFile()) view = new File("../app/src/main/java/tv/wanban/arcade/LiveProbeActivity.java");
+        String source = new String(Files.readAllBytes(view.toPath()), StandardCharsets.UTF_8);
+        assertTrue("OK 键打开节目单", source.contains("openList()"));
+        assertTrue("节目单内确认换台并关闭", source.contains("confirmPick()"));
+        assertTrue("←→ 切分组", source.contains("moveGroup(-1)") && source.contains("moveGroup(1)"));
+        assertTrue("m3u 解析来源 LiveProbeConfig.parseM3u", source.contains("LiveProbeConfig.parseM3u("));
+        assertTrue("远程清单 v2 取源", source.contains("LiveProbeConfig.parseSource("));
     }
 
     @Test public void myTabHasDirectLiveEntryWithoutAdb() throws Exception {
