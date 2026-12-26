@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 直播验证期允许明文 http：分发清单中约半数 m3u8 源仍为 http（Android 9+ 默认拦截）。
+         正式版上线前应收紧为域名白名单或强制 https。 -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

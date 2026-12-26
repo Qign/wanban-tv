@@ -13,6 +13,7 @@
         android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
         android:label="玩伴 TV"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.Wanban">
         <!-- v0.3.0.10: 防多开——大厅固定 singleTask，从桌面/应用列表重复点击只会复用同一个
@@ -44,6 +45,15 @@
         <!-- v0.4.2：下载好的安装包在应用私有目录（files/update/），系统安装器读不到
              私有路径，这里用只读 provider 把固定那一个 APK 暴露成 content:// URI。
              不开放任意路径读取，也不导出给其它应用长期访问。 -->
+        <!-- 直播解码验证探针：仅 adb 显式 ComponentName 拉起，不进大厅/市场入口；
+             待电视实测后按结论移除或转正式播放器。 -->
+        <activity
+            android:name=".arcade.LiveProbeActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape" />
+
         <provider
             android:name=".UpdateApkProvider"
             android:authorities="tv.wanban.arcade.updates"
