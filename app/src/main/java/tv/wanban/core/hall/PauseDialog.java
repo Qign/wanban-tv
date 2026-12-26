@@ -431,19 +431,26 @@ public final class PauseDialog {
             default:
                 break;
         }
+        /* 图标可能以 STROKE 收尾；离开前恢复默认绘制状态，避免污染后续文字/边框。 */
+        paint.setStyle(Paint.Style.FILL);
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        paint.setStrokeJoin(Paint.Join.MITER);
     }
 
     private void textLeft(Canvas c, String value, float x, float baseline, UiTokens.TypeToken type,
             int color, int weight) {
+        paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
         paint.setTextSize(type.size());
         paint.setTypeface(UiTokens.typefaceForWeight(weight));
+        paint.setFakeBoldText(false);
         paint.setTextAlign(Paint.Align.LEFT);
         c.drawText(value, x, baseline, paint);
     }
 
     private void textCenter(Canvas c, String value, float cx, float baseline, UiTokens.TypeToken type,
             int color, boolean bold) {
+        paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
         paint.setTextSize(type.size());
         paint.setTypeface(bold ? UiTokens.typefaceForWeight(600) : LABEL_FACE);

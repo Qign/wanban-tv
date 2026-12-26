@@ -66,7 +66,6 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private static final float SRC_SUMMARY_TOP = 324f;
     private static final float SRC_SUMMARY_H = 112f;
     private static final float SRC_LIST_TOP = 460f;
-    private static final float SRC_NOTE_TOP = 876f;
     private static final float SRC_ROW_H = 96f;
     private static final float SRC_ROW_GAP = 16f;
 
@@ -770,13 +769,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (category == SettingsPage.CATEGORY_SOURCES) {
             drawSourcesSummary(c);
             for (int row = 0; row < rowCount(); row++) drawSourceRow(c, row);
-            rect(c, px(ROW_X), px(SRC_NOTE_TOP), px(ROW_X + ROW_W), px(SRC_NOTE_TOP + 64f),
-                    UiTokens.Colors.BG_SURFACE, UiTokens.Shape.CARD);
-            strokeRect(c, px(ROW_X), px(SRC_NOTE_TOP), px(ROW_X + ROW_W), px(SRC_NOTE_TOP + 64f),
-                    UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.CARD, px(1f));
-            textInBox(c, "「全部」= 按应用 / 游戏分节合并展示（同节内按源优先级）",
-                    px(ROW_X + 40f), px(SRC_NOTE_TOP), px(64f), px(TEXT_BODY),
-                    UiTokens.Colors.TEXT_SECONDARY, false);
+            /* 0.5.2.9 反馈 4：底部「「全部」= …」说明整块去掉。 */
             return;
         }
 

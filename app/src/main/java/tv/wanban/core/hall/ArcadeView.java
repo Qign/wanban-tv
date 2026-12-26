@@ -125,6 +125,8 @@ public final class ArcadeView extends View {
         return 0f;
     }
     private float menuScroll, menuDownY, menuLastY;
+    /* 0.5.2.9 反馈 3：打开详情卡前的滚动位置，关闭时原样恢复，避免画面与选中错位。 */
+    private float detailOpenMenuScroll;
     private boolean menuDragging;
     private final GameViewport viewport = new GameViewport();
     private final ArcadeInput input = new ArcadeInput();
@@ -2187,15 +2189,20 @@ public final class ArcadeView extends View {
         if (cardMenu.visible()) cardMenu.close();
         hall.setTabFocused(false);
         hall.setCardIndex(Math.max(0, hall.cardIndex()));
+        detailOpenMenuScroll = menuScroll;
         menuScroll = 0f;
         invalidate();
     }
 
-    private void closeDetailPage() {
+    private void closeDetailPage() { closeDetailPage(true); }
+
+    /** restoreScroll=false 用于卸载后：保留 removeGame 已对齐到前一个应用的画面位置。 */
+    private void closeDetailPage(boolean restoreScroll) {
         detailOpen = false;
         detailGameId = null;
         detailRemoveConfirm = false;
         hallRefresh();
+        if (restoreScroll) menuScroll = Math.max(0f, Math.min(menuLimit(), detailOpenMenuScroll));
         invalidate();
     }
 
@@ -2391,7 +2398,7 @@ public final class ArcadeView extends View {
                 }
                 detailRemoveConfirm = false;
                 removeGame(id);
-                closeDetailPage();
+                closeDetailPage(false);
                 return;
             case DetailPage.CELL_PRIMARY:
                 /* 下载中主键 = 后台下载：收起详情回大厅，下载任务继续。 */
@@ -2524,16 +2531,18 @@ public final class ArcadeView extends View {
             float maxTw = hw - 80f * BOARD_TO_DESIGN;
             UiTokens.TypeToken nameType = UiTokens.Type.TV_HEADLINE_L;
             text(c, fitTextTypeface(name, nameType, maxTw), tx,
-                    nameType.baseline(hy + hh - 150f * BOARD_TO_DESIGN), nameType, Colors.TEXT_PRIMARY, 700);
+                    nameType.baseline(hy + hh - 196f * BOARD_TO_DESIGN), nameType, Colors.TEXT_PRIMARY, 700);
             UiTokens.TypeToken subType = UiTokens.Type.TV_BODY_S;
             String sub = cardSubtitle(id);
             if (sub == null || sub.isEmpty()) sub = mode == DetailPage.MODE_DOWNLOAD ? "市场内容" : "已加入「我的」";
             text(c, fitTextTypeface(sub, subType, maxTw), tx,
-                    subType.baseline(hy + hh - 96f * BOARD_TO_DESIGN), subType, Colors.TEXT_PRIMARY, 400);
+                    subType.baseline(hy + hh - 146f * BOARD_TO_DESIGN), subType, Colors.TEXT_PRIMARY, 400);
+            /* 0.5.2.9 反馈 1：类型标记独立成行，位于副标题下一行、状态行之上。 */
+            drawHeroTypeTag(c, id, tx, hy + hh - 112f * BOARD_TO_DESIGN);
             int dotColor = downloadingLabel(id, mode).startsWith("下载中") ? Colors.BRAND_PRIMARY
                     : (mode == DetailPage.MODE_DOWNLOAD ? Colors.TEXT_MUTED
                     : (mode == DetailPage.MODE_UPDATE ? Colors.BRAND_ACCENT : Colors.STATUS_SUCCESS));
-            float dotY = hy + hh - 46f * BOARD_TO_DESIGN;
+            float dotY = hy + hh - 34f * BOARD_TO_DESIGN;
             p.setStyle(Paint.Style.FILL);
             p.setColor(dotColor);
             c.drawCircle(tx + 8f * BOARD_TO_DESIGN, dotY, 8f * BOARD_TO_DESIGN, p);
@@ -2573,10 +2582,12 @@ public final class ArcadeView extends View {
         if (sub == null || sub.isEmpty()) sub = mode == DetailPage.MODE_DOWNLOAD ? "市场内容" : "已加入「我的」";
         text(c, fitTextTypeface(sub, subType, maxTw), tx,
                 subType.baseline(hy + 180f * BOARD_TO_DESIGN), subType, Colors.TEXT_SECONDARY, 400);
+        /* 0.5.2.9 反馈 1：类型标记独立成行，位于副标题下一行、状态行之上。 */
+        drawHeroTypeTag(c, id, tx, hy + 216f * BOARD_TO_DESIGN);
         /* Hero 上的状态行 */
         int dotColor = detailDownloading(id) ? Colors.BRAND_PRIMARY : (mode == DetailPage.MODE_DOWNLOAD ? Colors.TEXT_MUTED
                 : (mode == DetailPage.MODE_UPDATE ? Colors.BRAND_ACCENT : Colors.STATUS_SUCCESS));
-        float dotY = hy + 290f * BOARD_TO_DESIGN;
+        float dotY = hy + 302f * BOARD_TO_DESIGN;
         p.setStyle(Paint.Style.FILL);
         p.setColor(dotColor);
         c.drawCircle(tx + 8f * BOARD_TO_DESIGN, dotY, 8f * BOARD_TO_DESIGN, p);
@@ -2588,29 +2599,42 @@ public final class ArcadeView extends View {
         drawDetailMetaIntroChips(c, id, meta, hx, hw);
     }
 
+    /** 0.5.2.9 反馈 1：详情 Hero 内独立成行的应用类型胶囊，按载体分色。 */
+    private void drawHeroTypeTag(Canvas c, String id, float x, float topY) {
+        String typeLabel = detailTypeLabel(id);
+        if (typeLabel.isEmpty()) return;
+        int color = detailTypeColor(typeLabel);
+        UiTokens.TypeToken tagType = UiTokens.Type.TV_LABEL_S;
+        float tagPad = 16f * BOARD_TO_DESIGN, tagH = 40f * BOARD_TO_DESIGN;
+        p.setStyle(Paint.Style.FILL);
+        p.setTextSize(tagType.size());
+        p.setTypeface(tagType.typeface());
+        float tagW = p.measureText(typeLabel) + tagPad * 2f;
+        p.setColor(alpha(color, 15f));
+        c.drawRoundRect(x, topY, x + tagW, topY + tagH,
+                UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
+        strokeRound(c, x, topY, x + tagW, topY + tagH,
+                UiTokens.Shape.BUTTON, 1.5f, alpha(color, 40f));
+        p.setStyle(Paint.Style.FILL);
+        text(c, typeLabel, x + tagPad,
+                tagType.baseline(topY + (tagH - tagType.lineHeight()) / 2f),
+                tagType, color, 600);
+    }
+
+    /** 五类载体各自的强调色（低饱和底 + 同色描边/文字）。 */
+    private static int detailTypeColor(String typeLabel) {
+        if (DetailTypeLabel.FC.equals(typeLabel)) return Colors.BRAND_ACCENT;
+        if (DetailTypeLabel.MINI_GAME.equals(typeLabel)) return Colors.STATUS_SUCCESS;
+        if (DetailTypeLabel.MINI_APP.equals(typeLabel)) return Colors.BRAND_PRIMARY;
+        if (DetailTypeLabel.H5.equals(typeLabel)) return Colors.HANDHELD_ACCENT_BLUE;
+        if (DetailTypeLabel.WEB.equals(typeLabel)) return Colors.TEXT_TERTIARY;
+        return Colors.TEXT_SECONDARY;
+    }
+
     /** 详情左栏下半部分：元信息行 + 介绍卡 + 输入方式 chips（背景图分支与非图分支共用）。 */
     private void drawDetailMetaIntroChips(Canvas c, String id, GameMetadata meta, float hx, float hw) {
-        /* 元信息行 @y664：0.5.2.8 后续沟通 3——行首补「应用类型」胶囊，不增行高。 */
+        /* 元信息行 @y664：类型胶囊已上移到 Hero（0.5.2.9 反馈 1），这里恢复纯元信息。 */
         float metaCursor = CONTENT_LEFT;
-        String typeLabel = detailTypeLabel(id);
-        if (!typeLabel.isEmpty()) {
-            UiTokens.TypeToken tagType = UiTokens.Type.TV_LABEL_S;
-            float tagPad = 16f * BOARD_TO_DESIGN, tagH = 40f * BOARD_TO_DESIGN;
-            float tagY = 664f * BOARD_TO_DESIGN - 4f * BOARD_TO_DESIGN;
-            p.setStyle(Paint.Style.FILL);
-            p.setTextSize(tagType.size());
-            p.setTypeface(tagType.typeface());
-            float tagW = p.measureText(typeLabel) + tagPad * 2f;
-            p.setColor(Colors.BG_ELEVATED);
-            c.drawRoundRect(metaCursor, tagY, metaCursor + tagW, tagY + tagH,
-                    UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
-            strokeRound(c, metaCursor, tagY, metaCursor + tagW, tagY + tagH,
-                    UiTokens.Shape.BUTTON, 1f, Colors.BORDER_OUTLINE);
-            text(c, typeLabel, metaCursor + tagPad,
-                    tagType.baseline(tagY + (tagH - tagType.lineHeight()) / 2f),
-                    tagType, Colors.TEXT_PRIMARY, 500);
-            metaCursor += tagW + 16f * BOARD_TO_DESIGN;
-        }
         long bytes = detailSizeBytes(id);
         StringBuilder metaLine = new StringBuilder("1 人");
         if (bytes > 0L) metaLine.append(" · ").append(HallCardText.sizeHint(bytes).replace("未下载 ", ""));
@@ -4365,14 +4389,14 @@ public final class ArcadeView extends View {
         if (dexRuntime.isApp(id)) {
             if (appLibrary.remove(id)) {
                 dexRuntime.evict(id);
-                hallWarning = "已移除 " + name + "（本机存档已清除，可重新安装）";
+                hallWarning = "已移除 " + name;
                 removed = true;
             } else hallWarning = "移除失败 " + name + "：本机小应用没有删掉";
         } else if (!RomLibrary.isFc(id)) {
             /* 预置 ROM 随包发布，删了补不回来，这里只提示不真删。 */
             hallWarning = name + " 是预置游戏，不能移除";
         } else if (library.remove(id)) {
-            hallWarning = "已移除 " + name + "（市场里可重新下载）";
+            hallWarning = "已移除 " + name;
             removed = true;
         } else {
             hallWarning = "移除失败 " + name + "：本机 ROM 没有删掉";
