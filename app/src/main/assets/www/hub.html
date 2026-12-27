@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="format-detection" content="telephone=no,email=no,address=no">
+<title>玩伴 TV · 手机控制端</title>
+<style>
+  :root{
+    --bg:#0B0E14; --surface:#161A23; --elevated:#1E2431; --inset:#12161C;
+    --line:#2A3141; --outline:#2C3341;
+    --text:#F4F6FA; --text2:#C3CBDB; --text3:#8A94A6; --muted:#5F6A7D;
+    --primary:#6E7CFF; --primary-soft:rgba(110,124,255,.16);
+    --success:#4ADE9B; --success-soft:rgba(74,222,155,.14);
+    --danger:#FF7A7A; --danger-soft:rgba(255,122,122,.12);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
+  body{display:flex;justify-content:center}
+  .app{width:100%;max-width:430px;min-height:100%;display:flex;flex-direction:column;padding:16px 16px 24px;}
+  .top{display:flex;align-items:center;gap:10px;padding:6px 0 14px;}
+  .brand{flex:1;min-width:0}
+  .brand b{font-size:17px;font-weight:700;letter-spacing:.2px}
+  .brand span{display:block;font-size:12px;color:var(--text3);margin-top:2px}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;
+    font-size:12px;white-space:nowrap;border:1px solid var(--outline);background:var(--surface);color:var(--text2)}
+  .pill.ok{color:var(--success);border-color:rgba(74,222,155,.35);background:var(--success-soft)}
+  .pill.bad{color:var(--danger);border-color:rgba(255,122,122,.35);background:var(--danger-soft)}
+  .pill i{width:7px;height:7px;border-radius:50%;background:currentColor;display:block}
+  .modes{display:flex;gap:8px;margin-bottom:16px}
+  .mode{flex:1;height:38px;border-radius:999px;border:1px solid var(--line);background:var(--surface);
+    color:var(--text2);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center}
+  .mode.on{background:var(--primary-soft);border-color:var(--primary);color:var(--text)}
+  .mode:active{opacity:.75}
+  .view{display:none;flex:1;flex-direction:column}
+  .view.on{display:flex}
+  .h1{font-size:22px;font-weight:700;margin:4px 0 4px}
+  .sub{font-size:13px;color:var(--text3);margin:0 0 16px;line-height:1.5}
+  .card{background:var(--surface);border:1px solid var(--outline);border-radius:16px;padding:14px;margin-bottom:10px}
+  .card.tap:active{background:var(--elevated)}
+  .card h3{margin:0;font-size:15px;font-weight:700}
+  .card p{margin:6px 0 0;font-size:12px;color:var(--text3);line-height:1.5}
+  .card.disabled{background:var(--inset);border-color:var(--line);opacity:.75}
+  .card.disabled h3{color:var(--muted)}
+  .row{display:flex;align-items:center;gap:10px}
+  .grow{flex:1;min-width:0}
+  .btn{width:100%;height:48px;border-radius:14px;border:1px solid var(--outline);background:var(--surface);
+    color:var(--text);font-size:14px;font-weight:600;margin-top:8px;display:flex;align-items:center;justify-content:center}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#0B0E14}
+  .btn.ghost{background:var(--inset);color:var(--text2)}
+  .btn.danger{background:var(--inset);color:var(--danger);border-color:rgba(255,122,122,.3)}
+  .btn:active{opacity:.8}
+  .btn[disabled]{opacity:.4}
+  .link{background:none;border:0;color:var(--text3);font-size:13px;padding:12px 0 0;width:100%}
+  .back{background:none;border:0;color:var(--text2);font-size:13px;padding:6px 0 10px;display:flex;align-items:center;gap:4px}
+  .tabs{display:flex;gap:8px;margin-bottom:12px}
+  .tab{flex:1;height:34px;border-radius:999px;border:1px solid var(--line);background:var(--surface);
+    color:var(--text2);font-size:13px;font-weight:600}
+  .tab.on{background:rgba(42,51,69,.9);border-color:var(--primary);color:var(--text)}
+  .tab[disabled]{background:var(--inset);color:var(--muted);border-color:var(--line)}
+  .src{background:var(--elevated);border:1px solid var(--line);border-radius:14px;padding:12px 12px;margin-bottom:8px}
+  .src.sel{border-color:var(--primary);background:rgba(42,51,69,.7)}
+  .src .name{font-size:15px;font-weight:700}
+  .src .meta{font-size:12px;color:var(--text3);margin-top:4px;line-height:1.45;word-break:break-all}
+  .src .state{font-size:12px;color:var(--success);white-space:nowrap}
+  .src .state.off{color:var(--muted)}
+  .tools{display:flex;gap:8px;margin-top:6px;align-items:center}
+  .sw{width:40px;height:22px;border-radius:999px;background:var(--inset);border:1px solid var(--outline);
+    position:relative;flex:none;transition:background .15s}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+    background:var(--text3);transition:transform .15s,background .15s}
+  .sw.on{background:var(--primary)}
+  .sw.on::after{transform:translateX(18px);background:#fff}
+  .chip-btn{border:1px solid var(--outline);background:var(--surface);color:var(--text2);
+    font-size:12px;padding:4px 10px;border-radius:999px}
+  .chip-btn.danger{color:var(--danger);border-color:rgba(255,122,122,.3)}
+  .sync{margin-top:auto;padding-top:14px;font-size:12px;color:var(--success);display:flex;align-items:center;gap:6px}
+  .sync i{width:7px;height:7px;border-radius:50%;background:currentColor;display:block}
+  label.f{display:block;font-size:12px;color:var(--text3);margin:12px 0 6px}
+  input.f{width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:#0F1319;
+    color:var(--text);font-size:14px;padding:0 12px;outline:none}
+  input.f:focus{border-color:var(--primary);background:#151B28}
+  .val{font-size:12px;margin-top:10px;line-height:1.5;color:var(--text3)}
+  .val.ok{color:var(--success)}
+  .val.err{color:var(--danger)}
+  .switch-row{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-radius:14px;
+    background:var(--surface);border:1px solid var(--outline);margin-bottom:8px}
+  .switch-row.off{background:var(--inset);color:var(--muted)}
+  .info{background:var(--surface);border:1px solid var(--outline);border-radius:14px;padding:14px;margin-bottom:10px}
+  .info div{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:7px 0;color:var(--text2)}
+  .info div span:last-child{color:var(--text);text-align:right;word-break:break-all}
+  .tags{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .tag{font-size:12px;color:var(--primary);background:var(--primary-soft);border-radius:999px;padding:5px 10px}
+  .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(12px);opacity:0;
+    background:rgba(18,23,33,.96);border:1px solid var(--outline);color:var(--text);font-size:13px;
+    padding:10px 16px;border-radius:999px;pointer-events:none;transition:all .2s;max-width:86%;text-align:center;z-index:20}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .mask{position:fixed;inset:0;background:rgba(6,8,12,.86);display:none;align-items:center;justify-content:center;
+    padding:28px;text-align:center;z-index:30}
+  .mask.on{display:flex}
+  .mask .box{max-width:300px}
+  .mask h3{margin:0 0 8px;font-size:17px}
+  .mask p{margin:0 0 16px;font-size:13px;color:var(--text2);line-height:1.6}
+  .mask button{height:44px;padding:0 22px;border-radius:12px;border:0;background:var(--primary);color:#0B0E14;font-weight:700}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="brand"><b>玩伴 TV</b><span>手机控制端 · 通用入口</span></div>
+    <div class="pill bad" id="statusPill"><i></i><span id="statusText">连接中…</span></div>
+  </div>
+
+  <div class="modes">
+    <button class="mode on" data-mode="hub" onclick="switchMode('hub')">源配置</button>
+    <button class="mode" onclick="enterHandheld()">手柄</button>
+    <button class="mode" id="modeDebug" onclick="switchMode('debug')">调试</button>
+  </div>
+
+  <!-- 源配置 · 首页 -->
+  <div class="view on" id="viewHome">
+    <div class="h1">选择功能</div>
+    <p class="sub">在这里管理电视的市场源与直播源，改动会实时回传电视。</p>
+    <div class="card tap" onclick="openList('market')">
+      <div class="row"><div class="grow"><h3>市场源</h3><p>小应用 / 游戏清单地址，可添加、启停、设为默认</p></div><div class="state">›</div></div>
+    </div>
+    <div class="card tap" onclick="openList('live')">
+      <div class="row"><div class="grow"><h3>直播源</h3><p>m3u / m3u8 节目单地址，可添加、启停、设为默认</p></div><div class="state">›</div></div>
+    </div>
+    <div class="card disabled"><h3>音乐源 · 即将支持</h3><p>后续版本开放</p></div>
+    <button class="btn primary" onclick="enterHandheld()">进入手柄模式</button>
+    <button class="btn ghost" onclick="switchMode('debug')">调试模式</button>
+    <button class="link" onclick="disconnect()">断开连接</button>
+  </div>
+
+  <!-- 源配置 · 源列表 -->
+  <div class="view" id="viewList">
+    <button class="back" onclick="switchMode('hub')">‹ 返回</button>
+    <div class="h1" id="listTitle">市场源</div>
+    <div class="tabs">
+      <button class="tab on" id="tabMarket" onclick="openList('market')">市场源</button>
+      <button class="tab" id="tabLive" onclick="openList('live')">直播源</button>
+      <button class="tab" disabled>音乐源</button>
+    </div>
+    <div id="srcList"><div class="card"><p>正在读取电视上的源列表…</p></div></div>
+    <button class="btn primary" onclick="openAdd()">＋ 添加源</button>
+    <button class="btn" onclick="setSelectedDefault()">设为默认</button>
+    <button class="btn ghost" onclick="enterHandheld()">返回手柄</button>
+    <div class="sync"><i></i>已同步 · 改动实时回传电视</div>
+  </div>
+
+  <!-- 源配置 · 添加源 -->
+  <div class="view" id="viewAdd">
+    <button class="back" onclick="backToList()">‹ 返回</button>
+    <div class="h1">添加源</div>
+    <p class="sub">建议使用可靠的市场源、直播源，来源由你自行判断。</p>
+    <div class="tabs">
+      <button class="tab on" id="addTabMarket" onclick="setAddKind('market')">市场源</button>
+      <button class="tab" id="addTabLive" onclick="setAddKind('live')">直播源</button>
+    </div>
+    <label class="f">源名称</label>
+    <input class="f" id="inName" maxlength="24" placeholder="例如：我的直播列表" autocomplete="off" oninput="scheduleValidate()">
+    <label class="f">源地址</label>
+    <input class="f" id="inUrl" placeholder="https://…/index.json 或 https://…/tv.m3u" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="scheduleValidate()">
+    <div class="val" id="valLine">填写源名称与 HTTPS 地址后校验</div>
+    <button class="btn primary" id="btnSave" onclick="saveSource()">保存到电视</button>
+    <button class="btn ghost" onclick="enterHandheld()">切换手柄</button>
+  </div>
+
+  <!-- 调试模式 -->
+  <div class="view" id="viewDebug">
+    <button class="back" onclick="switchMode('hub')">‹ 返回</button>
+    <div class="h1">调试模式</div>
+    <p class="sub">后续扩展：按键诊断、连接日志与源校验日志。</p>
+    <div class="tags"><span class="tag">按键诊断</span><span class="tag">源校验日志</span><span class="tag">连接信息</span></div>
+    <div class="info">
+      <div><span>设备地址</span><span id="dbgHost">-</span></div>
+      <div><span>扫码会话</span><span id="dbgSession">-</span></div>
+      <div><span>H5 版本</span><span>hub-1.0</span></div>
+    </div>
+    <div class="switch-row off"><span>按键诊断</span><span>即将开放</span></div>
+    <div class="switch-row off"><span>源校验日志</span><span>即将开放</span></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="mask" id="mask">
+  <div class="box">
+    <h3>连接已断开</h3>
+    <p id="maskText">请确认电视仍在同一局域网，且手机手柄开关已打开。</p>
+    <button onclick="reconnect()">重新连接</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var token = (new RegExp("[?&]t=([^&]*)").exec(location.search || "") || [])[1] || "";
+  try { token = decodeURIComponent(token); } catch (e) {}
+  var ws = null, connected = false, session = 0, pingTimer = null, reconnectTimer = null;
+  var state = { market: [], live: [] };
+  var view = "home", kind = "market", addKind = "market", selectedId = "", validateTimer = null;
+  var disconnectedByUser = false;
+
+  function $(id) { return document.getElementById(id); }
+  function wsUrl() {
+    return (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/handheld/ws";
+  }
+  function send(obj) {
+    if (!ws || ws.readyState !== 1) return false;
+    ws.send(JSON.stringify(obj));
+    return true;
+  }
+  function sendHub(action, extra) {
+    var msg = { type: "hub", action: action, kind: extra && extra.kind ? extra.kind : kind };
+    if (extra) for (var k in extra) if (k !== "kind") msg[k] = extra[k];
+    return send(msg);
+  }
+  function toast(text) {
+    var t = $("toast");
+    t.textContent = text || "";
+    t.classList.add("show");
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(function () { t.classList.remove("show"); }, 2200);
+  }
+  function setStatus(ok, text) {
+    var pill = $("statusPill");
+    pill.className = "pill " + (ok ? "ok" : "bad");
+    $("statusText").textContent = text;
+  }
+
+  function connect() {
+    clearTimeout(reconnectTimer);
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    disconnectedByUser = false;
+    setStatus(false, "连接中…");
+    try { ws = new WebSocket(wsUrl()); } catch (e) { scheduleReconnect(); return; }
+    ws.onopen = function () {
+      send({ type: "hello", t: token, deviceName: "手机 H5", ua: navigator.userAgent });
+    };
+    ws.onmessage = function (ev) {
+      var msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      handle(msg);
+    };
+    ws.onclose = function () {
+      connected = false;
+      clearInterval(pingTimer);
+      setStatus(false, disconnectedByUser ? "已断开" : "已断开 · 重连中");
+      if (!disconnectedByUser) scheduleReconnect();
+    };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  }
+  function scheduleReconnect() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, 1500);
+  }
+  function reconnect() {
+    $("mask").classList.remove("on");
+    connect();
+  }
+  function disconnect() {
+    disconnectedByUser = true;
+    if (ws) { try { ws.close(); } catch (e) {} }
+    $("maskText").textContent = "已断开与电视的连接，可重新连接继续控制。";
+    $("mask").classList.add("on");
+  }
+  function handle(msg) {
+    if (!msg || !msg.type) return;
+    if (msg.type === "welcome") {
+      connected = true;
+      session = msg.slot || 1;
+      $("mask").classList.remove("on");
+      setStatus(true, "已连接");
+      $("dbgHost").textContent = location.host;
+      $("dbgSession").textContent = session + "P · 手机控制端";
+      clearInterval(pingTimer);
+      pingTimer = setInterval(function () { send({ type: "ping", t: String(Date.now()) }); }, 2000);
+      sendHub("state");
+    } else if (msg.type === "reject") {
+      setStatus(false, "已拒绝");
+      $("maskText").textContent = msg.reason || "配对失败，请在电视上刷新二维码后重新扫码。";
+      $("mask").classList.add("on");
+    } else if (msg.type === "bye") {
+      connected = false;
+      $("maskText").textContent = msg.reason || "电视已结束本次手机会话。";
+      $("mask").classList.add("on");
+      setStatus(false, "已断开");
+    } else if (msg.type === "hub_state") {
+      state.market = msg.market || [];
+      state.live = msg.live || [];
+      renderAll();
+    } else if (msg.type === "hub_result") {
+      if (msg.action === "validate") {
+        setValLine(!!msg.ok, msg.message || "");
+      } else if (msg.action === "add") {
+        if (msg.ok) {
+          var e = msg.entry || {};
+          toast(msg.message || "已保存到电视");
+          lastAdded = { name: e.name || $("inName").value, url: e.url || $("inUrl").value };
+          $("inName").value = "";
+          $("inUrl").value = "";
+          setValLine(false, "填写源名称与 HTTPS 地址后校验");
+          sendHub("state");
+          backToList();
+        } else {
+          toast(msg.message || "保存失败");
+        }
+      } else if (msg.message) {
+        toast(msg.message);
+        sendHub("state");
+      }
+    }
+  }
+  var lastAdded = null;
+
+  /* ---------------- 视图切换 ---------------- */
+  function showView(name) {
+    view = name;
+    ["viewHome", "viewList", "viewAdd", "viewDebug"].forEach(function (id) {
+      $(id).classList.toggle("on", id === "view" + name.charAt(0).toUpperCase() + name.slice(1));
+    });
+    var hub = name === "home" || name === "list" || name === "add";
+    $("modeDebug").classList.toggle("on", name === "debug");
+    document.querySelectorAll(".modes .mode")[0].classList.toggle("on", hub);
+  }
+  function switchMode(mode) {
+    if (mode === "debug") { showView("debug"); return; }
+    showView("home");
+    sendHub("state");
+  }
+  function openList(k) {
+    kind = k;
+    selectedId = "";
+    $("listTitle").textContent = k === "live" ? "直播源" : "市场源";
+    $("tabMarket").classList.toggle("on", k === "market");
+    $("tabLive").classList.toggle("on", k === "live");
+    showView("list");
+    renderList();
+    sendHub("state");
+  }
+  function openAdd() {
+    addKind = kind;
+    $("addTabMarket").classList.toggle("on", addKind === "market");
+    $("addTabLive").classList.toggle("on", addKind === "live");
+    setValLine(false, "填写源名称与 HTTPS 地址后校验");
+    showView("add");
+  }
+  function setAddKind(k) {
+    addKind = k;
+    $("addTabMarket").classList.toggle("on", k === "market");
+    $("addTabLive").classList.toggle("on", k === "live");
+    scheduleValidate();
+  }
+  function backToList() { openListk(kind); }
+  function openListk(k) {
+    kind = k;
+    $("listTitle").textContent = k === "live" ? "直播源" : "市场源";
+    $("tabMarket").classList.toggle("on", k === "market");
+    $("tabLive").classList.toggle("on", k === "live");
+    showView("list");
+    renderList();
+    sendHub("state");
+  }
+  function enterHandheld() {
+    location.href = "/handheld?t=" + encodeURIComponent(token);
+  }
+
+  /* ---------------- 列表渲染 ---------------- */
+  function renderAll() { renderList(); }
+  function renderList() {
+    if (view !== "list") return;
+    var list = state[kind] || [];
+    var box = $("srcList");
+    if (!list.length) {
+      box.innerHTML = '<div class="card"><p>还没有源，点下方「＋ 添加源」开始。</p></div>';
+      return;
+    }
+    var html = "";
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      var sel = e.id === selectedId;
+      var st = !e.enabled ? "已停用" : (e.isDefault ? "已启用 · 默认" : "已启用");
+      html += '<div class="src' + (sel ? " sel" : "") + '" onclick="selectSrc(\'' + esc(e.id) + '\')">'
+        + '<div class="row"><div class="grow"><div class="name">' + esc(e.name) + '</div>'
+        + '<div class="meta">' + esc(e.meta || "") + '</div></div>'
+        + '<div class="state' + (e.enabled ? "" : " off") + '">' + st + '</div></div>';
+      if (e.deletable) {
+        html += '<div class="tools">'
+          + '<div class="grow"></div>'
+          + '<div class="sw' + (e.enabled ? " on" : "") + '" onclick="event.stopPropagation();toggleSrc(\'' + esc(e.id) + '\')"></div>'
+          + '<button class="chip-btn danger" onclick="event.stopPropagation();removeSrc(\'' + esc(e.id) + '\')">删除</button>'
+          + '</div>';
+      }
+      html += '</div>';
+    }
+    box.innerHTML = html;
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function selectSrc(id) { selectedId = id; renderList(); }
+  function toggleSrc(id) { sendHub("toggle", { id: id }); }
+  function removeSrc(id) { sendHub("remove", { id: id }); }
+  function setSelectedDefault() {
+    var id = selectedId;
+    if (!id) {
+      var list = state[kind] || [];
+      for (var i = 0; i < list.length; i++) if (list[i].enabled) { id = list[i].id; break; }
+    }
+    if (!id) { toast("请先选择或开启一个源"); return; }
+    sendHub("default", { id: id });
+  }
+
+  /* ---------------- 添加源 ---------------- */
+  function setValLine(ok, text) {
+    var el = $("valLine");
+    el.className = "val" + (ok ? " ok" : (text && text.indexOf("请") === 0 ? "" : (ok ? " ok" : " err")));
+    if (ok) el.className = "val ok";
+    el.textContent = (ok ? "● " : "● ") + (text || "");
+    if (!text) el.textContent = "填写源名称与 HTTPS 地址后校验";
+  }
+  function scheduleValidate() {
+    clearTimeout(validateTimer);
+    validateTimer = setTimeout(function () {
+      var name = $("inName").value.trim(), url = $("inUrl").value.trim();
+      if (!name && !url) { setValLine(false, "填写源名称与 HTTPS 地址后校验"); return; }
+      sendHub("validate", { kind: addKind, name: name, url: url });
+    }, 350);
+  }
+  function saveSource() {
+    var name = $("inName").value.trim(), url = $("inUrl").value.trim();
+    if (!name || !url) { toast("请先填写源名称与源地址"); return; }
+    sendHub("add", { kind: addKind, name: name, url: url });
+  }
+
+  // 结果消息里的错误样式：validate 失败用红字
+  var _oldHandle = handle;
+  handle = function (msg) {
+    if (msg && msg.type === "hub_result" && msg.action === "validate") {
+      var el = $("valLine");
+      el.className = "val" + (msg.ok ? " ok" : " err");
+      el.textContent = "● " + (msg.message || "");
+      return;
+    }
+    _oldHandle(msg);
+  };
+
+  window.selectSrc = selectSrc; window.toggleSrc = toggleSrc; window.removeSrc = removeSrc;
+  window.setSelectedDefault = setSelectedDefault; window.openList = openList;
+  window.openAdd = openAdd; window.setAddKind = setAddKind; window.backToList = backToList;
+  window.enterHandheld = enterHandheld; window.switchMode = switchMode;
+  window.saveSource = saveSource; window.scheduleValidate = scheduleValidate;
+  window.disconnect = disconnect; window.reconnect = reconnect;
+
+  connect();
+})();
+</script>
+</body>
+</html>

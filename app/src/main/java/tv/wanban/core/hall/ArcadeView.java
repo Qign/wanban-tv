@@ -204,6 +204,8 @@ public final class ArcadeView extends View {
                     /* v0.3.0.6：手机一连上就把二维码浮层收掉，不挡电视画面；
                      * 只收浮层，服务、token、连接全部保持。 */
                     if (linked && phonePadDialog.visible()) hidePhonePad();
+                    /* 设置页的扫码弹窗（添加源·扫码 / 通用手机入口）跟随连接状态刷新 */
+                    if (hubQrWanted) pushHubQr();
                 }
             });
         }
@@ -215,7 +217,78 @@ public final class ArcadeView extends View {
                 @Override public void run() { applyPhonePadKeyboard(keyCode, down, repeatCount); }
             });
         }
+        @Override public void onPhonePadHub(final String json) {
+            post(new Runnable() {
+                @Override public void run() {
+                    if (settingsScreen != null) settingsScreen.onHubEvent(json);
+                }
+            });
+        }
     };
+
+    /** 设置页扫码弹窗（添加源·扫码 / 通用手机入口）的二维码与连接状态回传。 */
+    public interface HubQrSink {
+        void onHubQr(String hubUrl, QrCode code, String status, boolean connected);
+    }
+
+    private HubQrSink hubQrSink;
+    private boolean hubQrWanted;
+    private String hubQrPushedUrl = "";
+    private QrCode hubQrPushedCode;
+
+    /** 设置页打开扫码弹窗：按需拉起手机服务，并把同一张通用入口码（/hub）编好回传。 */
+    public void settingsRequestHubQr(HubQrSink sink) {
+        hubQrSink = sink;
+        hubQrWanted = true;
+        hubQrPushedUrl = "";
+        hubQrPushedCode = null;
+        if (phonePadServer == null) return;
+        phonePadServer.requestStart();
+        pushHubQr();
+    }
+
+    /** 设置页关掉扫码弹窗：服务是这次弹窗顺便拉起的就一并停掉，开关本就开着则保持。 */
+    public void settingsReleaseHubQr() {
+        boolean wasWanted = hubQrWanted;
+        hubQrWanted = false;
+        hubQrSink = null;
+        hubQrPushedUrl = "";
+        hubQrPushedCode = null;
+        if (wasWanted && !phonePadServiceOn && phonePadServer != null && phonePadServer.isRunning()) {
+            phonePadServer.requestStop();
+        }
+    }
+
+    private void pushHubQr() {
+        final HubQrSink sink = hubQrSink;
+        if (!hubQrWanted || sink == null || phonePadServer == null) return;
+        final String hubUrl = phonePadServer.hubUrl();
+        final String status = phonePadServer.link().shortStatus(SystemClock.uptimeMillis());
+        final boolean connected = phonePadServer.link().connected();
+        if (hubUrl.isEmpty()) {
+            sink.onHubQr("", null, status, connected);
+            return;
+        }
+        if (hubUrl.equals(hubQrPushedUrl)) {
+            sink.onHubQr(hubUrl, hubQrPushedCode, status, connected);
+            return;
+        }
+        final String encoding = hubUrl;
+        Thread worker = new Thread(() -> {
+            final QrCode code = encodeQrQuietly(encoding);
+            post(new Runnable() {
+                @Override public void run() {
+                    if (!hubQrWanted) return;
+                    hubQrPushedUrl = encoding;
+                    hubQrPushedCode = code;
+                    if (hubQrSink != null) hubQrSink.onHubQr(encoding, code, status, connected);
+                    invalidate();
+                }
+            });
+        }, "hub-qr-encode");
+        worker.setDaemon(true);
+        worker.start();
+    }
 
     /**
      * v0.3.0.2：把「取地址 → 编二维码 → 交给浮层」整条链留在后台线程，
@@ -1295,14 +1368,14 @@ public final class ArcadeView extends View {
         if (meta == null) return;
         String name = meta.name == null ? "" : meta.name;
         float w = GameCatalog.PLATE_W, h = GameCatalog.PLATE_H, r = GameCatalog.PLATE_RADIUS;
-        /* 0.5.2.7 规则：有背景图只铺背景图；无背景图有真 icon 图才画 icon+色块；文字字形/无图走首字色块。
+        /* 0.5.4.1：小应用网格卡默认用底部封面；文字 icon 不再画方形底块与描边，
+         * 无封面时直接落到封面同款底部色块上，透明图标（带 alpha）叠在封面/色块上也支持。
          * 卡片列表封面按 512 解码即可清晰显示（块宽约 240px），避免解码 1024 大图撑爆内存缓存。 */
         android.graphics.Bitmap coverArt = marketCoverBitmap(gameId, 512);
-        android.graphics.Bitmap ownIcon = coverArt == null ? marketIconBitmap(gameId) : null;
-        boolean hasIcon = ownIcon != null;
-        int plate = hasIcon ? Colors.CARD_PLATE_NEUTRAL : UiTokens.fallbackPlate(name);
+        android.graphics.Bitmap ownIcon = marketIconBitmap(gameId);
+        int plate = UiTokens.fallbackPlate(name);
 
-        /* 1) 长条背景块：纯色；焦点主色光晕用三层外扩半透明描边实现（硬件加速下无需 setShadowLayer）。 */
+        /* 1) 底部色块：纯色；焦点主色光晕用三层外扩半透明描边实现（硬件加速下无需 setShadowLayer）。 */
         if (focus) {
             float[] radii = {18f, 11f, 6f};
             float[] alphas = {9f, 14f, 20f};
@@ -1322,27 +1395,27 @@ public final class ArcadeView extends View {
         c.drawRoundRect(x, y, x + w, y + h, r, r, p);
 
         if (coverArt != null) {
-            /* 背景图居中裁剪铺满整块，不叠 icon；上方名称与状态标记照常保留 */
+            /* 默认封面铺满；后续配置了透明 icon 时直接叠在封面上，不加底块 / 描边 */
             drawBitmapInRoundRect(c, coverArt, x, y, w, h, r, true);
-        } else {
-        /* 2) 方形图标 112×112 r28 居中（块内 x=64、y=12）。 */
-        float ix = x + (w - GameCatalog.ICON_SIZE) / 2f;
-        float iy = y + (h - GameCatalog.ICON_SIZE) / 2f;
-        float is = GameCatalog.ICON_SIZE, ir = GameCatalog.ICON_RADIUS;
-        if (hasIcon) {
-            drawBitmapInRoundRect(c, ownIcon, ix, iy, is, is, ir, false);
-        } else {
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(UiTokens.fallbackIcon(name));
-            c.drawRoundRect(ix, iy, ix + is, iy + is, ir, ir, p);
-            if (!name.isEmpty()) {
-                String letter = name.substring(0, 1);
-                UiTokens.TypeToken letterType = new UiTokens.TypeToken(600,
-                        GameCatalog.FALLBACK_LETTER_SIZE / BOARD_TO_DESIGN, 72f);
-                float base = iy + (is - letterType.lineHeight()) / 2f + letterType.baseline(0f);
-                textCenteredAt(c, letter, ix + is / 2f, base, letterType, Colors.TEXT_PRIMARY, 600);
+            if (ownIcon != null && isTransparentIcon(ownIcon)) {
+                float ix = x + (w - GameCatalog.ICON_SIZE) / 2f;
+                float iy = y + (h - GameCatalog.ICON_SIZE) / 2f;
+                drawBitmapInRoundRect(c, ownIcon, ix, iy, GameCatalog.ICON_SIZE, GameCatalog.ICON_SIZE,
+                        GameCatalog.ICON_RADIUS, false);
             }
-        }
+        } else if (ownIcon != null) {
+            /* 无封面：透明图标 / 普通图标都直接画在底部色块上，不再另铺方形底块或描边 */
+            float ix = x + (w - GameCatalog.ICON_SIZE) / 2f;
+            float iy = y + (h - GameCatalog.ICON_SIZE) / 2f;
+            drawBitmapInRoundRect(c, ownIcon, ix, iy, GameCatalog.ICON_SIZE, GameCatalog.ICON_SIZE,
+                    GameCatalog.ICON_RADIUS, false);
+        } else if (!name.isEmpty()) {
+            /* 无图文字 icon：去掉背景块与描边，首字直接居中落在底部色块上 */
+            String letter = name.substring(0, 1);
+            UiTokens.TypeToken letterType = new UiTokens.TypeToken(600,
+                    GameCatalog.FALLBACK_LETTER_SIZE / BOARD_TO_DESIGN, 72f);
+            float base = y + (h - letterType.lineHeight()) / 2f + letterType.baseline(0f);
+            textCenteredAt(c, letter, x + w / 2f, base, letterType, Colors.TEXT_PRIMARY, 600);
         }
 
         /* 3) 状态标记（§14.6）：右上红点 / 进度条 / 失败圆点 !。 */
@@ -1365,6 +1438,21 @@ public final class ArcadeView extends View {
         float nameTop = y + h + GameCatalog.NAME_GAP;
         textCenteredAt(c, shown, x + w / 2f, nameType.baseline(nameTop), nameType,
                 focus ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, nameType.weight);
+    }
+
+    /** 透明图标判定：带 alpha 通道且角部存在透明像素，可叠在封面 / 底部色块上而不加底块。 */
+    private boolean isTransparentIcon(android.graphics.Bitmap b) {
+        if (b == null || !b.hasAlpha()) return false;
+        int w = b.getWidth(), h = b.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        try {
+            return android.graphics.Color.alpha(b.getPixel(0, 0)) < 255
+                    || android.graphics.Color.alpha(b.getPixel(w - 1, 0)) < 255
+                    || android.graphics.Color.alpha(b.getPixel(0, h - 1)) < 255
+                    || android.graphics.Color.alpha(b.getPixel(w - 1, h - 1)) < 255;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** 统一图标卡状态标记（§14.6）：未下载/已安装无标记；可更新红点、下载中进度条、失败 !。 */
@@ -4861,6 +4949,23 @@ public final class ArcadeView extends View {
     }
     public void settingsTogglePadStick() { cyclePadStyleFromSettings(); }
     public void settingsTogglePhonePad() { setPhonePadService(!phonePadServiceOn); }
+
+    /** 设置页「通用手机入口」弹窗的「进入手柄」：保留会话直接打开手机手柄开关并显示配对浮层。 */
+    public void settingsEnterHandheld() {
+        hubQrWanted = false;
+        hubQrSink = null;
+        hubQrPushedUrl = "";
+        hubQrPushedCode = null;
+        phonePadServiceOn = true;
+        prefs.edit().putBoolean("phone_pad_service_on", true).apply();
+        if (phonePadServer != null && phonePadServer.link().connected()) {
+            /* 手机已从通用入口连上：直接进手柄态，不再弹旧二维码浮层 */
+            phonePadDialog.close();
+            invalidate();
+        } else {
+            openPhonePad();
+        }
+    }
     public void settingsToggleAccelerator() { library.toggleAccelerator(); invalidate(); }
     public void drawSettingsTopBar(Canvas c) { drawTopBar(c); }
 

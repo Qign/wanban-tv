@@ -404,7 +404,7 @@ public class V0403SettingsUpdateTest {
         assertEquals("版本更新", SettingsPage.PAGE_UPDATE_TITLE);
         assertEquals("面包屑", "设置   ›   版本更新", SettingsPage.BREADCRUMB);
         assertEquals("通用与操作", SettingsPage.categoryTitle(SettingsPage.CATEGORY_GENERAL));
-        assertEquals("市场源管理", SettingsPage.categoryTitle(SettingsPage.CATEGORY_SOURCES));
+        assertEquals("源管理", SettingsPage.categoryTitle(SettingsPage.CATEGORY_SOURCES));
         assertEquals("版本与更新", SettingsPage.categoryTitle(SettingsPage.CATEGORY_UPDATE));
         assertEquals("音效", SettingsPage.title(SettingsPage.HOME_ROW_SOUND));
         assertEquals("按键调试", SettingsPage.title(SettingsPage.HOME_ROW_KEY_DEBUG));

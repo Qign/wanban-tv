@@ -221,8 +221,9 @@ public class V030ChangesTest {
         /* v2 卡片层：只有背景块 + 方形图标 + 名称 + 状态标记；角标 / 水印名 / 支持图标组全部取消（§14.2）。 */
         String view = read(ARCADE_VIEW);
         String card = methodBody(view, "private void drawUnifiedCardAt(");
-        assertTrue("图标走 112 方形圆角图标位", card.contains("drawBitmapInRoundRect(") || card.contains("fallbackIcon("));
-        assertTrue("无图标回退亮色底 + 名称首字", card.contains("fallbackIcon(") && card.contains("FALLBACK_LETTER_SIZE"));
+        assertTrue("图标 / 封面走圆角裁切", card.contains("drawBitmapInRoundRect("));
+        assertTrue("无图文字 icon 只画首字、不再铺方形底块", card.contains("FALLBACK_LETTER_SIZE")
+                && !card.contains("UiTokens.fallbackIcon("));
         assertTrue("状态标记在卡片右上 / 底部", card.contains("drawCardStatus("));
         assertFalse("卡片不得再画分类角标", view.contains("drawBadge("));
         assertFalse("卡片不得再画水印封面名", card.contains("drawCoverName("));

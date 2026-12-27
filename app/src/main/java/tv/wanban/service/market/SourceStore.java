@@ -1,0 +1,377 @@
+package tv.wanban.service.market;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import tv.wanban.service.apps.AppLibrary;
+
+/**
+ * 自定义市场源 / 直播源存储（D-061 / FR-64 / FR-65，开放生态）。
+ *
+ * <p>内置源来自 {@code assets/market/sources.json} 与 {@code LiveProbeConfig.DEFAULT_SOURCE}；
+ * 用户通过 TV 设置页「源管理」或手机 H5 添加的源保存在 {@code wanban_sources} 偏好里。
+ * 宿主不背书来源，只存地址与启停 / 默认状态，校验交给 {@link SourceRules}。
+ */
+public final class SourceStore {
+    private static final String TAG = "WanbanSources";
+    private static final String PREFS = "wanban_sources";
+    private static final String KEY_ITEMS = "items";
+    private static final String KEY_DEFAULT_MARKET = "default_market";
+    private static final String KEY_DEFAULT_LIVE = "default_live";
+
+    public static final String BUILTIN_APPS = "wanban-apps";
+    public static final String BUILTIN_FC = "fc-rom";
+    public static final String BUILTIN_LIVE = "builtin-live";
+
+    /** 源列表项（内置源与自定义源统一视图）。 */
+    public static final class Entry {
+        public final String id;
+        public final String type;
+        public final String name;
+        public final String url;
+        public final boolean builtin;
+        public final boolean enabled;
+        public final boolean isDefault;
+        public final boolean closable;
+        public final boolean deletable;
+
+        Entry(String id, String type, String name, String url, boolean builtin,
+                boolean enabled, boolean isDefault) {
+            this.id = id == null ? "" : id;
+            this.type = type == null ? SourceRules.TYPE_MARKET : type;
+            this.name = name == null ? "" : name;
+            this.url = url == null ? "" : url;
+            this.builtin = builtin;
+            this.enabled = enabled;
+            this.isDefault = isDefault;
+            this.deletable = !builtin;
+            this.closable = builtin ? !BUILTIN_APPS.equals(this.id) : true;
+        }
+    }
+
+    /** 增删改结果。 */
+    public static final class Result {
+        public final boolean ok;
+        public final String message;
+        public final Entry entry;
+
+        Result(boolean ok, String message, Entry entry) {
+            this.ok = ok;
+            this.message = message == null ? "" : message;
+            this.entry = entry;
+        }
+    }
+
+    private static final class Custom {
+        String id, type, name, url;
+        boolean enabled;
+    }
+
+    private static SourceStore instance;
+
+    private final Context context;
+    private final SharedPreferences prefs;
+    private final List<Custom> custom = new ArrayList<Custom>();
+    private final Set<String> disabledBuiltins = new HashSet<String>();
+    private String defaultMarket = "";
+    private String defaultLive = "";
+
+    private SourceStore(Context context) {
+        Context app = context.getApplicationContext();
+        this.context = app == null ? context : app;
+        this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.defaultMarket = prefs.getString(KEY_DEFAULT_MARKET, "");
+        this.defaultLive = prefs.getString(KEY_DEFAULT_LIVE, "");
+        parseItems(prefs.getString(KEY_ITEMS, ""));
+    }
+
+    public static synchronized SourceStore get(Context context) {
+        if (instance == null && context != null) instance = new SourceStore(context);
+        return instance;
+    }
+
+    private void parseItems(String json) {
+        custom.clear();
+        disabledBuiltins.clear();
+        if (json == null || json.trim().isEmpty()) return;
+        try {
+            Map<String, Object> root = MiniJson.parseObject("{\"items\":" + json + "}");
+            List<Object> rows = MiniJson.list(root, "items");
+            if (rows == null) return;
+            for (Object raw : rows) {
+                if (!(raw instanceof Map)) continue;
+                @SuppressWarnings("unchecked") Map<String, Object> row = (Map<String, Object>) raw;
+                Custom c = new Custom();
+                c.id = MiniJson.str(row, "id", "");
+                c.type = MiniJson.str(row, "type", SourceRules.TYPE_MARKET);
+                c.name = MiniJson.str(row, "name", "");
+                c.url = MiniJson.str(row, "url", "");
+                c.enabled = MiniJson.bool(row, "enabled", true);
+                boolean builtin = MiniJson.bool(row, "builtin", false);
+                if (c.id.isEmpty() || c.url.isEmpty()) continue;
+                if (builtin) {
+                    if (!c.enabled) disabledBuiltins.add(c.id);
+                } else if (!c.name.isEmpty()) {
+                    custom.add(c);
+                }
+            }
+        } catch (Exception error) {
+            Log.e(TAG, "items unreadable: " + error);
+        }
+    }
+
+    private void persist() {
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (Custom c : custom) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"id\":\"").append(escape(c.id))
+                    .append("\",\"type\":\"").append(escape(c.type))
+                    .append("\",\"name\":\"").append(escape(c.name))
+                    .append("\",\"url\":\"").append(escape(c.url))
+                    .append("\",\"enabled\":").append(c.enabled).append('}');
+        }
+        for (String id : disabledBuiltins) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"id\":\"").append(escape(id))
+                    .append("\",\"type\":\"market\",\"builtin\":true,\"enabled\":false}");
+        }
+        sb.append(']');
+        prefs.edit().putString(KEY_ITEMS, sb.toString()).apply();
+    }
+
+    private static String escape(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') sb.append('\\').append(c);
+            else if (c == '\n') sb.append("\\n");
+            else if (c == '\r') sb.append("\\r");
+            else sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /* ---------------- 查询 ---------------- */
+
+    /** 不带默认标记的原始列表。 */
+    private List<Entry> collectRaw(String type) {
+        List<Entry> out = new ArrayList<Entry>();
+        if (SourceRules.TYPE_LIVE.equals(type)) {
+            out.add(new Entry(BUILTIN_LIVE, type, "内置直播源", tv.wanban.service.live.LiveProbeConfig.DEFAULT_SOURCE,
+                    true, !disabledBuiltins.contains(BUILTIN_LIVE), false));
+        } else {
+            for (MarketSources.Source s : MarketSources.builtinSources(context).all()) {
+                boolean enabled = s.enabled && !disabledBuiltins.contains(s.id);
+                out.add(new Entry(s.id, type, s.name, s.manifest, true, enabled, false));
+            }
+        }
+        for (Custom c : custom) {
+            if (!type.equals(c.type)) continue;
+            out.add(new Entry(c.id, type, c.name, c.url, false, c.enabled, false));
+        }
+        return out;
+    }
+
+    /** 实际生效的默认源 id（结果列表里 isDefault=true 的那一项）。 */
+    private String resolveDefault(String type, List<Entry> raw) {
+        String want = SourceRules.TYPE_LIVE.equals(type) ? defaultLive : defaultMarket;
+        for (Entry e : raw) {
+            if (e.enabled && e.id.equals(want)) return e.id;
+        }
+        String builtinId = SourceRules.TYPE_LIVE.equals(type) ? BUILTIN_LIVE : BUILTIN_APPS;
+        for (Entry e : raw) {
+            if (e.enabled && e.id.equals(builtinId)) return e.id;
+        }
+        for (Entry e : raw) {
+            if (e.enabled) return e.id;
+        }
+        return "";
+    }
+
+    public List<Entry> list(String type) {
+        List<Entry> raw = collectRaw(type);
+        String def = resolveDefault(type, raw);
+        List<Entry> out = new ArrayList<Entry>(raw.size());
+        for (Entry e : raw) {
+            out.add(e.id.equals(def)
+                    ? new Entry(e.id, e.type, e.name, e.url, e.builtin, e.enabled, true) : e);
+        }
+        return out;
+    }
+
+    public Entry byId(String type, String id) {
+        for (Entry e : list(type)) if (e.id.equals(id)) return e;
+        return null;
+    }
+
+    public int enabledCount(String type) {
+        int n = 0;
+        for (Entry e : list(type)) if (e.enabled) n++;
+        return n;
+    }
+
+    /* ---------------- 校验与变更 ---------------- */
+
+    public SourceRules.Result validate(String type, String name, String url) {
+        List<String> urls = new ArrayList<String>();
+        List<String> names = new ArrayList<String>();
+        for (Entry e : collectRaw(type)) {
+            urls.add(e.url);
+            names.add(e.name);
+        }
+        return SourceRules.validate(type, name, url, urls, names);
+    }
+
+    public synchronized Result add(String type, String name, String url) {
+        SourceRules.Result check = validate(type, name, url);
+        if (!check.ok) return new Result(false, check.message, null);
+        Custom c = new Custom();
+        String base = SourceRules.idFor(type, url.trim());
+        String id = base;
+        int n = 2;
+        while (idExists(type, id)) id = base + "-" + (n++);
+        c.id = id;
+        c.type = SourceRules.isLive(type) ? SourceRules.TYPE_LIVE : SourceRules.TYPE_MARKET;
+        c.name = name.trim();
+        c.url = url.trim();
+        c.enabled = true;
+        custom.add(c);
+        persist();
+        changed();
+        Entry entry = null;
+        for (Entry e : list(type)) if (e.id.equals(c.id)) entry = e;
+        return new Result(true, "已添加源「" + c.name + "」", entry);
+    }
+
+    private boolean idExists(String type, String id) {
+        for (Entry e : collectRaw(type)) if (e.id.equals(id)) return true;
+        return false;
+    }
+
+    public synchronized Result toggle(String type, String id) {
+        Entry entry = byId(type, id);
+        if (entry == null) return new Result(false, "源不存在", null);
+        if (!entry.closable) return new Result(false, "内置默认源不可关闭", entry);
+        if (entry.builtin) {
+            if (disabledBuiltins.contains(id)) disabledBuiltins.remove(id);
+            else disabledBuiltins.add(id);
+        } else {
+            for (Custom c : custom) {
+                if (c.id.equals(id)) { c.enabled = !c.enabled; break; }
+            }
+        }
+        if (!byId(type, id).enabled) clearDefaultIf(type, id);
+        persist();
+        changed();
+        Entry next = byId(type, id);
+        return new Result(true, (next != null && next.enabled ? "已开启「" : "已关闭「")
+                + entry.name + "」", next);
+    }
+
+    public synchronized Result remove(String type, String id) {
+        Entry entry = byId(type, id);
+        if (entry == null) return new Result(false, "源不存在", null);
+        if (!entry.deletable) return new Result(false, "内置源不可删除", entry);
+        for (int i = custom.size() - 1; i >= 0; i--) {
+            if (custom.get(i).id.equals(id)) custom.remove(i);
+        }
+        clearDefaultIf(type, id);
+        persist();
+        changed();
+        return new Result(true, "已删除「" + entry.name + "」", entry);
+    }
+
+    public synchronized Result setDefault(String type, String id) {
+        Entry entry = byId(type, id);
+        if (entry == null) return new Result(false, "源不存在", null);
+        if (!entry.enabled) return new Result(false, "请先开启该源", entry);
+        if (SourceRules.TYPE_LIVE.equals(type)) defaultLive = id;
+        else defaultMarket = id;
+        prefs.edit().putString(SourceRules.TYPE_LIVE.equals(type) ? KEY_DEFAULT_LIVE : KEY_DEFAULT_MARKET, id).apply();
+        changed();
+        return new Result(true, "已将「" + entry.name + "」设为默认", byId(type, id));
+    }
+
+    /** 自定义源行主键动作：停用 → 启用 → 设为默认 三态切换。 */
+    public synchronized Result activateRow(String type, String id) {
+        Entry entry = byId(type, id);
+        if (entry == null) return new Result(false, "源不存在", null);
+        if (!entry.enabled) return toggle(type, id);
+        if (!entry.isDefault) return setDefault(type, id);
+        if (entry.closable) return toggle(type, id);
+        return new Result(true, "「" + entry.name + "」已是默认源且不可关闭", entry);
+    }
+
+    private void clearDefaultIf(String type, String id) {
+        if (SourceRules.TYPE_LIVE.equals(type)) {
+            if (id.equals(defaultLive)) {
+                defaultLive = "";
+                prefs.edit().remove(KEY_DEFAULT_LIVE).apply();
+            }
+        } else {
+            if (id.equals(defaultMarket)) {
+                defaultMarket = "";
+                prefs.edit().remove(KEY_DEFAULT_MARKET).apply();
+            }
+        }
+    }
+
+    /** 市场源变更后刷新市场源注册表缓存并让 AppLibrary 改用新的默认源。 */
+    private void changed() {
+        MarketSources.invalidate();
+        try {
+            AppLibrary library = AppLibrary.get();
+            if (library != null) library.syncDefaultSource();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "app library sync skipped: " + error);
+        }
+    }
+
+    /* ---------------- 直播源读取 ---------------- */
+
+    /** 用户设为默认的自定义直播源地址；默认仍是内置源时返回空串。 */
+    public String customLiveDefaultUrl() {
+        for (Entry e : list(SourceRules.TYPE_LIVE)) {
+            if (e.isDefault && !e.builtin) return e.url;
+        }
+        return "";
+    }
+
+    /** 内置直播源是否开启。 */
+    public boolean liveBuiltinEnabled() {
+        for (Entry e : list(SourceRules.TYPE_LIVE)) {
+            if (BUILTIN_LIVE.equals(e.id)) return e.enabled;
+        }
+        return true;
+    }
+
+    /** 当前是否有启用的直播源。 */
+    public boolean hasEnabledLive() {
+        for (Entry e : list(SourceRules.TYPE_LIVE)) if (e.enabled) return true;
+        return false;
+    }
+
+    /** 重置进程内缓存（单测 / 调试用）。 */
+    public static synchronized void reset() {
+        instance = null;
+    }
+
+    /** 供 SourceHub 构造结果时的简单键值辅助。 */
+    static Map<String, String> mapOf(String... kv) {
+        Map<String, String> m = new HashMap<String, String>();
+        for (int i = 0; i + 1 < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
+        return m;
+    }
+}

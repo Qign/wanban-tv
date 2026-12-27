@@ -13,12 +13,18 @@ import android.view.KeyEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.hall.DetailPage;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.service.apps.AppLibrary;
 import tv.wanban.service.market.MarketSources;
+import tv.wanban.service.market.MiniJson;
+import tv.wanban.service.market.SourceRules;
+import tv.wanban.service.market.SourceStore;
+import tv.wanban.service.pad.PhonePadLink;
+import tv.wanban.service.pad.QrCode;
 import tv.wanban.service.plugin.PluginCenter;
 import tv.wanban.service.plugin.PluginIndex;
 import tv.wanban.service.update.ReleaseInfo;
@@ -41,7 +47,7 @@ import tv.wanban.service.update.UpdateState;
  * </ul>
  * 所有尺寸按 1920×1080 画板 px 书写，乘 {@link UiTokens#BOARD_TO_DESIGN} 落到 1280×720 画布。
  */
-public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter.Listener {
+public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter.Listener, ArcadeView.HubQrSink {
     /* 字号基线常量（画板 px；供排版断言与盒内文字共用）。 */
     private static final float TEXT_H1 = 48f;
     private static final float TEXT_H2 = 32f;
@@ -63,11 +69,22 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private static final float ROW_Y = 324f;
     private static final float ROW_HEAD_TITLE_TOP = 224f;
     private static final float ROW_HEAD_DESC_TOP = 268f;
-    private static final float SRC_SUMMARY_TOP = 324f;
+    private static final float SRC_TAB_Y = 328f;
+    private static final float SRC_TAB_H = 64f;
+    private static final float SRC_TAB_W = 232f;
+    private static final float SRC_TAB_GAP = 20f;
+    private static final float SRC_TAB_MUSIC_W = 320f;
+    private static final float SRC_SUMMARY_TOP = 412f;
     private static final float SRC_SUMMARY_H = 112f;
-    private static final float SRC_LIST_TOP = 460f;
-    private static final float SRC_ROW_H = 96f;
-    private static final float SRC_ROW_GAP = 16f;
+    private static final float SRC_LIST_TOP = 544f;
+    private static final float SRC_LIST_PAD = 32f;
+    private static final float SRC_LIST_HEAD_H = 80f;
+    private static final float SRC_ROW_H = 88f;
+    private static final float SRC_ROW_GAP = 12f;
+    private static final float SRC_ADD_BTN_W = 208f;
+    private static final float SRC_ADD_BTN_H = 56f;
+    private static final float SRC_REFRESH_BTN_W = 204f;
+    private static final float SRC_REFRESH_BTN_H = 52f;
 
     /* 版本更新详情（全宽，§14.11） */
     private static final float UPD_X = 128f;
@@ -105,7 +122,43 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private String seenPluginResult = "", seenPluginError = "";
     private String seenLayoutResult = "", seenLayoutError = "";
 
-    private List<MarketSources.Source> cachedSources = new ArrayList<MarketSources.Source>();
+    /* 源管理页（v2 源管理）状态 */
+    private int srcTab = 0; // 0 市场源 / 1 直播源
+    private List<SourceStore.Entry> srcEntries = new ArrayList<SourceStore.Entry>();
+    private List<SourceStore.Entry> cachedSources = new ArrayList<SourceStore.Entry>();
+
+    /* 添加源弹窗（IME / 屏幕键盘） */
+    private static final int SRC_ADD_FOCUS_TABS = 0;
+    private static final int SRC_ADD_FOCUS_NAME = 1;
+    private static final int SRC_ADD_FOCUS_URL = 2;
+    private static final int SRC_ADD_FOCUS_QR = 3;
+    private static final int SRC_ADD_FOCUS_CANCEL = 4;
+    private static final int SRC_ADD_FOCUS_CONFIRM = 5;
+    private static final int SRC_ADD_ITEM_COUNT = 6;
+    private boolean srcAddOpen;
+    private int srcAddFocus = SRC_ADD_FOCUS_NAME;
+    private boolean srcAddKeyOpen;
+    private boolean srcAddKeyUrl;
+    private int srcAddKeyFocus;
+    private String srcAddName = "";
+    private String srcAddUrl = "";
+    private boolean srcAddValid;
+    private String srcAddMessage = "";
+
+    /* 添加源·手机扫码弹窗 */
+    private boolean srcQrOpen;
+    private int srcQrFocus;
+    private String srcQrName = "";
+    private String srcQrUrl = "";
+    private String srcQrMessage = SettingsPage.SRC_QR_WAIT;
+
+    /* 扫码连接手机 · 通用入口弹窗 */
+    private boolean phoneHubOpen;
+    private int phoneHubFocus;
+    private String hubQrUrl = "";
+    private QrCode hubQrCode;
+    private String hubStatus = "";
+    private boolean hubConnected;
 
     public SettingsScreen(ArcadeView view, Context context) {
         this.view = view;
@@ -148,14 +201,39 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         appEntryPopupOpen = false;
         notesPopupOpen = false;
         pluginPopupRow = -1;
+        if (srcQrOpen || phoneHubOpen) view.settingsReleaseHubQr();
+        srcAddOpen = false;
+        srcAddKeyOpen = false;
+        srcQrOpen = false;
+        phoneHubOpen = false;
     }
 
     private boolean anyPopupOpen() {
-        return appEntryPopupOpen || notesPopupOpen || pluginPopupRow >= 0;
+        return appEntryPopupOpen || notesPopupOpen || pluginPopupRow >= 0
+                || srcAddOpen || srcQrOpen || phoneHubOpen;
     }
 
     /** 返回键：先收弹窗 → 详情页回设置主页 → 主页交回大厅。 */
     public boolean handleBack() {
+        if (phoneHubOpen) {
+            closePhoneHub();
+            return true;
+        }
+        if (srcQrOpen) {
+            closeSrcQr();
+            return true;
+        }
+        if (srcAddOpen) {
+            if (srcAddKeyOpen) {
+                srcAddKeyOpen = false;
+                srcAddFocus = srcAddKeyUrl ? SRC_ADD_FOCUS_URL : SRC_ADD_FOCUS_NAME;
+                validateSrcAdd();
+            } else {
+                closeSrcAdd();
+            }
+            view.invalidate();
+            return true;
+        }
         if (notesPopupOpen) {
             notesPopupOpen = false;
             updateFocus = notesReturnFocus;
@@ -185,6 +263,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- FocusModel 桥接（弹窗打开时映射到弹窗项） ---------------- */
 
     public int itemCount() {
+        if (phoneHubOpen) return 2;
+        if (srcQrOpen) return 2;
+        if (srcAddOpen) return srcAddKeyOpen ? SettingsPage.keyCount(srcAddKeyUrl) : SRC_ADD_ITEM_COUNT;
         if (appEntryPopupOpen) return DetailPage.ENTRY_COUNT;
         if (notesPopupOpen) return 1;
         if (pluginPopupRow >= 0) return pluginPopupRow == SettingsPage.PLUGIN_ROW_CORE ? 1 : 2;
@@ -193,6 +274,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public int itemFocus() {
+        if (phoneHubOpen) return phoneHubFocus;
+        if (srcQrOpen) return srcQrFocus;
+        if (srcAddOpen) return srcAddKeyOpen ? srcAddKeyFocus : srcAddFocus;
         if (appEntryPopupOpen) return appEntryPopupFocus;
         if (notesPopupOpen) return 0;
         if (pluginPopupRow >= 0) return pluginPopupFocus;
@@ -200,6 +284,29 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean focusItem(int index) {
+        if (phoneHubOpen) {
+            if (index < 0 || index >= 2 || phoneHubFocus == index) return false;
+            phoneHubFocus = index;
+            view.invalidate();
+            return true;
+        }
+        if (srcQrOpen) {
+            if (index < 0 || index >= 2 || srcQrFocus == index) return false;
+            srcQrFocus = index;
+            view.invalidate();
+            return true;
+        }
+        if (srcAddOpen) {
+            if (srcAddKeyOpen) {
+                if (index < 0 || index >= SettingsPage.keyCount(srcAddKeyUrl) || index == srcAddKeyFocus) return false;
+                srcAddKeyFocus = index;
+            } else {
+                if (index < 0 || index >= SRC_ADD_ITEM_COUNT || index == srcAddFocus) return false;
+                srcAddFocus = index;
+            }
+            view.invalidate();
+            return true;
+        }
         if (appEntryPopupOpen) {
             if (index < 0 || index >= DetailPage.ENTRY_COUNT || appEntryPopupFocus == index) return false;
             appEntryPopupFocus = index;
@@ -231,6 +338,15 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean moveItem(int dx, int dy) {
+        if (phoneHubOpen) {
+            if (dx != 0) focusItem(phoneHubFocus == 0 ? 1 : 0);
+            return true;
+        }
+        if (srcQrOpen) {
+            if (dx != 0) focusItem(srcQrFocus == 0 ? 1 : 0);
+            return true;
+        }
+        if (srcAddOpen) return moveSrcAdd(dx, dy);
         if (appEntryPopupOpen) {
             if (dy == 0) return true;
             int next = SettingsPage.movedRow(appEntryPopupFocus, dy, DetailPage.ENTRY_COUNT);
@@ -275,6 +391,26 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean activateItem(int index) {
+        if (phoneHubOpen) {
+            if (index >= 0) phoneHubFocus = index;
+            activatePhoneHub();
+            return true;
+        }
+        if (srcQrOpen) {
+            if (index >= 0) srcQrFocus = index;
+            activateSrcQr();
+            return true;
+        }
+        if (srcAddOpen) {
+            if (srcAddKeyOpen) {
+                if (index >= 0) srcAddKeyFocus = index;
+                pressSrcKey();
+            } else {
+                if (index >= 0) srcAddFocus = index;
+                activateSrcAdd();
+            }
+            return true;
+        }
         if (appEntryPopupOpen) {
             if (index >= 0 && index < DetailPage.ENTRY_COUNT) appEntryPopupFocus = index;
             commitAppEntry();
@@ -298,6 +434,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public int hitItem(float x, float y) {
+        if (phoneHubOpen || srcQrOpen || srcAddOpen) return hitSrcPopup(x, y);
         if (appEntryPopupOpen) {
             for (int i = 0; i < DetailPage.ENTRY_COUNT; i++) {
                 if (inBox(x, y, px(528f), px(400f + i * 124f), px(864f), px(112f))) return i;
@@ -317,12 +454,89 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         for (int i = 0; i < SettingsPage.CATEGORY_COUNT; i++) {
             if (inBox(x, y, px(NAV_X), px(navItemTop(i)), px(NAV_W), px(NAV_ITEM_H))) return i;
         }
+        if (category == SettingsPage.CATEGORY_SOURCES) return hitSourcePage(x, y);
         for (int row = 0; row < rowCount(); row++) {
             float top = px(rowTop(row));
             float h = px(currentRowHeight());
             if (x >= px(ROW_X) && x <= px(ROW_X + ROW_W) && y >= top && y <= top + h) {
                 return SettingsPage.focusOfRow(row);
             }
+        }
+        return -1;
+    }
+
+    private int hitSourcePage(float x, float y) {
+        for (int i = 0; i < 2; i++) {
+            float bx = ROW_X + i * (SRC_TAB_W + SRC_TAB_GAP);
+            if (inBox(x, y, px(bx), px(SRC_TAB_Y), px(SRC_TAB_W), px(SRC_TAB_H))) {
+                return SettingsPage.focusOfRow(i);
+            }
+        }
+        float abx = ROW_X + ROW_W - SRC_LIST_PAD - SRC_ADD_BTN_W;
+        float aby = SRC_SUMMARY_TOP + (SRC_SUMMARY_H - SRC_ADD_BTN_H) / 2f;
+        if (inBox(x, y, px(abx), px(aby), px(SRC_ADD_BTN_W), px(SRC_ADD_BTN_H))) {
+            return SettingsPage.focusOfRow(SettingsPage.SRC_ROW_ADD);
+        }
+        float rbx = ROW_X + ROW_W - SRC_LIST_PAD - SRC_REFRESH_BTN_W;
+        if (inBox(x, y, px(rbx), px(SRC_LIST_TOP + 16f), px(SRC_REFRESH_BTN_W), px(SRC_REFRESH_BTN_H))) {
+            return SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
+        }
+        for (int i = 0; i < srcEntries.size(); i++) {
+            float rowTop = SRC_LIST_TOP + SRC_LIST_HEAD_H + i * (SRC_ROW_H + SRC_ROW_GAP);
+            float rx = ROW_X + SRC_LIST_PAD;
+            float rw = ROW_W - SRC_LIST_PAD * 2f;
+            if (!inBox(x, y, px(rx), px(rowTop), px(rw), px(SRC_ROW_H))) continue;
+            if (srcEntries.get(i).deletable) {
+                float dx = rx + rw - 24f - 104f;
+                if (inBox(x, y, px(dx), px(rowTop + 24f), px(104f), px(40f))) {
+                    return SettingsPage.focusOfRow(srcDeleteRow(i));
+                }
+            }
+            return SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE + i);
+        }
+        return -1;
+    }
+
+    private int hitSrcPopup(float x, float y) {
+        if (phoneHubOpen || srcQrOpen) {
+            float by = QR_POP_Y + QR_POP_H - 40f - 76f;
+            if (inBox(x, y, px(QR_POP_X + QR_POP_W - 48f - 260f - 20f - 220f), px(by), px(220f), px(76f))) return 0;
+            if (inBox(x, y, px(QR_POP_X + QR_POP_W - 48f - 260f), px(by), px(260f), px(76f))) return 1;
+            return -1;
+        }
+        if (srcAddOpen) {
+            float x0 = ADD_POP_X, y0 = ADD_POP_Y, w = ADD_POP_W, h = ADD_POP_H;
+            if (srcAddKeyOpen) {
+                String[][] rows = SettingsPage.keyRows(srcAddKeyUrl);
+                float kx = x0 + 48f, ky = y0 + 276f, keyH = 72f, gap = 10f, fullW = w - 96f;
+                int index = 0;
+                for (int r = 0; r < rows.length; r++) {
+                    int cols = rows[r].length;
+                    float keyW = (fullW - (cols - 1) * gap) / cols;
+                    float rowTop = ky + r * (keyH + gap);
+                    if (y >= px(rowTop) && y <= px(rowTop + keyH)) {
+                        int c = (int) ((x - px(kx)) / px(keyW + gap));
+                        if (c >= 0 && c < cols && x >= px(kx + c * (keyW + gap))
+                                && x <= px(kx + c * (keyW + gap) + keyW)) return index + c;
+                    }
+                    index += cols;
+                }
+                return -1;
+            }
+            float ty = y0 + 132f;
+            float tx = x0 + 48f;
+            float[] widths = {200f, 200f, 320f};
+            for (int i = 0; i < 3; i++) {
+                if (i < 2 && inBox(x, y, px(tx), px(ty), px(widths[i]), px(56f))) return 0;
+                tx += widths[i] + 16f;
+            }
+            float inX = x0 + 48f, inW = w - 96f;
+            if (inBox(x, y, px(inX), px(y0 + 244f), px(inW), px(76f))) return 1;
+            if (inBox(x, y, px(inX), px(y0 + 372f), px(inW), px(84f))) return 2;
+            float by = y0 + h - 40f - 80f;
+            if (inBox(x, y, px(x0 + 48f), px(by), px(300f), px(80f))) return 3;
+            if (inBox(x, y, px(x0 + w - 48f - 280f - 20f - 200f), px(by), px(200f), px(80f))) return 4;
+            if (inBox(x, y, px(x0 + w - 48f - 280f), px(by), px(280f), px(80f))) return 5;
         }
         return -1;
     }
@@ -396,18 +610,51 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- 首页移动与激活 ---------------- */
 
     private void refreshSourceList() {
-        cachedSources = new ArrayList<MarketSources.Source>();
-        MarketSources registry = view.marketSourcesRegistry();
-        if (registry != null) {
-            for (MarketSources.Source s : registry.all()) {
-                if (s.enabled && !s.devOnly) cachedSources.add(s);
-            }
-        }
+        SourceStore store = SourceStore.get(context);
+        srcEntries = store == null ? new ArrayList<SourceStore.Entry>() : store.list(currentSourceType());
+        cachedSources = srcEntries;
     }
 
-    private int sourceCount() { return cachedSources.size(); }
+    private String currentSourceType() {
+        return srcTab == 1 ? SourceRules.TYPE_LIVE : SourceRules.TYPE_MARKET;
+    }
 
-    private int rowCount() { return SettingsPage.homeRowCount(category, sourceCount()); }
+    private int sourceCount() { return srcEntries.size(); }
+
+    private int srcDeleteCount() {
+        int n = 0;
+        for (SourceStore.Entry e : srcEntries) if (e.deletable) n++;
+        return n;
+    }
+
+    /** 源行 i 的删除按钮在右栏焦点行中的编号；不可删除返回 -1。 */
+    private int srcDeleteRow(int entryIndex) {
+        if (entryIndex < 0 || entryIndex >= srcEntries.size()) return -1;
+        if (!srcEntries.get(entryIndex).deletable) return -1;
+        int d = 0;
+        for (int i = 0; i < entryIndex; i++) if (srcEntries.get(i).deletable) d++;
+        return SettingsPage.SRC_ROW_SOURCE_BASE + srcEntries.size() + d;
+    }
+
+    private int srcEntryIndexForDeleteRow(int row) {
+        int base = SettingsPage.SRC_ROW_SOURCE_BASE + srcEntries.size();
+        if (row < base) return -1;
+        int d = row - base;
+        int seen = 0;
+        for (int i = 0; i < srcEntries.size(); i++) {
+            if (!srcEntries.get(i).deletable) continue;
+            if (seen == d) return i;
+            seen++;
+        }
+        return -1;
+    }
+
+    private int rowCount() {
+        if (category == SettingsPage.CATEGORY_SOURCES) {
+            return SettingsPage.sourceRowCount(srcEntries.size(), srcDeleteCount());
+        }
+        return SettingsPage.homeRowCount(category, sourceCount());
+    }
 
     private float currentRowHeight() {
         if (category == SettingsPage.CATEGORY_SOURCES) return SRC_ROW_H;
@@ -436,7 +683,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             /* 左栏按右键直接进入右侧第一行（修复 dy == 0 提前返回挡住右键的问题）。 */
             if (dx > 0) {
                 category = focus;
-                focus = SettingsPage.focusOfRow(0);
+                if (category == SettingsPage.CATEGORY_SOURCES) {
+                    focus = SettingsPage.focusOfRow(activeTabRow());
+                } else {
+                    focus = SettingsPage.focusOfRow(0);
+                }
                 view.invalidate();
                 return true;
             }
@@ -455,7 +706,15 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             view.invalidate();
             return true;
         }
-        if (dx > 0 || dy == 0) return true;
+        if (dx > 0) {
+            if (category == SettingsPage.CATEGORY_GENERAL
+                    && SettingsPage.rowOfFocus(focus) == SettingsPage.HOME_ROW_PHONE_PAD) {
+                openPhoneHub();
+            }
+            return true;
+        }
+        if (dy == 0) return true;
+        if (category == SettingsPage.CATEGORY_SOURCES) return moveSourceFocus(dx, dy);
         int row = SettingsPage.rowOfFocus(focus);
         int next = SettingsPage.movedRow(row, dy, rowCount());
         if (next != row) {
@@ -466,6 +725,19 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private void activate() {
+        if (phoneHubOpen) {
+            activatePhoneHub();
+            return;
+        }
+        if (srcQrOpen) {
+            activateSrcQr();
+            return;
+        }
+        if (srcAddOpen) {
+            if (srcAddKeyOpen) pressSrcKey();
+            else activateSrcAdd();
+            return;
+        }
         if (appEntryPopupOpen) {
             commitAppEntry();
             return;
@@ -499,14 +771,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return;
         }
         if (category == SettingsPage.CATEGORY_SOURCES) {
-            if (row == 0) {
-                checkMiniUpdate();
-                return;
-            }
-            MarketSources.Source source = row - 1 < cachedSources.size() ? cachedSources.get(row - 1) : null;
-            if (source == null) return;
-            if (source.isAppSource()) checkMiniUpdate();
-            else view.settingsOpenMarketSource(source.id);
+            activateSourceRow(SettingsPage.rowOfFocus(focus));
             return;
         }
         if (category == SettingsPage.CATEGORY_UPDATE) {
@@ -573,6 +838,377 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return;
         }
         toast("正在检查小应用更新…");
+    }
+
+    /* ---------------- 源管理页（v2 源管理）交互 ---------------- */
+
+    private int activeTabRow() {
+        return srcTab == 1 ? SettingsPage.SRC_ROW_TAB_LIVE : SettingsPage.SRC_ROW_TAB_MARKET;
+    }
+
+    private boolean moveSourceFocus(int dx, int dy) {
+        int row = SettingsPage.rowOfFocus(focus);
+        if (row == SettingsPage.SRC_ROW_TAB_MARKET || row == SettingsPage.SRC_ROW_TAB_LIVE) {
+            if (dx < 0) {
+                if (row == SettingsPage.SRC_ROW_TAB_LIVE) {
+                    srcTab = 0;
+                    refreshSourceList();
+                    focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_TAB_MARKET);
+                } else {
+                    focus = category;
+                }
+            } else if (dx > 0) {
+                if (row == SettingsPage.SRC_ROW_TAB_MARKET) {
+                    srcTab = 1;
+                    refreshSourceList();
+                    focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_TAB_LIVE);
+                }
+            } else if (dy > 0) {
+                focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_ADD);
+            }
+            view.invalidate();
+            return true;
+        }
+        if (row == SettingsPage.SRC_ROW_ADD) {
+            if (dx < 0) focus = category;
+            else if (dx > 0) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
+            else if (dy > 0) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
+            else if (dy < 0) focus = SettingsPage.focusOfRow(activeTabRow());
+            view.invalidate();
+            return true;
+        }
+        if (row == SettingsPage.SRC_ROW_REFRESH) {
+            if (dx < 0) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_ADD);
+            else if (dy > 0) {
+                if (!srcEntries.isEmpty()) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE);
+            } else if (dy < 0) {
+                focus = SettingsPage.focusOfRow(activeTabRow());
+            }
+            view.invalidate();
+            return true;
+        }
+        int delIdx = srcEntryIndexForDeleteRow(row);
+        if (delIdx >= 0) {
+            if (dx < 0) {
+                focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE + delIdx);
+            } else if (dy > 0 && delIdx + 1 < srcEntries.size()) {
+                focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE + delIdx + 1);
+            } else if (dy < 0) {
+                focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE + Math.max(0, delIdx - 1));
+            }
+            view.invalidate();
+            return true;
+        }
+        int idx = row - SettingsPage.SRC_ROW_SOURCE_BASE;
+        if (idx >= 0 && idx < srcEntries.size()) {
+            if (dx < 0) {
+                focus = category;
+            } else if (dx > 0) {
+                int delRow = srcDeleteRow(idx);
+                if (delRow >= 0) focus = SettingsPage.focusOfRow(delRow);
+            } else if (dy > 0) {
+                if (idx + 1 < srcEntries.size()) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE + idx + 1);
+            } else if (dy < 0) {
+                focus = idx == 0 ? SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH)
+                        : SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE + idx - 1);
+            }
+            view.invalidate();
+            return true;
+        }
+        return true;
+    }
+
+    private void activateSourceRow(int row) {
+        if (row == SettingsPage.SRC_ROW_TAB_MARKET || row == SettingsPage.SRC_ROW_TAB_LIVE) {
+            int next = row == SettingsPage.SRC_ROW_TAB_MARKET ? 0 : 1;
+            if (next != srcTab) {
+                srcTab = next;
+                refreshSourceList();
+            }
+            view.invalidate();
+            return;
+        }
+        if (row == SettingsPage.SRC_ROW_ADD) {
+            openSrcAdd();
+            return;
+        }
+        if (row == SettingsPage.SRC_ROW_REFRESH) {
+            refreshSources();
+            return;
+        }
+        SourceStore store = SourceStore.get(context);
+        if (store == null) return;
+        if (row >= rowCount()) {
+            focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
+            view.invalidate();
+            return;
+        }
+        int delIdx = srcEntryIndexForDeleteRow(row);
+        if (delIdx >= 0) {
+            SourceStore.Entry e = srcEntries.get(delIdx);
+            SourceStore.Result r = store.remove(currentSourceType(), e.id);
+            toast(r.message);
+            refreshSourceList();
+            view.invalidate();
+            return;
+        }
+        int idx = row - SettingsPage.SRC_ROW_SOURCE_BASE;
+        if (idx < 0 || idx >= srcEntries.size()) return;
+        SourceStore.Entry e = srcEntries.get(idx);
+        SourceStore.Result r = store.activateRow(currentSourceType(), e.id);
+        toast(r.message);
+        refreshSourceList();
+        view.invalidate();
+    }
+
+    private void refreshSources() {
+        if (srcTab == 1) {
+            refreshSourceList();
+            toast("已重新载入直播源");
+            return;
+        }
+        checkMiniUpdate();
+        refreshSourceList();
+        view.invalidate();
+    }
+
+    /* ---------------- 源管理弹窗：添加源 / 扫码 / 通用手机入口 ---------------- */
+
+    private void openSrcAdd() {
+        srcAddOpen = true;
+        srcAddFocus = SRC_ADD_FOCUS_NAME;
+        srcAddKeyOpen = false;
+        srcAddName = "";
+        srcAddUrl = "https://";
+        srcAddValid = false;
+        srcAddMessage = "填写源名称与源地址（HTTPS）后校验";
+        view.invalidate();
+    }
+
+    private void closeSrcAdd() {
+        srcAddOpen = false;
+        srcAddKeyOpen = false;
+        view.invalidate();
+    }
+
+    private void validateSrcAdd() {
+        SourceStore store = SourceStore.get(context);
+        if (store == null) {
+            srcAddValid = false;
+            srcAddMessage = "源存储不可用";
+            return;
+        }
+        String url = srcAddUrl.trim();
+        if (url.equals("https://") || url.isEmpty()) {
+            srcAddValid = false;
+            srcAddMessage = "请填写源地址";
+            return;
+        }
+        if (srcAddName.trim().isEmpty()) {
+            srcAddValid = false;
+            srcAddMessage = "请填写源名称";
+            return;
+        }
+        SourceRules.Result r = store.validate(currentSourceType(), srcAddName, srcAddUrl);
+        srcAddValid = r.ok;
+        srcAddMessage = r.message;
+    }
+
+    private void openSrcKey(boolean url) {
+        srcAddKeyOpen = true;
+        srcAddKeyUrl = url;
+        srcAddKeyFocus = 0;
+        if (url && (srcAddUrl == null || srcAddUrl.isEmpty())) srcAddUrl = "https://";
+        view.invalidate();
+    }
+
+    private void pressSrcKey() {
+        String key = SettingsPage.keyLabel(srcAddKeyUrl, srcAddKeyFocus);
+        if (SettingsPage.KEY_DONE.equals(key)) {
+            srcAddKeyOpen = false;
+            srcAddFocus = srcAddKeyUrl ? SRC_ADD_FOCUS_URL : SRC_ADD_FOCUS_NAME;
+            validateSrcAdd();
+            view.invalidate();
+            return;
+        }
+        if (srcAddKeyUrl) {
+            srcAddUrl = SettingsPage.applyKey(srcAddUrl, key, 200);
+        } else {
+            srcAddName = SettingsPage.applyKey(srcAddName, key, SourceRules.NAME_MAX);
+        }
+        validateSrcAdd();
+        view.invalidate();
+    }
+
+    private void activateSrcAdd() {
+        switch (srcAddFocus) {
+            case SRC_ADD_FOCUS_TABS:
+                srcTab = srcTab == 1 ? 0 : 1;
+                refreshSourceList();
+                validateSrcAdd();
+                break;
+            case SRC_ADD_FOCUS_NAME:
+                openSrcKey(false);
+                break;
+            case SRC_ADD_FOCUS_URL:
+                openSrcKey(true);
+                break;
+            case SRC_ADD_FOCUS_QR:
+                openSrcQr();
+                break;
+            case SRC_ADD_FOCUS_CANCEL:
+                closeSrcAdd();
+                break;
+            case SRC_ADD_FOCUS_CONFIRM:
+                confirmSrcAdd();
+                break;
+            default:
+                break;
+        }
+        view.invalidate();
+    }
+
+    private void confirmSrcAdd() {
+        validateSrcAdd();
+        SourceStore store = SourceStore.get(context);
+        if (store == null || !srcAddValid) {
+            toast(srcAddMessage.isEmpty() ? "请先填写并校验源地址" : srcAddMessage);
+            return;
+        }
+        SourceStore.Result r = store.add(currentSourceType(), srcAddName, srcAddUrl);
+        toast(r.message);
+        if (r.ok) {
+            srcAddOpen = false;
+            srcAddKeyOpen = false;
+            refreshSourceList();
+        }
+        view.invalidate();
+    }
+
+    private boolean moveSrcAdd(int dx, int dy) {
+        if (srcAddKeyOpen) {
+            int nextKey = SettingsPage.moveKey(srcAddKeyUrl, srcAddKeyFocus, dx, dy);
+            if (nextKey != srcAddKeyFocus) focusItem(nextKey);
+            return true;
+        }
+        int next = srcAddFocus;
+        if (srcAddFocus == SRC_ADD_FOCUS_TABS) {
+            if (dx != 0) {
+                srcTab = srcTab == 1 ? 0 : 1;
+                refreshSourceList();
+                validateSrcAdd();
+                view.invalidate();
+                return true;
+            }
+            if (dy > 0) next = SRC_ADD_FOCUS_NAME;
+        } else if (srcAddFocus == SRC_ADD_FOCUS_NAME) {
+            if (dy > 0) next = SRC_ADD_FOCUS_URL;
+            else if (dy < 0) next = SRC_ADD_FOCUS_TABS;
+        } else if (srcAddFocus == SRC_ADD_FOCUS_URL) {
+            if (dy > 0) next = SRC_ADD_FOCUS_CONFIRM;
+            else if (dy < 0) next = SRC_ADD_FOCUS_NAME;
+        } else {
+            if (dy < 0) next = SRC_ADD_FOCUS_URL;
+            else if (dx != 0) next = Math.max(SRC_ADD_FOCUS_QR, Math.min(SRC_ADD_FOCUS_CONFIRM, srcAddFocus + dx));
+        }
+        if (next != srcAddFocus) {
+            srcAddFocus = next;
+            view.invalidate();
+        }
+        return true;
+    }
+
+    private void openSrcQr() {
+        srcAddKeyOpen = false;
+        srcAddOpen = false;
+        srcQrOpen = true;
+        srcQrFocus = 0;
+        srcQrName = "";
+        srcQrUrl = "";
+        srcQrMessage = SettingsPage.SRC_QR_WAIT;
+        hubQrUrl = "";
+        hubQrCode = null;
+        view.settingsRequestHubQr(this);
+        view.invalidate();
+    }
+
+    private void closeSrcQr() {
+        srcQrOpen = false;
+        view.settingsReleaseHubQr();
+        if (srcAddOpen) srcAddFocus = SRC_ADD_FOCUS_QR;
+        view.invalidate();
+    }
+
+    private void activateSrcQr() {
+        if (srcQrFocus == 0) {
+            closeSrcQr();
+            return;
+        }
+        if (srcQrName.isEmpty()) {
+            toast("请先在手机上添加源");
+            return;
+        }
+        srcQrOpen = false;
+        srcAddOpen = false;
+        view.settingsReleaseHubQr();
+        toast("已添加源「" + srcQrName + "」");
+        refreshSourceList();
+        view.invalidate();
+    }
+
+    private void openPhoneHub() {
+        phoneHubOpen = true;
+        phoneHubFocus = 0;
+        hubQrUrl = "";
+        hubQrCode = null;
+        view.settingsRequestHubQr(this);
+        view.invalidate();
+    }
+
+    private void closePhoneHub() {
+        phoneHubOpen = false;
+        view.settingsReleaseHubQr();
+        view.invalidate();
+    }
+
+    private void activatePhoneHub() {
+        if (phoneHubFocus == 0) {
+            closePhoneHub();
+            return;
+        }
+        /* 进入手柄：保留当前会话与 token，手机可直接跳到旧手柄页，无需重新扫码 */
+        phoneHubOpen = false;
+        view.settingsEnterHandheld();
+        view.invalidate();
+    }
+
+    /** 手机 H5 源配置通道回传（type:hub 原始报文），扫码添加弹窗据此显示回传结果。 */
+    public void onHubEvent(String json) {
+        if (json == null || !srcQrOpen) return;
+        try {
+            Map<String, Object> msg = MiniJson.parseObject(json);
+            String action = MiniJson.str(msg, "action", "");
+            if ("add".equals(action)) {
+                String name = MiniJson.str(msg, "name", "");
+                if (!name.isEmpty()) {
+                    srcQrName = name;
+                    srcQrUrl = MiniJson.str(msg, "url", "");
+                    srcQrMessage = SettingsPage.SRC_QR_DONE;
+                    refreshSourceList();
+                    view.invalidate();
+                }
+            }
+        } catch (Exception ignored) {
+            /* 非 JSON 报文忽略 */
+        }
+    }
+
+    @Override public void onHubQr(String hubUrl, QrCode code, String status, boolean connected) {
+        hubQrUrl = hubUrl == null ? "" : hubUrl;
+        hubQrCode = code;
+        hubStatus = status == null ? "" : status;
+        hubConnected = connected;
+        view.invalidate();
     }
 
     private void activatePluginPopup() {
@@ -752,6 +1388,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (appEntryPopupOpen) drawAppEntryPopup(c);
         if (notesPopupOpen) drawNotesPopup(c);
         if (pluginPopupRow >= 0) drawPluginPopup(c);
+        if (srcAddOpen) drawSrcAddPopup(c);
+        if (srcQrOpen) drawSrcQrPopup(c);
+        if (phoneHubOpen) drawPhoneHubPopup(c);
     }
 
 
@@ -767,9 +1406,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 UiTokens.Type.TV_LABEL_S, 400, UiTokens.Colors.TEXT_TERTIARY);
 
         if (category == SettingsPage.CATEGORY_SOURCES) {
-            drawSourcesSummary(c);
-            for (int row = 0; row < rowCount(); row++) drawSourceRow(c, row);
-            /* 0.5.2.9 反馈 4：底部「「全部」= …」说明整块去掉。 */
+            drawSourcesPage(c);
             return;
         }
 
@@ -799,61 +1436,408 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 px(TEXT_BODY), UiTokens.Colors.TEXT_SECONDARY, false);
     }
 
-    private void drawSourcesSummary(Canvas c) {
-        float top = SRC_SUMMARY_TOP;
-        rect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + SRC_SUMMARY_H),
-                UiTokens.Colors.BG_SURFACE, UiTokens.Shape.CARD);
-        strokeRect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + SRC_SUMMARY_H),
-                UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.CARD, px(1f));
-        int enabledCount = sourceCount();
-        textInBox(c, "已安装源", px(ROW_X + 40f), px(top + 14f), px(40f),
-                px(TEXT_ITEM), UiTokens.Colors.TEXT_PRIMARY, true);
-        String summary = enabledCount + " 个源 · " + enabledCount + " 个启用";
-        textRightInBox(c, summary, px(ROW_X + ROW_W - 40f), px(top + 14f), px(40f),
-                px(TEXT_BODY), UiTokens.Colors.TEXT_SECONDARY, true);
-        AppLibrary app = AppLibrary.get();
-        boolean checking = app != null && app.checking();
-        long lastAt = app == null ? 0L : app.lastCheckAt();
-        int updates = app == null ? 0 : app.updateCount();
-        textInBox(c, SettingsPage.refreshResultLine(checking, lastAt, System.currentTimeMillis(), updates),
-                px(ROW_X + 40f), px(top + 60f), px(36f), px(TEXT_BODY),
-                checking ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.STATUS_SUCCESS, false);
+    /* ---------------- 源管理页（v2 源管理）绘制 ---------------- */
+
+    private boolean srcFocused(int row) {
+        return screen == SettingsPage.SCREEN_HOME && category == SettingsPage.CATEGORY_SOURCES
+                && focus == SettingsPage.focusOfRow(row) && !anyPopupOpen();
     }
 
-    private void drawSourceRow(Canvas c, int row) {
-        float top = rowTop(row), h = currentRowHeight();
-        boolean focused = focus == SettingsPage.focusOfRow(row) && screen == SettingsPage.SCREEN_HOME && !anyPopupOpen();
-        drawRowFrame(c, top, h, focused);
-        String title, desc, value;
-        int valueColor = focused ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.TEXT_SECONDARY;
-        if (row == 0) {
-            title = "刷新全部";
-            desc = "一键检查全部小应用源的新版本（小应用更新只在本页刷新）";
-            AppLibrary app = AppLibrary.get();
-            value = app != null && app.checking() ? SettingsPage.UPDATE_MINI_CHECKING : "刷新";
-            if (app != null && app.checking()) valueColor = UiTokens.Colors.BRAND_PRIMARY;
-        } else {
-            MarketSources.Source source = row - 1 < cachedSources.size() ? cachedSources.get(row - 1) : null;
-            title = source == null ? "市场源" : source.name;
-            desc = source == null ? "" : (source.isAppSource() ? "小应用源 · " + source.schema : "FC 经典源 · " + source.schema);
-            if (source != null && source.isAppSource()) {
-                AppLibrary app = AppLibrary.get();
-                value = app == null ? SettingsPage.UPDATE_MINI_UNCHECKED
-                        : SettingsPage.miniUpdateValue(app.checking(), app.lastCheckAt() > 0L,
-                        !app.lastCheckError().isEmpty(), app.updateCount());
-                if (value.startsWith("可更新")) valueColor = UiTokens.Colors.BRAND_ACCENT;
+    private void drawSourcesPage(Canvas c) {
+        drawSrcTabs(c);
+        drawSrcSummary(c);
+        drawSrcList(c);
+    }
+
+    private void drawSrcTabs(Canvas c) {
+        for (int i = 0; i < 2; i++) {
+            float x = ROW_X + i * (SRC_TAB_W + SRC_TAB_GAP);
+            boolean selected = srcTab == i;
+            boolean focused = srcFocused(i == 0 ? SettingsPage.SRC_ROW_TAB_MARKET : SettingsPage.SRC_ROW_TAB_LIVE);
+            rect(c, px(x), px(SRC_TAB_Y), px(x + SRC_TAB_W), px(SRC_TAB_Y + SRC_TAB_H),
+                    selected ? UiTokens.Colors.BG_SELECTED : UiTokens.Colors.BG_SURFACE, UiTokens.Shape.PILL);
+            strokeRect(c, px(x), px(SRC_TAB_Y), px(x + SRC_TAB_W), px(SRC_TAB_Y + SRC_TAB_H),
+                    selected ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE,
+                    UiTokens.Shape.PILL, px(selected ? 2f : 1f));
+            if (focused) ring(c, px(x), px(SRC_TAB_Y), px(x + SRC_TAB_W), px(SRC_TAB_Y + SRC_TAB_H), UiTokens.Shape.PILL);
+            textCenterInBox(c, i == 0 ? SettingsPage.SRC_TAB_MARKET : SettingsPage.SRC_TAB_LIVE,
+                    px(x + SRC_TAB_W / 2f), px(SRC_TAB_Y), px(SRC_TAB_H), px(26f),
+                    selected ? UiTokens.Colors.TEXT_PRIMARY : UiTokens.Colors.TEXT_SECONDARY, selected);
+        }
+        float mx = ROW_X + 2 * (SRC_TAB_W + SRC_TAB_GAP);
+        rect(c, px(mx), px(SRC_TAB_Y), px(mx + SRC_TAB_MUSIC_W), px(SRC_TAB_Y + SRC_TAB_H),
+                UiTokens.Colors.BG_INSET, UiTokens.Shape.PILL);
+        strokeRect(c, px(mx), px(SRC_TAB_Y), px(mx + SRC_TAB_MUSIC_W), px(SRC_TAB_Y + SRC_TAB_H),
+                UiTokens.Colors.BORDER_SUBTLE, UiTokens.Shape.PILL, px(1f));
+        textCenterInBox(c, SettingsPage.SRC_TAB_MUSIC, px(mx + SRC_TAB_MUSIC_W / 2f), px(SRC_TAB_Y),
+                px(SRC_TAB_H), px(24f), UiTokens.Colors.TEXT_DISABLED, false);
+    }
+
+    private void drawSrcSummary(Canvas c) {
+        float top = SRC_SUMMARY_TOP;
+        rect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + SRC_SUMMARY_H),
+                UiTokens.Colors.BG_SURFACE, UiTokens.Shape.SHEET);
+        strokeRect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + SRC_SUMMARY_H),
+                UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.SHEET, px(1f));
+        int enabled = 0;
+        for (SourceStore.Entry e : srcEntries) if (e.enabled) enabled++;
+        textInBox(c, srcTab == 1 ? SettingsPage.SRC_SUMMARY_LIVE : SettingsPage.SRC_SUMMARY_MARKET,
+                px(ROW_X + 32f), px(top + 16f), px(32f), px(24f), UiTokens.Colors.TEXT_SECONDARY, false);
+        textInBox(c, enabled + SettingsPage.SRC_COUNT_SUFFIX, px(ROW_X + 32f), px(top + 48f), px(48f),
+                px(40f), UiTokens.Colors.TEXT_PRIMARY, true);
+
+        float bx = ROW_X + ROW_W - SRC_LIST_PAD - SRC_ADD_BTN_W;
+        float by = top + (SRC_SUMMARY_H - SRC_ADD_BTN_H) / 2f;
+        boolean focused = srcFocused(SettingsPage.SRC_ROW_ADD);
+        rect(c, px(bx), px(by), px(bx + SRC_ADD_BTN_W), px(by + SRC_ADD_BTN_H),
+                UiTokens.Colors.BG_ELEVATED, UiTokens.Shape.CARD);
+        strokeRect(c, px(bx), px(by), px(bx + SRC_ADD_BTN_W), px(by + SRC_ADD_BTN_H),
+                focused ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE,
+                UiTokens.Shape.CARD, px(focused ? 2f : 1f));
+        if (focused) ring(c, px(bx), px(by), px(bx + SRC_ADD_BTN_W), px(by + SRC_ADD_BTN_H), UiTokens.Shape.CARD);
+        textCenterInBox(c, SettingsPage.SRC_ADD_LABEL, px(bx + SRC_ADD_BTN_W / 2f), px(by), px(SRC_ADD_BTN_H),
+                px(24f), UiTokens.Colors.TEXT_PRIMARY, true);
+    }
+
+    private void drawSrcList(Canvas c) {
+        int n = srcEntries.size();
+        float h = Math.max(424f, SRC_LIST_HEAD_H + n * (SRC_ROW_H + SRC_ROW_GAP) + 16f);
+        float top = SRC_LIST_TOP;
+        rect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + h),
+                UiTokens.Colors.BG_SURFACE, UiTokens.Shape.SHEET);
+        strokeRect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + h),
+                UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.SHEET, px(1f));
+        textInBox(c, srcTab == 1 ? SettingsPage.SRC_LIST_LIVE : SettingsPage.SRC_LIST_MARKET,
+                px(ROW_X + SRC_LIST_PAD), px(top + 24f), px(40f), px(28f), UiTokens.Colors.TEXT_PRIMARY, true);
+
+        float rx = ROW_X + ROW_W - SRC_LIST_PAD - SRC_REFRESH_BTN_W;
+        float ry = top + 16f;
+        boolean refreshFocused = srcFocused(SettingsPage.SRC_ROW_REFRESH);
+        rect(c, px(rx), px(ry), px(rx + SRC_REFRESH_BTN_W), px(ry + SRC_REFRESH_BTN_H),
+                UiTokens.Colors.BG_SURFACE_ALT, UiTokens.Shape.BUTTON);
+        strokeRect(c, px(rx), px(ry), px(rx + SRC_REFRESH_BTN_W), px(ry + SRC_REFRESH_BTN_H),
+                refreshFocused ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE,
+                UiTokens.Shape.BUTTON, px(refreshFocused ? 2f : 1f));
+        if (refreshFocused) ring(c, px(rx), px(ry), px(rx + SRC_REFRESH_BTN_W), px(ry + SRC_REFRESH_BTN_H), UiTokens.Shape.BUTTON);
+        textCenterInBox(c, SettingsPage.SRC_REFRESH_ALL, px(rx + SRC_REFRESH_BTN_W / 2f), px(ry),
+                px(SRC_REFRESH_BTN_H), px(22f), UiTokens.Colors.TEXT_SECONDARY, false);
+
+        if (n == 0) {
+            textCenterInBox(c, SettingsPage.SRC_EMPTY, px(ROW_X + ROW_W / 2f),
+                    px(top + SRC_LIST_HEAD_H), px(SRC_ROW_H * 2f), px(24f), UiTokens.Colors.TEXT_MUTED, false);
+            return;
+        }
+        for (int i = 0; i < n; i++) {
+            SourceStore.Entry e = srcEntries.get(i);
+            float rowTop = top + SRC_LIST_HEAD_H + i * (SRC_ROW_H + SRC_ROW_GAP);
+            float x = ROW_X + SRC_LIST_PAD;
+            float w = ROW_W - SRC_LIST_PAD * 2f;
+            boolean focused = srcFocused(SettingsPage.SRC_ROW_SOURCE_BASE + i);
+            rect(c, px(x), px(rowTop), px(x + w), px(rowTop + SRC_ROW_H),
+                    focused ? UiTokens.Colors.BG_SELECTED : UiTokens.Colors.BG_ELEVATED, UiTokens.Shape.CARD);
+            strokeRect(c, px(x), px(rowTop), px(x + w), px(rowTop + SRC_ROW_H),
+                    focused ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_SUBTLE,
+                    UiTokens.Shape.CARD, px(focused ? 2f : 1f));
+            if (focused) ring(c, px(x), px(rowTop), px(x + w), px(rowTop + SRC_ROW_H), UiTokens.Shape.CARD);
+            textInBox(c, e.name, px(x + 24f), px(rowTop + 12f), px(36f), px(28f),
+                    UiTokens.Colors.TEXT_PRIMARY, true);
+            textInBox(c, SettingsPage.sourceMeta(currentSourceType(), e.builtin, e.deletable, e.id, srcTab == 1),
+                    px(x + 24f), px(rowTop + 48f), px(32f), px(24f), UiTokens.Colors.TEXT_TERTIARY, false);
+            String status = SettingsPage.sourceStatus(e.builtin, e.closable, e.enabled, e.isDefault);
+            int statusColor = e.enabled ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.TEXT_MUTED;
+            if (e.deletable) {
+                float dw = 104f, dh = 40f;
+                float dx = x + w - 24f - dw;
+                float dy = rowTop + (SRC_ROW_H - dh) / 2f;
+                boolean delFocused = srcFocused(srcDeleteRow(i));
+                rect(c, px(dx), px(dy), px(dx + dw), px(dy + dh),
+                        delFocused ? UiTokens.Colors.BG_SELECTED : UiTokens.Colors.BG_SURFACE, UiTokens.Shape.PILL);
+                strokeRect(c, px(dx), px(dy), px(dx + dw), px(dy + dh),
+                        delFocused ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_SUBTLE,
+                        UiTokens.Shape.PILL, px(delFocused ? 2f : 1f));
+                if (delFocused) ring(c, px(dx), px(dy), px(dx + dw), px(dy + dh), UiTokens.Shape.PILL);
+                textCenterInBox(c, SettingsPage.SRC_DELETE, px(dx + dw / 2f), px(dy), px(dh), px(22f),
+                        delFocused ? UiTokens.Colors.TEXT_PRIMARY : UiTokens.Colors.TEXT_SECONDARY, false);
+                textRightInBox(c, status, px(dx - 16f), px(rowTop), px(SRC_ROW_H), px(24f), statusColor, true);
             } else {
-                value = "查看";
+                textRightInBox(c, status, px(x + w - 24f), px(rowTop), px(SRC_ROW_H), px(24f), statusColor, true);
             }
         }
-        textInBox(c, title, px(ROW_X + 40f), px(top + 14f), px(36f), px(TEXT_BODY + 2f),
+    }
+
+    /* ---------------- 源管理弹窗绘制 ---------------- */
+
+    private static final float ADD_POP_X = 380f, ADD_POP_Y = 160f, ADD_POP_W = 1160f, ADD_POP_H = 760f;
+    private static final float QR_POP_X = 380f, QR_POP_Y = 170f, QR_POP_W = 1160f, QR_POP_H = 710f;
+
+    private void srcButton(Canvas c, String label, float bx, float by, float bw, float bh,
+            boolean primary, boolean cancelStyle, boolean focused) {
+        float radius = UiTokens.Shape.CARD;
+        rect(c, px(bx), px(by), px(bx + bw), px(by + bh),
+                primary ? UiTokens.Colors.BRAND_PRIMARY
+                        : (cancelStyle ? UiTokens.Colors.BG_INSET : UiTokens.Colors.BG_SURFACE_ALT), radius);
+        if (!primary) {
+            strokeRect(c, px(bx), px(by), px(bx + bw), px(by + bh), UiTokens.Colors.BORDER_OUTLINE, radius, px(1f));
+        }
+        if (focused) {
+            if (primary) whiteRing(c, px(bx), px(by), px(bx + bw), px(by + bh), radius);
+            else ring(c, px(bx), px(by), px(bx + bw), px(by + bh), radius);
+        }
+        textCenterInBox(c, label, px(bx + bw / 2f), px(by), px(bh), px(26f),
+                primary ? UiTokens.Colors.BG_BASE : UiTokens.Colors.TEXT_PRIMARY, true);
+    }
+
+    private void drawQrPaper(Canvas c, float paperLeft, float paperTop, float paperSize,
+            float qrSize, String emptyHint) {
+        rect(c, px(paperLeft), px(paperTop), px(paperLeft + paperSize), px(paperTop + paperSize),
+                UiTokens.Colors.QR_PAPER, UiTokens.Shape.CARD);
+        float qx = paperLeft + (paperSize - qrSize) / 2f;
+        float qy = paperTop + (paperSize - qrSize) / 2f;
+        if (hubQrCode == null) {
+            textCenterInBox(c, emptyHint, px(paperLeft + paperSize / 2f), px(paperTop), px(paperSize),
+                    px(22f), UiTokens.Colors.TEXT_MUTED, false);
+            return;
+        }
+        int n = hubQrCode.size();
+        float cell = px(qrSize) / n;
+        paintFill(0xFF0A0C11);
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                if (hubQrCode.get(x, y)) {
+                    c.drawRect(px(qx) + x * cell, px(qy) + y * cell,
+                            px(qx) + (x + 1) * cell + 0.6f, px(qy) + (y + 1) * cell + 0.6f, paint);
+                }
+            }
+        }
+    }
+
+    private void drawSrcAddPopup(Canvas c) {
+        drawOverlay(c);
+        float x = ADD_POP_X, y = ADD_POP_Y, w = ADD_POP_W, h = ADD_POP_H;
+        rect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BG_ELEVATED, UiTokens.Shape.SHEET);
+        strokeRect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.SHEET, px(1f));
+        textInBox(c, SettingsPage.SRC_ADD_TITLE, px(x + 48f), px(y + 28f), px(56f), px(TEXT_H1),
                 UiTokens.Colors.TEXT_PRIMARY, true);
-        textInBox(c, desc, px(ROW_X + 40f), px(top + 50f), px(32f), px(TEXT_BODY),
+        line(c, px(x + 48f), px(y + 108f), px(x + w - 48f), UiTokens.Colors.BORDER_OUTLINE, px(1f));
+
+        if (srcAddKeyOpen) {
+            drawSrcKeyboard(c, x, y, w, h);
+            return;
+        }
+
+        /* 类型 tab */
+        String[] tabLabels = {SettingsPage.SRC_TAB_MARKET, SettingsPage.SRC_TAB_LIVE, SettingsPage.SRC_TAB_MUSIC};
+        float[] tabWidths = {200f, 200f, 320f};
+        float tx = x + 48f;
+        float ty = y + 132f;
+        for (int i = 0; i < 3; i++) {
+            boolean selected = i < 2 && srcTab == i;
+            boolean disabled = i == 2;
+            boolean focused = i < 2 && srcAddFocus == SRC_ADD_FOCUS_TABS && srcTab == i;
+            int fill = disabled ? UiTokens.Colors.BG_INSET
+                    : (selected ? UiTokens.Colors.BG_SELECTED : UiTokens.Colors.BG_SURFACE);
+            int border = disabled ? UiTokens.Colors.BORDER_SUBTLE
+                    : (selected ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE);
+            rect(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f), fill, UiTokens.Shape.PILL);
+            strokeRect(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f), border, UiTokens.Shape.PILL,
+                    px(selected ? 2f : 1f));
+            if (focused) ring(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f), UiTokens.Shape.PILL);
+            textCenterInBox(c, tabLabels[i], px(tx + tabWidths[i] / 2f), px(ty), px(56f), px(24f),
+                    disabled ? UiTokens.Colors.TEXT_DISABLED
+                            : (selected ? UiTokens.Colors.TEXT_PRIMARY : UiTokens.Colors.TEXT_SECONDARY), selected);
+            tx += tabWidths[i] + 16f;
+        }
+
+        /* 源名称 */
+        textInBox(c, SettingsPage.SRC_ADD_NAME, px(x + 48f), px(y + 212f), px(32f), px(24f),
                 UiTokens.Colors.TEXT_SECONDARY, false);
-        textRightInBox(c, value, px(ROW_X + 1080f), px(top + 32f), px(32f), px(TEXT_BODY),
-                valueColor, true);
-        textCenterInBox(c, "›", px(ROW_X + 1136f), px(top + 32f), px(32f),
-                px(TEXT_H2), UiTokens.Colors.TEXT_MUTED, false);
+        boolean nameFocus = srcAddFocus == SRC_ADD_FOCUS_NAME;
+        float inX = x + 48f, inW = w - 96f;
+        rect(c, px(inX), px(y + 244f), px(inX + inW), px(y + 320f), UiTokens.Colors.BG_INPUT, UiTokens.Shape.CARD);
+        strokeRect(c, px(inX), px(y + 244f), px(inX + inW), px(y + 320f),
+                nameFocus ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_SUBTLE,
+                UiTokens.Shape.CARD, px(nameFocus ? 2f : 1f));
+        if (nameFocus) ring(c, px(inX), px(y + 244f), px(inX + inW), px(y + 320f), UiTokens.Shape.CARD);
+        if (srcAddName.isEmpty()) {
+            textInBox(c, SettingsPage.SRC_ADD_NAME_HINT, px(inX + 24f), px(y + 244f), px(76f), px(26f),
+                    UiTokens.Colors.TEXT_MUTED, false);
+        } else {
+            textInBox(c, srcAddName, px(inX + 24f), px(y + 244f), px(76f), px(28f),
+                    UiTokens.Colors.TEXT_PRIMARY, false);
+        }
+
+        /* 源地址 */
+        textInBox(c, SettingsPage.SRC_ADD_URL, px(x + 48f), px(y + 340f), px(32f), px(24f),
+                UiTokens.Colors.TEXT_SECONDARY, false);
+        boolean urlFocus = srcAddFocus == SRC_ADD_FOCUS_URL;
+        rect(c, px(inX), px(y + 372f), px(inX + inW), px(y + 456f),
+                urlFocus ? UiTokens.Colors.BG_FOCUS : UiTokens.Colors.BG_INPUT, UiTokens.Shape.CARD);
+        strokeRect(c, px(inX), px(y + 372f), px(inX + inW), px(y + 456f),
+                urlFocus ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_SUBTLE,
+                UiTokens.Shape.CARD, px(urlFocus ? 3f : 1f));
+        if (urlFocus) ring(c, px(inX), px(y + 372f), px(inX + inW), px(y + 456f), UiTokens.Shape.CARD);
+        textInBox(c, srcAddUrl, px(inX + 24f), px(y + 372f), px(84f), px(28f), UiTokens.Colors.TEXT_PRIMARY, false);
+        float badgeW = 176f, badgeH = 44f;
+        float badgeX = inX + inW - 20f - badgeW;
+        float badgeY = y + 372f + (84f - badgeH) / 2f;
+        rect(c, px(badgeX), px(badgeY), px(badgeX + badgeW), px(badgeY + badgeH),
+                UiTokens.Colors.BG_SURFACE_ALT, UiTokens.Shape.CARD);
+        strokeRect(c, px(badgeX), px(badgeY), px(badgeX + badgeW), px(badgeY + badgeH),
+                UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.CARD, px(1f));
+        textCenterInBox(c, SettingsPage.SRC_ADD_IME_BADGE, px(badgeX + badgeW / 2f), px(badgeY), px(badgeH),
+                px(20f), UiTokens.Colors.TEXT_TERTIARY, false);
+
+        /* 校验结果 */
+        boolean ok = srcAddValid;
+        int msgColor = ok ? UiTokens.Colors.STATUS_SUCCESS
+                : (srcAddMessage.startsWith("请填写") ? UiTokens.Colors.TEXT_TERTIARY : UiTokens.Colors.STATUS_ERROR);
+        textInBox(c, "● " + srcAddMessage, px(x + 48f), px(y + 476f), px(36f), px(24f), msgColor, false);
+        textInBox(c, SettingsPage.SRC_RISK, px(x + 48f), px(y + 522f), px(32f), px(22f),
+                UiTokens.Colors.TEXT_MUTED, false);
+
+        /* 底部按钮 */
+        float by = y + h - 40f - 80f;
+        srcButton(c, SettingsPage.SRC_ADD_QR, x + 48f, by, 300f, 80f, false, false,
+                srcAddFocus == SRC_ADD_FOCUS_QR);
+        srcButton(c, SettingsPage.SRC_ADD_CANCEL, x + w - 48f - 280f - 20f - 200f, by, 200f, 80f, false, true,
+                srcAddFocus == SRC_ADD_FOCUS_CANCEL);
+        srcButton(c, SettingsPage.SRC_ADD_CONFIRM, x + w - 48f - 280f, by, 280f, 80f, true, false,
+                srcAddFocus == SRC_ADD_FOCUS_CONFIRM);
+        textInBox(c, "方向键选择 · OK 确认 · Back 关闭", px(x + 48f), px(y + h - 36f), px(28f), px(20f),
+                UiTokens.Colors.TEXT_MUTED, false);
+    }
+
+    private void drawSrcKeyboard(Canvas c, float x, float y, float w, float h) {
+        String[][] rows = SettingsPage.keyRows(srcAddKeyUrl);
+        String value = srcAddKeyUrl ? srcAddUrl : srcAddName;
+        textInBox(c, srcAddKeyUrl ? "输入源地址" : "输入源名称", px(x + 48f), px(y + 128f), px(40f), px(26f),
+                UiTokens.Colors.TEXT_SECONDARY, false);
+        rect(c, px(x + 48f), px(y + 172f), px(x + w - 48f), px(y + 256f), UiTokens.Colors.BG_FOCUS, UiTokens.Shape.CARD);
+        strokeRect(c, px(x + 48f), px(y + 172f), px(x + w - 48f), px(y + 256f), UiTokens.Colors.BRAND_PRIMARY,
+                UiTokens.Shape.CARD, px(3f));
+        textInBox(c, value + "▏", px(x + 72f), px(y + 172f), px(84f), px(30f), UiTokens.Colors.TEXT_PRIMARY, false);
+
+        float kx = x + 48f;
+        float ky = y + 276f;
+        float keyH = 72f, gap = 10f;
+        float fullW = w - 96f;
+        int index = 0;
+        for (int r = 0; r < rows.length; r++) {
+            int cols = rows[r].length;
+            float keyW = (fullW - (cols - 1) * gap) / cols;
+            for (int cidx = 0; cidx < cols; cidx++) {
+                String label = rows[r][cidx];
+                float bx = kx + cidx * (keyW + gap);
+                float by = ky + r * (keyH + gap);
+                boolean focused = srcAddKeyFocus == index;
+                boolean action = SettingsPage.KEY_DONE.equals(label) || SettingsPage.KEY_DEL.equals(label)
+                        || SettingsPage.KEY_CLEAR.equals(label);
+                rect(c, px(bx), px(by), px(bx + keyW), px(by + keyH),
+                        focused ? UiTokens.Colors.BG_SELECTED : (action ? UiTokens.Colors.BG_SURFACE_ALT : UiTokens.Colors.BG_SURFACE),
+                        UiTokens.Shape.CARD);
+                strokeRect(c, px(bx), px(by), px(bx + keyW), px(by + keyH),
+                        focused ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_SUBTLE,
+                        UiTokens.Shape.CARD, px(focused ? 2f : 1f));
+                if (focused) ring(c, px(bx), px(by), px(bx + keyW), px(by + keyH), UiTokens.Shape.CARD);
+                String shown = SettingsPage.KEY_SPACE.equals(label) ? "空格" : label;
+                textCenterInBox(c, shown, px(bx + keyW / 2f), px(by), px(keyH), px(24f),
+                        focused ? UiTokens.Colors.TEXT_PRIMARY
+                                : (action ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.TEXT_SECONDARY), focused);
+                index++;
+            }
+        }
+        textInBox(c, "方向键选择 · OK 输入 · Back 收起键盘", px(x + 48f), px(y + h - 36f), px(28f), px(20f),
+                UiTokens.Colors.TEXT_MUTED, false);
+    }
+
+    private void drawSrcQrPopup(Canvas c) {
+        drawOverlay(c);
+        float x = QR_POP_X, y = QR_POP_Y, w = QR_POP_W, h = QR_POP_H;
+        rect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BG_ELEVATED, UiTokens.Shape.SHEET);
+        strokeRect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.SHEET, px(1f));
+
+        float paper = 240f;
+        drawQrPaper(c, x + 48f, y + 64f, paper, 150f, "准备中…");
+        textCenterInBox(c, "用手机扫一扫", px(x + 48f + paper / 2f), px(y + 64f + paper + 12f), px(36f),
+                px(24f), UiTokens.Colors.TEXT_PRIMARY, true);
+        textCenterInBox(c, "同一张设备码", px(x + 48f + paper / 2f), px(y + 64f + paper + 48f), px(32f),
+                px(20f), UiTokens.Colors.TEXT_TERTIARY, false);
+
+        float rx = x + 48f + paper + 40f;
+        float rw = x + w - 48f - rx;
+        textInBox(c, SettingsPage.SRC_QR_TITLE, px(rx), px(y + 48f), px(44f), px(32f),
+                UiTokens.Colors.TEXT_PRIMARY, true);
+        textInBox(c, "打开手机浏览器扫码，在源配置页添加后自动回传", px(rx), px(y + 98f), px(32f), px(22f),
+                UiTokens.Colors.TEXT_TERTIARY, false);
+        rect(c, px(rx), px(y + 140f), px(rx + rw), px(y + 320f), UiTokens.Colors.BG_SURFACE, UiTokens.Shape.CARD);
+        strokeRect(c, px(rx), px(y + 140f), px(rx + rw), px(y + 320f), UiTokens.Colors.BORDER_OUTLINE,
+                UiTokens.Shape.CARD, px(1f));
+        String[] steps = {"① 扫码打开手机通用入口", "② 选择「源配置」→「添加源」", "③ 填好名称与 HTTPS 地址保存，结果自动回传电视"};
+        for (int i = 0; i < steps.length; i++) {
+            textInBox(c, steps[i], px(rx + 24f), px(y + 160f + i * 48f), px(40f), px(24f),
+                    UiTokens.Colors.TEXT_SECONDARY, false);
+        }
+        textInBox(c, "扫码回传结果", px(rx), px(y + 344f), px(32f), px(22f),
+                UiTokens.Colors.TEXT_TERTIARY, false);
+        rect(c, px(rx), px(y + 376f), px(rx + rw), px(y + 440f), UiTokens.Colors.BG_INPUT, UiTokens.Shape.CARD);
+        strokeRect(c, px(rx), px(y + 376f), px(rx + rw), px(y + 440f), UiTokens.Colors.BORDER_SUBTLE,
+                UiTokens.Shape.CARD, px(1f));
+        String resultText = srcQrName.isEmpty() ? srcQrMessage : (srcQrName + "  ·  " + srcQrUrl);
+        textInBox(c, resultText, px(rx + 20f), px(y + 376f), px(64f), px(22f),
+                srcQrName.isEmpty() ? UiTokens.Colors.TEXT_TERTIARY : UiTokens.Colors.TEXT_PRIMARY, false);
+        boolean done = !srcQrName.isEmpty();
+        String status = done ? SettingsPage.SRC_QR_DONE
+                : (hubConnected ? "手机已连接 · 等待回传" : "等待手机扫码连接");
+        textInBox(c, "● " + status, px(rx), px(y + 460f), px(36f), px(24f),
+                done ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.TEXT_TERTIARY, false);
+
+        float by = y + h - 40f - 76f;
+        srcButton(c, SettingsPage.SRC_ADD_CANCEL, x + w - 48f - 260f - 20f - 220f, by, 220f, 76f, false, true,
+                srcQrFocus == 0);
+        srcButton(c, SettingsPage.SRC_ADD_CONFIRM, x + w - 48f - 260f, by, 260f, 76f, true, false, srcQrFocus == 1);
+    }
+
+    private void drawPhoneHubPopup(Canvas c) {
+        drawOverlay(c);
+        float x = QR_POP_X, y = QR_POP_Y, w = QR_POP_W, h = QR_POP_H;
+        rect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BG_ELEVATED, UiTokens.Shape.SHEET);
+        strokeRect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.SHEET, px(1f));
+
+        float paper = 240f;
+        drawQrPaper(c, x + 48f, y + 64f, paper, 150f, "准备中…");
+        textCenterInBox(c, "用手机扫一扫", px(x + 48f + paper / 2f), px(y + 64f + paper + 12f), px(36f),
+                px(24f), UiTokens.Colors.TEXT_PRIMARY, true);
+        textCenterInBox(c, "同一张设备码", px(x + 48f + paper / 2f), px(y + 64f + paper + 48f), px(32f),
+                px(20f), UiTokens.Colors.TEXT_TERTIARY, false);
+
+        float rx = x + 48f + paper + 40f;
+        float rw = x + w - 48f - rx;
+        textInBox(c, SettingsPage.SRC_HUB_TITLE, px(rx), px(y + 44f), px(52f), px(40f),
+                UiTokens.Colors.TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.SRC_HUB_SUB, px(rx), px(y + 98f), px(32f), px(22f),
+                UiTokens.Colors.TEXT_TERTIARY, false);
+        rect(c, px(rx), px(y + 140f), px(rx + rw), px(y + 320f), UiTokens.Colors.BG_SURFACE, UiTokens.Shape.CARD);
+        strokeRect(c, px(rx), px(y + 140f), px(rx + rw), px(y + 320f), UiTokens.Colors.BORDER_OUTLINE,
+                UiTokens.Shape.CARD, px(1f));
+        String[] steps = {"① 源配置：添加 / 启停 / 删除市场源与直播源", "② 手机手柄：横屏手柄页，按键与摇杆直接注入",
+                "③ 调试模式：后续开放按键诊断与日志"};
+        for (int i = 0; i < steps.length; i++) {
+            textInBox(c, steps[i], px(rx + 24f), px(y + 160f + i * 48f), px(40f), px(24f),
+                    UiTokens.Colors.TEXT_SECONDARY, false);
+        }
+        rect(c, px(rx), px(y + 360f), px(rx + rw), px(y + 424f), UiTokens.Colors.BG_INPUT, UiTokens.Shape.CARD);
+        strokeRect(c, px(rx), px(y + 360f), px(rx + rw), px(y + 424f),
+                hubConnected ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.BORDER_SUBTLE,
+                UiTokens.Shape.CARD, px(1f));
+        String text = hubConnected ? SettingsPage.SRC_HUB_CONNECTED
+                : "● " + (hubStatus.isEmpty() ? "等待手机扫码连接" : hubStatus);
+        textInBox(c, text, px(rx + 20f), px(y + 360f), px(64f), px(24f),
+                hubConnected ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.TEXT_TERTIARY, false);
+
+        float by = y + h - 40f - 76f;
+        srcButton(c, SettingsPage.SRC_HUB_CLOSE, x + w - 48f - 260f - 20f - 220f, by, 220f, 76f, false, true,
+                phoneHubFocus == 0);
+        srcButton(c, SettingsPage.SRC_HUB_PAD, x + w - 48f - 260f, by, 260f, 76f, true, false, phoneHubFocus == 1);
     }
 
     private void drawRowFrame(Canvas c, float top, float h, boolean focused) {

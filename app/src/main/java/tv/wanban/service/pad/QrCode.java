@@ -28,9 +28,10 @@ public final class QrCode {
         this.function = new boolean[size * size];
     }
 
-    int size() { return size; }
+    /** 矩阵边长（模块数），供设置页二维码弹窗等外部绘制使用。 */
+    public int size() { return size; }
 
-    boolean get(int x, int y) {
+    public boolean get(int x, int y) {
         return x >= 0 && y >= 0 && x < size && y < size && modules[y * size + x];
     }
 

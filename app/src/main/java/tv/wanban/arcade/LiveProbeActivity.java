@@ -453,6 +453,13 @@ public final class LiveProbeActivity extends Activity {
                 if (!parsed.isEmpty()) runOnUiThread(() -> applyChannels(parsed, true));
             }
             String source = resolveSource();
+            if (source == null || source.isEmpty()) {
+                loading = false;
+                runOnUiThread(() -> {
+                    if (channels.isEmpty()) setStatus("未启用直播源 · 请在设置 › 源管理开启", true);
+                });
+                return;
+            }
             String text = fetchSourceText(source);
             if (text == null) {
                 loading = false;
@@ -475,8 +482,19 @@ public final class LiveProbeActivity extends Activity {
         });
     }
 
-    /** 远程清单 v2 的 source 优先；清单不可用/不合法时回落到内置默认源。 */
-    private static String resolveSource() {
+    /** 远程清单 v2 的 source 优先；清单不可用/不合法时回落到内置默认源。用户默认的自定义直播源优先（D-061）。 */
+    private String resolveSource() {
+        try {
+            tv.wanban.service.market.SourceStore store =
+                    tv.wanban.service.market.SourceStore.get(this);
+            if (store != null) {
+                String custom = store.customLiveDefaultUrl();
+                if (custom != null && !custom.isEmpty()) return custom;
+                if (!store.hasEnabledLive()) return "";
+            }
+        } catch (RuntimeException ignored) {
+            /* 源存储不可用时继续走内置链路 */
+        }
         String manifest = fetchText(LiveProbeConfig.MANIFEST_URL, MAX_MANIFEST_BYTES);
         if (manifest == null) manifest = fetchText(LiveProbeConfig.PROXY_URL, MAX_MANIFEST_BYTES);
         if (manifest != null) {

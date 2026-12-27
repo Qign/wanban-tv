@@ -75,9 +75,9 @@ public final class AppLibrary {
     private final File filesDir;
     private final tv.wanban.service.market.AppArtwork artwork;
     private final File marketDir;
-    private final File cacheFile;
+    private volatile File cacheFile;
     private final File checkFile;
-    private final MarketSources.Source source;
+    private volatile MarketSources.Source source;
     private final Handler main;
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
@@ -126,11 +126,19 @@ public final class AppLibrary {
         this.source = sources.appSource();
         this.cacheFile = source == null ? null : new File(marketDir, source.id + ".json");
         if (source == null) return;
+        loadIndexFromSource();
+    }
+
+    /** 后台读缓存 + 拉远端；构造时与切换默认源后复用同一段逻辑。 */
+    private void loadIndexFromSource() {
+        final MarketSources.Source src = this.source;
+        final File cache = this.cacheFile;
+        if (src == null || cache == null) return;
         /* 0.5.2.8：市场清单读盘与 JSON 解析放后台线程，主线程只提交解析好的结果；
          * 缓存先于远端提交，远端拿到后再覆盖，避免旧缓存盖新数据。 */
         pool.execute(new Runnable() {
             @Override public void run() {
-                String text = source.isAsset() ? readAsset(source.assetPath()) : readText(cacheFile);
+                String text = src.isAsset() ? readAsset(src.assetPath()) : readText(cache);
                 final SourceIndex parsed = text == null ? null : parseIndex(text);
                 final String cachedText = text;
                 if (parsed != null) {
@@ -138,9 +146,29 @@ public final class AppLibrary {
                         @Override public void run() { applyIndex(parsed, cachedText, true); }
                     });
                 }
-                if (source.isRemote()) refreshRemote();
+                if (src.isRemote()) refreshRemote();
             }
         });
+    }
+
+    /**
+     * D-061：设置页 / 手机 H5 切换默认市场源后，让市场库跟随新的默认源重新拉清单。
+     * 已安装小应用记录不动，仅清空市场索引并重新从缓存 + 远端载入。
+     */
+    public synchronized void syncDefaultSource() {
+        MarketSources sources = MarketSources.load(this.context);
+        MarketSources.Source next = sources.appSource();
+        if (next == null) return;
+        MarketSources.Source current = this.source;
+        if (current != null && current.id.equals(next.id) && current.manifest.equals(next.manifest)
+                && (cacheFile != null)) return;
+        this.source = next;
+        this.cacheFile = new File(marketDir, next.id + ".json");
+        lastIndexText = "";
+        lastRemoteText = "";
+        entries.clear();
+        main.post(new Runnable() { @Override public void run() { refresh(); } });
+        loadIndexFromSource();
     }
 
     public void setTarget(View view) { this.target = view; }

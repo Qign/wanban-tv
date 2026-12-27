@@ -42,8 +42,8 @@ public final class SettingsPage {
 
     public static final String CATEGORY_GENERAL_TITLE = "通用与操作";
     public static final String CATEGORY_GENERAL_DESC = "音效 · 按键调试 · 详情入口 · 手柄";
-    public static final String CATEGORY_SOURCES_TITLE = "市场源管理";
-    public static final String CATEGORY_SOURCES_DESC = "刷新小应用更新 · 启用与排序";
+    public static final String CATEGORY_SOURCES_TITLE = "源管理";
+    public static final String CATEGORY_SOURCES_DESC = "市场源 · 直播源 · 音乐源";
     public static final String CATEGORY_UPDATE_TITLE = "版本与更新";
     public static final String CATEGORY_UPDATE_DESC = "版本号 · 检查 / 下载 / 安装";
     public static final String CATEGORY_PLUGINS_TITLE = "扩展与插件";
@@ -348,6 +348,150 @@ public final class SettingsPage {
         if (!checked) return UPDATE_MINI_UNCHECKED;
         if (failed) return UPDATE_MINI_FAILED;
         return updates > 0 ? "可更新 " + updates : UPDATE_MINI_LATEST;
+    }
+
+    /* ---------------- 源管理页（v2 源管理：市场源 / 直播源 / 音乐源） ---------------- */
+
+    public static final String SRC_TAB_MARKET = "市场源";
+    public static final String SRC_TAB_LIVE = "直播源";
+    public static final String SRC_TAB_MUSIC = "音乐源 · 即将支持";
+    public static final String SRC_SUMMARY_MARKET = "已启用市场源";
+    public static final String SRC_SUMMARY_LIVE = "已启用直播源";
+    public static final String SRC_COUNT_SUFFIX = " 个源";
+    public static final String SRC_ADD_LABEL = "＋ 添加源";
+    public static final String SRC_REFRESH_ALL = "刷新全部";
+    public static final String SRC_LIST_MARKET = "已配置源";
+    public static final String SRC_LIST_LIVE = "直播源列表";
+    public static final String SRC_DELETE = "删除";
+    public static final String SRC_EMPTY = "还没有自定义源，点「＋ 添加源」开始";
+    public static final String SRC_RISK = "建议使用可靠的市场源、直播源，来源由你自行判断";
+    public static final String SRC_ADD_TITLE = "添加源";
+    public static final String SRC_ADD_NAME = "源名称";
+    public static final String SRC_ADD_URL = "源地址";
+    public static final String SRC_ADD_QR = "扫码输入";
+    public static final String SRC_ADD_CANCEL = "取消";
+    public static final String SRC_ADD_CONFIRM = "确认添加";
+    public static final String SRC_ADD_IME_BADGE = "屏幕键盘";
+    public static final String SRC_ADD_NAME_HINT = "给这个源起个名字";
+    public static final String SRC_ADD_URL_HINT = "https://…/index.json 或 .m3u";
+    public static final String SRC_QR_TITLE = "手机端一次配齐";
+    public static final String SRC_QR_SUB = "用手机扫一扫 · 同一张设备码";
+    public static final String SRC_QR_WAIT = "等待手机回传…";
+    public static final String SRC_QR_DONE = "校验通过 · 已回传电视";
+    public static final String SRC_HUB_TITLE = "扫码连接手机 · 通用入口";
+    public static final String SRC_HUB_SUB = "一个二维码覆盖源配置、手机手柄与后续调试模式";
+    public static final String SRC_HUB_CLOSE = "关闭";
+    public static final String SRC_HUB_PAD = "进入手柄";
+    public static final String SRC_HUB_CONNECTED = "● 已连接 · 1P · 手机控制端";
+
+    /** 源管理页右栏焦点行编号（相对 focusOfRow）。 */
+    public static final int SRC_ROW_TAB_MARKET = 0;
+    public static final int SRC_ROW_TAB_LIVE = 1;
+    public static final int SRC_ROW_ADD = 2;
+    public static final int SRC_ROW_REFRESH = 3;
+    public static final int SRC_ROW_SOURCE_BASE = 4;
+
+    /** 源管理页右栏可聚焦项数：tab×2 + 添加源 + 刷新全部 + 源行 + 自定义源删除按钮。 */
+    public static int sourceRowCount(int sourceCount, int deleteCount) {
+        return SRC_ROW_SOURCE_BASE + Math.max(0, sourceCount) + Math.max(0, deleteCount);
+    }
+
+    /** 源行状态文字（设计稿口径：已启用 · 默认 · 不可关闭 / 已启用 · 可关闭 / 已停用）。 */
+    public static String sourceStatus(boolean builtin, boolean closable, boolean enabled, boolean isDefault) {
+        if (!enabled) return "已停用";
+        if (isDefault) return closable ? "已启用 · 默认" : "已启用 · 默认 · 不可关闭";
+        return closable ? "已启用 · 可关闭" : "已启用";
+    }
+
+    /** 源行 meta 说明。 */
+    public static String sourceMeta(String type, boolean builtin, boolean deletable, String id, boolean live) {
+        if (live) {
+            return builtin ? "直播源 · 央视 / 地方 · 随 App 下发"
+                    : "直播源 · 自定义 m3u · 可关闭 · 可删除";
+        }
+        if (!builtin) return "用户添加 · 可关闭 · 可删除";
+        if (SourceStoreIds.BUILTIN_APPS.equals(id)) return "内置集成 · wanban-apps · 随 App 下发";
+        return "内置 · " + id + " · 可关闭";
+    }
+
+    /** 仅用于文案拼装，避免 settings 包直接依赖 store 实现细节。 */
+    public static final class SourceStoreIds {
+        public static final String BUILTIN_APPS = "wanban-apps";
+        public static final String BUILTIN_FC = "fc-rom";
+        public static final String BUILTIN_LIVE = "builtin-live";
+    }
+
+    /* ---------------- 源管理「添加源」屏幕键盘（TV 无系统输入法时的自绘键盘） ---------------- */
+
+    public static final String KEY_DONE = "完成";
+    public static final String KEY_DEL = "⌫";
+    public static final String KEY_CLEAR = "清空";
+    public static final String KEY_SPACE = "空格";
+
+    public static final String[][] KEY_NAME_ROWS = {
+            {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"},
+            {"K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"},
+            {"U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3"},
+            {"4", "5", "6", "7", "8", "9", "-", "_", ".", KEY_SPACE},
+            {KEY_CLEAR, KEY_DEL, KEY_DONE},
+    };
+
+    public static final String[][] KEY_URL_ROWS = {
+            {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"},
+            {"k", "l", "m", "n", "o", "p", "q", "r", "s", "t"},
+            {"u", "v", "w", "x", "y", "z", "0", "1", "2", "3"},
+            {"4", "5", "6", "7", "8", "9", ":", "/", ".", "-"},
+            {"_", "?", "=", "&", "%", "#", "~", KEY_CLEAR, KEY_DEL, KEY_DONE},
+    };
+
+    public static String[][] keyRows(boolean url) { return url ? KEY_URL_ROWS : KEY_NAME_ROWS; }
+
+    public static int keyCount(boolean url) {
+        int n = 0;
+        for (String[] row : keyRows(url)) n += row.length;
+        return n;
+    }
+
+    /** 键盘第 index 个键的显示文字；"空格" 显示为空格符号。 */
+    public static String keyLabel(boolean url, int index) {
+        if (index < 0) return "";
+        int cursor = 0;
+        for (String[] row : keyRows(url)) {
+            for (String key : row) {
+                if (cursor == index) return KEY_SPACE.equals(key) ? "空格" : key;
+                cursor++;
+            }
+        }
+        return "";
+    }
+
+    /** 键盘方向键移动：按行列寻址，目标行较短时落到该行末键。 */
+    public static int moveKey(boolean url, int index, int dx, int dy) {
+        String[][] rows = keyRows(url);
+        int total = keyCount(url);
+        if (index < 0 || index >= total) return 0;
+        int row = 0, col = 0, cursor = 0;
+        for (int r = 0; r < rows.length; r++) {
+            if (index < cursor + rows[r].length) { row = r; col = index - cursor; break; }
+            cursor += rows[r].length;
+        }
+        int nextRow = Math.max(0, Math.min(rows.length - 1, row + dy));
+        int nextCol = Math.max(0, Math.min(rows[nextRow].length - 1, col + dx));
+        int nextCursor = 0;
+        for (int r = 0; r < nextRow; r++) nextCursor += rows[r].length;
+        return nextCursor + nextCol;
+    }
+
+    /** 按下键盘键后得到的新文本；功能键（清空 / 删除 / 完成）分别清空、退格、保持不变。 */
+    public static String applyKey(String text, String key, int maxLen) {
+        String current = text == null ? "" : text;
+        if (key == null || key.isEmpty()) return current;
+        if (KEY_CLEAR.equals(key)) return "";
+        if (KEY_DEL.equals(key)) return current.isEmpty() ? "" : current.substring(0, current.length() - 1);
+        if (KEY_DONE.equals(key)) return current;
+        String insert = KEY_SPACE.equals(key) ? " " : key;
+        if (current.length() + insert.length() > maxLen) return current;
+        return current + insert;
     }
 
     /* ---------------- 市场源管理「上次刷新」格式 ---------------- */

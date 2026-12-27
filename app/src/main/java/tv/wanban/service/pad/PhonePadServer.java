@@ -69,6 +69,12 @@ public final class PhonePadServer {
          * @param repeatCount 长按重复计数，首次按下为 0；前端只有布尔量，重复时给 1
          */
         void onPhonePadKeyboard(int keyCode, boolean down, int repeatCount);
+
+        /**
+         * 源配置通道（D-061）：手机 H5 发来的 {@code type:hub} 报文，供设置页扫码弹窗同步回传结果。
+         * 默认空实现，旧监听者无需改动。
+         */
+        default void onPhonePadHub(String json) { }
     }
 
     /**
@@ -84,6 +90,8 @@ public final class PhonePadServer {
 
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static final String PAGE_ASSET = "www/handheld.html";
+    /** 手机端竖屏通用入口页（源配置 / 手柄 / 调试），不改旧手柄页。 */
+    private static final String HUB_ASSET = "www/hub.html";
 
     /*
      * v0.3.0.5：两种断开原因。都会先以文本帧推一条 bye，再补 WebSocket close 帧，
@@ -133,7 +141,17 @@ public final class PhonePadServer {
 
     public String url() { return url; }
 
+    /** 同一会话的通用入口地址（/hub）：一个二维码覆盖源配置、手机手柄与后续调试模式。 */
+    public String hubUrl() {
+        String current = url;
+        if (current == null || current.isEmpty()) return "";
+        return current.replace("/handheld?", "/hub?");
+    }
+
     boolean running() { return running; }
+
+    /** 服务是否已绑定端口（设置页按需拉起扫码弹窗时判断）。 */
+    public boolean isRunning() { return running; }
 
     String error() { return error; }
 
@@ -487,6 +505,8 @@ public final class PhonePadServer {
                 pump(client, in, out);
             } else if ("/".equals(path) || "/handheld".equals(path)) {
                 servePage(out);
+            } else if ("/hub".equals(path)) {
+                serveHubPage(out);
             } else {
                 writeResponse(out, 404, "text/plain; charset=utf-8", "not found".getBytes("UTF-8"));
             }
@@ -543,6 +563,14 @@ public final class PhonePadServer {
             }
         }
         writeResponse(out, 200, "text/html; charset=utf-8", page);
+    }
+
+    private void serveHubPage(OutputStream out) throws IOException {
+        try {
+            writeResponse(out, 200, "text/html; charset=utf-8", readAsset(HUB_ASSET));
+        } catch (IOException e) {
+            writeResponse(out, 404, "text/plain; charset=utf-8", "hub page missing".getBytes("UTF-8"));
+        }
     }
 
     private byte[] readAsset(String name) throws IOException {
@@ -707,6 +735,14 @@ public final class PhonePadServer {
                 if (code <= 0) return;
                 boolean down = !"up".equalsIgnoreCase(field(text, "action"));
                 listener.onPhonePadKeyboard(code, down, repeatCountOf(field(text, "repeat")));
+                return;
+            }
+            case "hub": {
+                /* D-061 源配置通道：手机竖屏页读写自定义市场源 / 直播源，结果同时回传设置页扫码弹窗。 */
+                if (!link.connected()) return;
+                String reply = tv.wanban.service.market.SourceHub.handle(context, text);
+                send(out, reply);
+                listener.onPhonePadHub(text);
                 return;
             }
             default:

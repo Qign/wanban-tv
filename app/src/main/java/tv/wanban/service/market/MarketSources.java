@@ -97,11 +97,17 @@ public final class MarketSources {
     }
 
     public Source appSource() {
+        for (Source source : sources) {
+            if (source.isAppSource() && source.enabled && source.isDefault) return source;
+        }
         for (Source source : sources) if (source.isAppSource() && source.enabled) return source;
         return null;
     }
 
     public Source fcSource() {
+        for (Source source : sources) {
+            if (source.isFcSource() && source.enabled && source.isDefault) return source;
+        }
         for (Source source : sources) if (source.isFcSource() && source.enabled) return source;
         return null;
     }
@@ -113,10 +119,12 @@ public final class MarketSources {
     }
 
     private static MarketSources cached;
+    /** 资产内的内置源（不合并用户自定义源），供 {@link SourceStore} 与 {@link #load} 共用。 */
+    private static MarketSources builtin;
 
-    /** Reads the bundled registry once per process; never throws (an absent/corrupt file yields an empty list). */
-    public static synchronized MarketSources load(Context context) {
-        if (cached != null) return cached;
+    /** 只读 assets/market/sources.json 的内置源清单（不合并自定义源，不会与 SourceStore 递归）。 */
+    public static synchronized MarketSources builtinSources(Context context) {
+        if (builtin != null) return builtin;
         try {
             InputStream in = context.getAssets().open(ASSET_PATH);
             try {
@@ -124,13 +132,55 @@ public final class MarketSources {
                 byte[] buffer = new byte[4096];
                 int got;
                 while ((got = in.read(buffer)) > 0) out.write(buffer, 0, got);
-                cached = parse(new String(out.toByteArray(), StandardCharsets.UTF_8), new ArrayList<String>());
+                builtin = parse(new String(out.toByteArray(), StandardCharsets.UTF_8), new ArrayList<String>());
             } finally {
                 in.close();
             }
         } catch (Exception error) {
             Log.e(TAG, "sources.json unreadable: " + error);
-            cached = new MarketSources(new ArrayList<Source>());
+            builtin = new MarketSources(new ArrayList<Source>());
+        }
+        return builtin;
+    }
+
+    /** 自定义源变更后丢弃合并缓存，下次 {@link #load} 重新合并。 */
+    public static synchronized void invalidate() {
+        cached = null;
+    }
+
+    /**
+     * Reads the bundled registry merged with user custom market sources (D-061); never throws
+     * (an absent/corrupt file yields an empty list).
+     */
+    public static synchronized MarketSources load(Context context) {
+        if (cached != null) return cached;
+        MarketSources base = builtinSources(context);
+        SourceStore store = null;
+        try {
+            store = context == null ? null : SourceStore.get(context);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "source store unavailable: " + error);
+        }
+        if (store == null) {
+            cached = base;
+            return cached;
+        }
+        try {
+            List<Source> out = new ArrayList<Source>();
+            for (SourceStore.Entry e : store.list(SourceRules.TYPE_MARKET)) {
+                Source s = base.byId(e.id);
+                if (s != null) {
+                    out.add(new Source(s.id, s.name, s.schema, s.manifest,
+                            e.isDefault, e.enabled, s.devOnly, s.tabs));
+                } else {
+                    out.add(new Source(e.id, e.name, SCHEMA_APPS, e.url,
+                            e.isDefault, e.enabled, false, null));
+                }
+            }
+            cached = new MarketSources(out);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "source merge failed: " + error);
+            cached = base;
         }
         return cached;
     }
