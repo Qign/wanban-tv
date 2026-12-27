@@ -17,6 +17,9 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.VideoView;
@@ -46,8 +49,9 @@ import tv.wanban.service.nes.NesLog;
 /**
  * 直播播放页（v0.5.3.4：直播源改为 m3u 节目单 + OK 弹出节目单手动选台）。
  *
- * <p>只从分发仓库 {@code wanban-apps/live-probe.json}（v2）取 m3u 源地址（内置兜底），本地解析 m3u 并按
- * group-title 分组，系统 {@link VideoView} 全屏播放。宿主代码与资源不包含任何 m3u8 流地址。
+ * <p>只从分发仓库 {@code wanban-apps/live-probe.json}（v2）取节目单地址（内置兜底），本地解析后按分组展示；
+ * http(s) 的 .m3u8/.mp4 走系统 {@link VideoView}，{@code webview://} 网页源按需创建系统 {@link WebView} 承载。
+ * 宿主代码与资源不包含任何播放流地址或网页频道地址。
  * 列表关闭时 ↑↓/←→ 换台、OK 打开节目单、Back 返回大厅；节目单为左分组 / 右频道双栏：
  * 左栏 ↑↓ 切分组、OK 或 → 进入右栏，右栏 ↑↓ 选频道、OK 确认换台、← 回左栏，Back 关闭；
  * 底部状态 / 操作说明首次进入显示 5 秒后自动隐藏（失败提示保留到下次操作）；
@@ -64,7 +68,10 @@ public final class LiveProbeActivity extends Activity {
     private static final String PREFS = "live";
     private static final String PREF_LAST_ID = "last_channel_id";
 
+    private FrameLayout root;
     private VideoView video;
+    private WebView web;
+    private boolean webMode;
     private TextView status;
     private TextView clock;
     private ChannelListPanel panel;
@@ -110,7 +117,7 @@ public final class LiveProbeActivity extends Activity {
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(UiTokens.Colors.BG_BASE);
         video = new VideoView(this);
         root.addView(video, new FrameLayout.LayoutParams(
@@ -155,15 +162,16 @@ public final class LiveProbeActivity extends Activity {
             mp.setVolume(1f, 1f);
             // 不能再调 playCurrent/setVideoPath：VideoView 内部在 onPrepared 回调返回后
             // 会接着调 mMediaPlayer.getVideoWidth()，重建播放器会让该调用抛 IllegalStateException。
-            if (!listOpen) setStatus(statusLine("播放中"));
+            if (!listOpen && !webMode) setStatus(statusLine("播放中"));
         });
         video.setOnErrorListener((mp, what, extra) -> {
+            if (webMode) return true;
             if (!listOpen) setStatus(statusLine("播放失败 · OK 重试 · ↑↓ 换台"), true);
             Log.w(TAG, "VideoView error what=" + what + " extra=" + extra + " url=" + currentUrl());
             return true;
         });
         video.setOnInfoListener((mp, what, extra) -> {
-            if (listOpen) return false;
+            if (listOpen || webMode) return false;
             if (what == android.media.MediaPlayer.MEDIA_INFO_BUFFERING_START) setStatus(statusLine("缓冲中…"));
             else if (what == android.media.MediaPlayer.MEDIA_INFO_BUFFERING_END) setStatus(statusLine("播放中"));
             return false;
@@ -246,6 +254,11 @@ public final class LiveProbeActivity extends Activity {
         main.removeCallbacks(tickClock);
         pool.shutdownNow();
         if (video != null) video.stopPlayback();
+        if (web != null) {
+            web.stopLoading();
+            web.destroy();
+            web = null;
+        }
         releaseAudioFocus();
         super.onDestroy();
     }
@@ -319,6 +332,11 @@ public final class LiveProbeActivity extends Activity {
         LiveProbeConfig.Channel ch = channels.get(index);
         if (prefs != null) prefs.edit().putString(PREF_LAST_ID, ch.id).apply();
         setStatus(statusLine(verb));
+        if (ch.web) {
+            playWeb(ch.url);
+            return;
+        }
+        showVideo();
         try {
             video.setVideoPath(ch.url);
             video.start();
@@ -326,6 +344,66 @@ public final class LiveProbeActivity extends Activity {
             Log.w(TAG, "play failed url=" + ch.url + ": " + error);
             setStatus("播放启动失败：" + error.getMessage() + " · OK 重试 · Back 返回大厅", true);
         }
+    }
+
+    /** 网页频道：按需创建系统 WebView（选到该类频道才初始化，不预热），插在视频层之上、状态/节目单之下。 */
+    private void playWeb(String url) {
+        webMode = true;
+        if (web == null) {
+            WebView view = new WebView(this);
+            WebSettings settings = view.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            settings.setLoadWithOverviewMode(true);
+            settings.setUseWideViewPort(true);
+            settings.setJavaScriptCanOpenWindowsAutomatically(false);
+            view.setWebViewClient(new WebViewClient() {
+                @Override
+                @SuppressWarnings("deprecation")
+                public boolean shouldOverrideUrlLoading(WebView v, String target) {
+                    return blockNonHttpNavigation(target);
+                }
+
+                @Override
+                @SuppressWarnings("deprecation")
+                public void onReceivedError(WebView v, int code, String desc, String failingUrl) {
+                    Log.w(TAG, "Webview load error url=" + failingUrl + " code=" + code);
+                }
+            });
+            root.addView(view, 1, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            web = view;
+        }
+        video.stopPlayback();
+        video.setVisibility(View.INVISIBLE);
+        web.setVisibility(View.VISIBLE);
+        try {
+            web.loadUrl(url);
+        } catch (Throwable error) {
+            Log.w(TAG, "web load failed url=" + url + ": " + error);
+            setStatus("网页加载失败 · OK 重试 · ↑↓ 换台", true);
+        }
+    }
+
+    /** 切回流频道时隐藏 WebView，避免其继续占用音频/画面。 */
+    private void showVideo() {
+        if (webMode) {
+            webMode = false;
+            if (web != null) {
+                web.stopLoading();
+                web.setVisibility(View.GONE);
+            }
+        }
+        video.setVisibility(View.VISIBLE);
+    }
+
+    /** 仅放行 http(s) 站内跳转，拦截 intent:/tel:/自定义 scheme，防网页拉起外部应用。 */
+    private static boolean blockNonHttpNavigation(String target) {
+        if (target == null) return true;
+        String lower = target.toLowerCase(Locale.US);
+        return !lower.startsWith("https://") && !lower.startsWith("http://");
     }
 
     private void setStatus(String text) {
@@ -370,7 +448,7 @@ public final class LiveProbeActivity extends Activity {
         pool.execute(() -> {
             File cache = new File(new File(getFilesDir(), CACHE_DIR), CACHE_FILE);
             String cached = readText(cache);
-            if (cached != null && looksLikeM3u(cached)) {
+            if (cached != null && LiveProbeConfig.looksLikePlaylist(cached)) {
                 List<LiveProbeConfig.Channel> parsed = LiveProbeConfig.parseM3u(cached, new ArrayList<String>());
                 if (!parsed.isEmpty()) runOnUiThread(() -> applyChannels(parsed, true));
             }
@@ -415,17 +493,13 @@ public final class LiveProbeActivity extends Activity {
     /** 拉 m3u 文本；失败时对 raw.githubusercontent.com 源试 gh-proxy 镜像。 */
     private static String fetchSourceText(String source) {
         String text = fetchText(source, MAX_M3U_BYTES);
-        if (looksLikeM3u(text)) return text;
+        if (LiveProbeConfig.looksLikePlaylist(text)) return text;
         String mirror = LiveProbeConfig.proxyMirror(source);
         if (mirror != null) {
             text = fetchText(mirror, MAX_M3U_BYTES);
-            if (looksLikeM3u(text)) return text;
+            if (LiveProbeConfig.looksLikePlaylist(text)) return text;
         }
         return null;
-    }
-
-    private static boolean looksLikeM3u(String text) {
-        return text != null && (text.contains("#EXTM3U") || text.contains("#EXTINF"));
     }
 
     /** 主线程应用频道列表：首次（缓存或在线）开始播放，后续刷新不打断当前播放。 */

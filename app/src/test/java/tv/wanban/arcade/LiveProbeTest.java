@@ -120,6 +120,41 @@ public final class LiveProbeTest {
         assertFalse(LiveProbeConfig.isStreamUrl("https://example.invalid/a.flv"));
         assertFalse(LiveProbeConfig.isStreamUrl("https://example.invalid/a.m3u8.txt"));
         assertFalse(LiveProbeConfig.isStreamUrl(null));
+        assertTrue(LiveProbeConfig.isWebViewUrl("webview://https://yangshipin.cn/tv/home?pid=600001859"));
+        assertFalse(LiveProbeConfig.isWebViewUrl("https://yangshipin.cn/tv/home"));
+        assertFalse(LiveProbeConfig.isWebViewUrl("webview://ftp://example.invalid/a"));
+        assertFalse(LiveProbeConfig.isWebViewUrl(null));
+        assertEquals("https://yangshipin.cn/tv/home?pid=600001859",
+                LiveProbeConfig.stripWebViewPrefix("webview://https://yangshipin.cn/tv/home?pid=600001859"));
+        assertEquals("http://example.invalid/a.m3u8",
+                LiveProbeConfig.stripWebViewPrefix("http://example.invalid/a.m3u8"));
+    }
+
+    @Test public void parseGenrePlaylistSupportsWebviewAndM3u8() {
+        String genre = ""
+                + "央视频道,#genre#\n"
+                + "CCTV1,webview://https://yangshipin.cn/tv/home?pid=600001859\n"
+                + "CCTV1,webview://https://yangshipin.cn/tv/home?pid=600001859\n"
+                + "坏链接,webview://ftp://example.invalid/a\n"
+                + "卫视频道,#genre#\n"
+                + "浙江卫视4K,http://ali-xwl.cztv.com/live/channel4k2160p.m3u8\n"
+                + "CCTV,法语,webview://https://www.cgtn.com/channel\n";
+        List<String> warnings = new ArrayList<String>();
+        List<LiveProbeConfig.Channel> channels = LiveProbeConfig.parseM3u(genre, warnings);
+        assertEquals(3, channels.size());
+        assertEquals("CCTV1", channels.get(0).name);
+        assertEquals("央视频道", channels.get(0).group);
+        assertTrue(channels.get(0).web);
+        assertEquals("https://yangshipin.cn/tv/home?pid=600001859", channels.get(0).url);
+        assertEquals("webview://https://yangshipin.cn/tv/home?pid=600001859", channels.get(0).id);
+        assertFalse(channels.get(1).web);
+        assertEquals("http://ali-xwl.cztv.com/live/channel4k2160p.m3u8", channels.get(1).url);
+        assertEquals("卫视频道", channels.get(1).group);
+        assertEquals("CCTV,法语", channels.get(2).name);
+        assertTrue(channels.get(2).web);
+        assertEquals(2, warnings.size());
+        assertTrue(LiveProbeConfig.looksLikePlaylist(genre));
+        assertFalse(LiveProbeConfig.looksLikePlaylist("http://example.invalid/a.m3u8\n"));
     }
 
     @Test public void manifestDeclaresProbeClassCorrectly() throws Exception {
@@ -149,6 +184,12 @@ public final class LiveProbeTest {
                 source.contains("moveRow(") || source.contains("moveGroup("));
         assertTrue("m3u 解析来源 LiveProbeConfig.parseM3u", source.contains("LiveProbeConfig.parseM3u("));
         assertTrue("远程清单 v2 取源", source.contains("LiveProbeConfig.parseSource("));
+        assertTrue("节目单识别走 LiveProbeConfig（兼容 #genre#）",
+                source.contains("LiveProbeConfig.looksLikePlaylist("));
+        assertTrue("网页频道按需创建系统 WebView", source.contains("new WebView(this)")
+                && source.contains("playWeb("));
+        assertTrue("仅放行 http(s) 站内跳转", source.contains("blockNonHttpNavigation("));
+        assertFalse("不执行直播源里的 ujs 脚本", source.contains("evaluateJavascript("));
     }
 
     /* ---------- 节目单双栏焦点：左栏分组 / 右栏频道 ---------- */

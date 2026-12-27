@@ -12,11 +12,13 @@ import java.util.regex.Pattern;
 import tv.wanban.service.market.MiniJson;
 
 /**
- * 直播源配置与 m3u 节目单解析（宿主只保存节目单地址，不内置任何流链接）。
+ * 直播源配置与节目单解析（宿主只保存节目单地址，不内置任何流链接或网页频道地址）。
  *
  * <p>真源在分发仓库 {@code wanban-apps/live-probe.json}（version 2）：
  * {@code {"version":2,"source":"<m3u 节目单地址>"}}，与其它清单同为「在线拉取 + 本地缓存」口径。
  * 远程清单不可用时回落到内置 {@link #DEFAULT_SOURCE}（仅节目单地址，不是播放流）。
+ * 同时兼容 {@code #EXTINF} 标准 m3u 与 {@code #genre#} + {@code 名称,URL} 节目单；
+ * 频道地址可为 http(s) 的 .m3u8/.mp4（VideoView）或 {@code webview://} 网页源（WebView）。
  * 本类保持纯 Java 以便单测。
  */
 public final class LiveProbeConfig {
@@ -38,21 +40,29 @@ public final class LiveProbeConfig {
     private static final String META_GROUP = "更新时间";
     private static final String AD_NAME = "支持作者";
     private static final String DEFAULT_GROUP = "其他";
+    private static final String GENRE_MARK = ",#genre#";
+    private static final String WEBVIEW_PREFIX = "webview://";
     private static final Pattern ATTR_GROUP = Pattern.compile("group-title=\"([^\"]*)\"");
     private static final Pattern ATTR_TVG_NAME = Pattern.compile("tvg-name=\"([^\"]*)\"");
 
-    /** 一个直播/点播频道条目。 */
+    /** 一个直播/点播频道条目；{@code web=true} 表示走 WebView 的网页源。 */
     public static final class Channel {
         public final String id;
         public final String name;
         public final String group;
         public final String url;
+        public final boolean web;
 
         public Channel(String id, String name, String group, String url) {
+            this(id, name, group, url, false);
+        }
+
+        public Channel(String id, String name, String group, String url, boolean web) {
             this.id = id;
             this.name = name;
             this.group = group;
             this.url = url;
+            this.web = web;
         }
     }
 
@@ -89,6 +99,26 @@ public final class LiveProbeConfig {
         return path != null && (path.endsWith(".m3u8") || path.endsWith(".mp4"));
     }
 
+    /** 网页频道地址：{@code webview://} + 合法 http(s) 网页，交给 WebView 承载。 */
+    public static boolean isWebViewUrl(String url) {
+        if (url == null || url.length() > MAX_URL
+                || !url.toLowerCase(Locale.US).startsWith(WEBVIEW_PREFIX)) return false;
+        return urlPath(url.substring(WEBVIEW_PREFIX.length())) != null;
+    }
+
+    /** 去掉 {@code webview://} 前缀，供 WebView.loadUrl 使用；其余地址原样返回。 */
+    public static String stripWebViewPrefix(String url) {
+        if (url == null) return null;
+        return url.toLowerCase(Locale.US).startsWith(WEBVIEW_PREFIX)
+                ? url.substring(WEBVIEW_PREFIX.length()) : url;
+    }
+
+    /** 是否为受支持的节目单文本：标准 #EXTM3U/#EXTINF 或 #genre# 分组表。 */
+    public static boolean looksLikePlaylist(String text) {
+        return text != null && (text.contains("#EXTM3U") || text.contains("#EXTINF")
+                || text.contains(GENRE_MARK) || text.contains("#genre#"));
+    }
+
     /** raw.githubusercontent.com 地址 → gh-proxy 镜像地址；其它地址返回 null。 */
     public static String proxyMirror(String url) {
         if (url == null || !url.startsWith(RAW_HOST)) return null;
@@ -96,8 +126,13 @@ public final class LiveProbeConfig {
     }
 
     /**
-     * 解析 m3u 节目单（#EXTINF 名称 / group-title + 下一行 URL），按源内分组首次出现顺序保留。
-     * 跳过：非 http(s) 或非 m3u8/mp4 的地址、元信息分组、广告条目、重名同址重复项与无名称项。
+     * 解析节目单，按源内分组首次出现顺序保留；同时兼容两种格式：
+     * <ul>
+     *   <li>{@code #EXTINF} 名称 / group-title + 下一行 URL</li>
+     *   <li>{@code 分组,#genre#} + 多行 {@code 名称,URL}</li>
+     * </ul>
+     * 频道地址放行 http(s) 的 .m3u8/.mp4 与 {@code webview://} 网页源；
+     * 跳过其它协议、元信息分组、广告条目、重名同址重复项与无名称项。
      */
     public static List<Channel> parseM3u(String text, List<String> warnings) {
         if (warnings == null) warnings = new ArrayList<String>();
@@ -107,6 +142,7 @@ public final class LiveProbeConfig {
         String pendingName = null;
         String pendingGroup = null;
         boolean hasExtinf = false;
+        String genreGroup = null;
         for (String rawLine : text.split("\r?\n")) {
             String line = rawLine.trim();
             if (line.isEmpty()) continue;
@@ -117,25 +153,47 @@ public final class LiveProbeConfig {
                 pendingGroup = groupMatcher.find() ? groupMatcher.group(1).trim() : "";
                 continue;
             }
+            if (line.equals("#genre#") || line.endsWith(GENRE_MARK)) {
+                int cut = line.lastIndexOf(GENRE_MARK);
+                genreGroup = cut > 0 ? line.substring(0, cut).trim() : "";
+                continue;
+            }
             if (line.startsWith("#")) continue;
-            if (!hasExtinf) continue;
-            String name = pendingName == null ? "" : pendingName.trim();
-            String group = pendingGroup == null ? "" : pendingGroup.trim();
-            hasExtinf = false;
-            pendingName = null;
-            pendingGroup = null;
+
+            String name;
+            String group;
+            String rawUrl;
+            boolean web;
+            if (hasExtinf) {
+                name = pendingName == null ? "" : pendingName.trim();
+                group = pendingGroup == null ? "" : pendingGroup.trim();
+                rawUrl = line;
+                web = false;
+                hasExtinf = false;
+                pendingName = null;
+                pendingGroup = null;
+            } else if (genreGroup != null) {
+                int comma = line.lastIndexOf(',');
+                if (comma <= 0) { warnings.add("m3u channel skipped: bad genre line"); continue; }
+                name = line.substring(0, comma).trim();
+                rawUrl = line.substring(comma + 1).trim();
+                group = genreGroup;
+                web = isWebViewUrl(rawUrl);
+            } else {
+                continue;
+            }
             if (name.isEmpty()) { warnings.add("m3u channel skipped: no name"); continue; }
-            if (!isStreamUrl(line)) { warnings.add("m3u channel skipped: " + name); continue; }
+            if (!web && !isStreamUrl(rawUrl)) { warnings.add("m3u channel skipped: " + name); continue; }
             if (META_GROUP.equals(group) || AD_NAME.equals(name)) {
                 warnings.add("m3u meta skipped: " + name);
                 continue;
             }
             if (group.isEmpty()) group = DEFAULT_GROUP;
             if (out.size() >= MAX_CHANNELS) break;
-            String key = group + "\n" + name + "\n" + line;
+            String key = group + "\n" + name + "\n" + rawUrl;
             if (seen.containsKey(key)) { warnings.add("m3u dup skipped: " + name); continue; }
             seen.put(key, Boolean.TRUE);
-            out.add(new Channel(line, name, group, line));
+            out.add(new Channel(rawUrl, name, group, stripWebViewPrefix(rawUrl), web));
         }
         return out;
     }
