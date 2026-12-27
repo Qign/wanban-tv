@@ -130,7 +130,8 @@ public final class LiveProbeTest {
                 LiveProbeConfig.stripWebViewPrefix("http://example.invalid/a.m3u8"));
     }
 
-    @Test public void parseGenrePlaylistSupportsWebviewAndM3u8() {
+    @Test public void parseGenrePlaylistSkipsWebviewAndKeepsM3u8AndMp4() {
+        /* v0.5.4.2：直播源只处理 .m3u8 / .mp4 直链，webview:// 网页地址解析时直接跳过。 */
         String genre = ""
                 + "央视频道,#genre#\n"
                 + "CCTV1,webview://https://yangshipin.cn/tv/home?pid=600001859\n"
@@ -138,23 +139,35 @@ public final class LiveProbeTest {
                 + "坏链接,webview://ftp://example.invalid/a\n"
                 + "卫视频道,#genre#\n"
                 + "浙江卫视4K,http://ali-xwl.cztv.com/live/channel4k2160p.m3u8\n"
-                + "CCTV,法语,webview://https://www.cgtn.com/channel\n";
+                + "CCTV,法语,webview://https://www.cgtn.com/channel\n"
+                + "春晚,https://example.invalid/2026/chunwan.mp4\n";
         List<String> warnings = new ArrayList<String>();
         List<LiveProbeConfig.Channel> channels = LiveProbeConfig.parseM3u(genre, warnings);
-        assertEquals(3, channels.size());
-        assertEquals("CCTV1", channels.get(0).name);
-        assertEquals("央视频道", channels.get(0).group);
-        assertTrue(channels.get(0).web);
-        assertEquals("https://yangshipin.cn/tv/home?pid=600001859", channels.get(0).url);
-        assertEquals("webview://https://yangshipin.cn/tv/home?pid=600001859", channels.get(0).id);
-        assertFalse(channels.get(1).web);
-        assertEquals("http://ali-xwl.cztv.com/live/channel4k2160p.m3u8", channels.get(1).url);
-        assertEquals("卫视频道", channels.get(1).group);
-        assertEquals("CCTV,法语", channels.get(2).name);
-        assertTrue(channels.get(2).web);
-        assertEquals(2, warnings.size());
+        assertEquals(2, channels.size());
+        assertEquals("浙江卫视4K", channels.get(0).name);
+        assertFalse(channels.get(0).web);
+        assertEquals("http://ali-xwl.cztv.com/live/channel4k2160p.m3u8", channels.get(0).url);
+        assertEquals("卫视频道", channels.get(0).group);
+        assertEquals("春晚", channels.get(1).name);
+        assertEquals("https://example.invalid/2026/chunwan.mp4", channels.get(1).url);
+        assertFalse("mp4 点播分组保留", channels.get(1).web);
+        assertEquals(4, warnings.size());
         assertTrue(LiveProbeConfig.looksLikePlaylist(genre));
         assertFalse(LiveProbeConfig.looksLikePlaylist("http://example.invalid/a.m3u8\n"));
+    }
+
+    @Test public void extinfPlaylistAlsoSkipsWebviewChannels() {
+        String extinf = "#EXTM3U\n"
+                + "#EXTINF:-1 group-title=\"网页\",CCTV1 网页\n"
+                + "webview://https://yangshipin.cn/tv/home?pid=600001859\n"
+                + "#EXTINF:-1 group-title=\"直播\",浙江卫视\n"
+                + "https://example.invalid/zj.m3u8\n";
+        List<String> warnings = new ArrayList<String>();
+        List<LiveProbeConfig.Channel> channels = LiveProbeConfig.parseM3u(extinf, warnings);
+        assertEquals(1, channels.size());
+        assertEquals("浙江卫视", channels.get(0).name);
+        assertFalse(channels.get(0).web);
+        assertEquals(1, warnings.size());
     }
 
     @Test public void manifestDeclaresProbeClassCorrectly() throws Exception {

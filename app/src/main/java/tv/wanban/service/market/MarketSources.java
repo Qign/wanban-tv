@@ -112,6 +112,18 @@ public final class MarketSources {
         return null;
     }
 
+    /**
+     * v0.5.4.2：全部启用的 FC 市场源（声明顺序 = 优先级：精选在前、全量在后），供 RomLibrary 多源合并。
+     * 同一 id 的条目只保留首个来源，其余来源只把 id 记进该条目的成员集合，供市场按源筛选。
+     */
+    public java.util.List<Source> fcSources() {
+        java.util.List<Source> out = new java.util.ArrayList<Source>();
+        for (Source source : sources) {
+            if (source.isFcSource() && source.enabled) out.add(source);
+        }
+        return out;
+    }
+
     public Source defaultSource() {
         for (Source source : sources) if (source.enabled && source.isDefault) return source;
         for (Source source : sources) if (source.enabled) return source;

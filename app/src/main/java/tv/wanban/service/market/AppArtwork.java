@@ -57,6 +57,15 @@ public final class AppArtwork {
     public void setOnImageReady(Runnable onImageReady) { this.onImageReady = onImageReady; }
 
     /**
+     * v0.5.4.2：设置页「存储与缓存」一键清理——内存 LruCache 立即清空，磁盘文件由
+     * {@link tv.wanban.service.cache.StorageCache#clearImages(File)} 删除；之后封面会按需重新下载。
+     */
+    public void clearMemory() {
+        memory.evictAll();
+        failedAt.clear();
+    }
+
+    /**
      * 索引刷新后按当前清单全部 icon/cover URL 白名单清理孤儿磁盘缓存，
      * 并做容量与访问时间兜底；白名单模式不限频，兜底模式 10 分钟最多扫一次。
      */

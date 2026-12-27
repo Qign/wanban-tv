@@ -2,11 +2,19 @@
   "schemaVersion": 1,
   "sources": [
     {
+      "id": "fc-rom1",
+      "name": "FC 游戏 · 精选",
+      "schema": "fc-rom-v1",
+      "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/fc-rom1.json",
+      "default": true,
+      "enabled": true
+    },
+    {
       "id": "fc-rom",
-      "name": "FC 游戏",
+      "name": "FC 游戏 · 全量",
       "schema": "fc-rom-v1",
       "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/fc-rom.json",
-      "default": true
+      "enabled": false
     },
     {
       "id": "wanban-apps",

@@ -39,20 +39,35 @@ public final class MarketLayout {
     /** 分栏参数：按 type 分组。 */
     public static final String SPLIT_TYPE = "type";
 
-    /** 市场里的一条：id + 所属源 + 条目类型 + 是否应用。 */
+    /** 市场里的一条：id + 所属源（主源，去重后展示归属）+ 条目类型 + 是否应用。 */
     public static final class Entry {
         public final String id;
         public final String sourceId;
         public final String type;
         public final boolean app;
+        /** v0.5.4.2 多源：包含该 id 的全部启用源（FC 精选 + 全量都收录时两个都在），按源筛选按成员判断。 */
+        public final String[] sourceIds;
 
         public boolean isApp() { return app; }
 
         public Entry(String id, String sourceId, String type, boolean app) {
+            this(id, sourceId, type, app, null);
+        }
+
+        public Entry(String id, String sourceId, String type, boolean app, String[] sources) {
             this.id = id == null ? "" : id;
             this.sourceId = sourceId == null ? "" : sourceId;
             this.type = type == null ? "" : type;
             this.app = app;
+            this.sourceIds = sources == null ? new String[0] : sources.clone();
+        }
+
+        /** 该条目是否属于指定源：带成员集合按成员判断，否则回退主源。 */
+        public boolean inSource(String id) {
+            if (id == null || id.isEmpty()) return false;
+            if (sourceIds.length == 0) return sourceId.equals(id);
+            for (String s : sourceIds) if (id.equals(s)) return true;
+            return false;
         }
     }
 

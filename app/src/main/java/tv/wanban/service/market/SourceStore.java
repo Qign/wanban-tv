@@ -80,7 +80,8 @@ public final class SourceStore {
     private final Context context;
     private final SharedPreferences prefs;
     private final List<Custom> custom = new ArrayList<Custom>();
-    private final Set<String> disabledBuiltins = new HashSet<String>();
+    /** v0.5.4.2：内置源启停覆盖（id → 有效状态）——内置源可在 sources.json 里默认关（如 FC 全量），也要能再打开。 */
+    private final Map<String, Boolean> builtinOverrides = new HashMap<String, Boolean>();
     private String defaultMarket = "";
     private String defaultLive = "";
 
@@ -100,7 +101,7 @@ public final class SourceStore {
 
     private void parseItems(String json) {
         custom.clear();
-        disabledBuiltins.clear();
+        builtinOverrides.clear();
         if (json == null || json.trim().isEmpty()) return;
         try {
             Map<String, Object> root = MiniJson.parseObject("{\"items\":" + json + "}");
@@ -118,7 +119,7 @@ public final class SourceStore {
                 boolean builtin = MiniJson.bool(row, "builtin", false);
                 if (c.id.isEmpty() || c.url.isEmpty()) continue;
                 if (builtin) {
-                    if (!c.enabled) disabledBuiltins.add(c.id);
+                    builtinOverrides.put(c.id, Boolean.valueOf(c.enabled));
                 } else if (!c.name.isEmpty()) {
                     custom.add(c);
                 }
@@ -140,11 +141,12 @@ public final class SourceStore {
                     .append("\",\"url\":\"").append(escape(c.url))
                     .append("\",\"enabled\":").append(c.enabled).append('}');
         }
-        for (String id : disabledBuiltins) {
+        for (Map.Entry<String, Boolean> row : builtinOverrides.entrySet()) {
             if (!first) sb.append(',');
             first = false;
-            sb.append("{\"id\":\"").append(escape(id))
-                    .append("\",\"type\":\"market\",\"builtin\":true,\"enabled\":false}");
+            sb.append("{\"id\":\"").append(escape(row.getKey()))
+                    .append("\",\"type\":\"market\",\"builtin\":true,\"enabled\":")
+                    .append(row.getValue().booleanValue()).append('}');
         }
         sb.append(']');
         prefs.edit().putString(KEY_ITEMS, sb.toString()).apply();
@@ -169,11 +171,13 @@ public final class SourceStore {
     private List<Entry> collectRaw(String type) {
         List<Entry> out = new ArrayList<Entry>();
         if (SourceRules.TYPE_LIVE.equals(type)) {
+            Boolean liveOverride = builtinOverrides.get(BUILTIN_LIVE);
             out.add(new Entry(BUILTIN_LIVE, type, "内置直播源", tv.wanban.service.live.LiveProbeConfig.DEFAULT_SOURCE,
-                    true, !disabledBuiltins.contains(BUILTIN_LIVE), false));
+                    true, liveOverride == null || liveOverride.booleanValue(), false));
         } else {
             for (MarketSources.Source s : MarketSources.builtinSources(context).all()) {
-                boolean enabled = s.enabled && !disabledBuiltins.contains(s.id);
+                Boolean override = builtinOverrides.get(s.id);
+                boolean enabled = override != null ? override.booleanValue() : s.enabled;
                 out.add(new Entry(s.id, type, s.name, s.manifest, true, enabled, false));
             }
         }
@@ -265,8 +269,7 @@ public final class SourceStore {
         if (entry == null) return new Result(false, "源不存在", null);
         if (!entry.closable) return new Result(false, "内置默认源不可关闭", entry);
         if (entry.builtin) {
-            if (disabledBuiltins.contains(id)) disabledBuiltins.remove(id);
-            else disabledBuiltins.add(id);
+            builtinOverrides.put(id, Boolean.valueOf(!entry.enabled));
         } else {
             for (Custom c : custom) {
                 if (c.id.equals(id)) { c.enabled = !c.enabled; break; }
@@ -336,6 +339,12 @@ public final class SourceStore {
             if (library != null) library.syncDefaultSource();
         } catch (RuntimeException error) {
             Log.w(TAG, "app library sync skipped: " + error);
+        }
+        try {
+            tv.wanban.service.rom.RomLibrary rom = tv.wanban.service.rom.RomLibrary.get();
+            if (rom != null) rom.syncSources();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "rom library sync skipped: " + error);
         }
     }
 

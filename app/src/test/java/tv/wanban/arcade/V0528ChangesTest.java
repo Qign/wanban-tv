@@ -64,7 +64,8 @@ public class V0528ChangesTest {
     @Test public void marketJsonParsedOffMainThreadAndLocalPlayableFirst() {
         String rom = read("src/main/java/tv/wanban/service/rom/RomLibrary.java");
         String romCtor = methodBody(rom, "private RomLibrary(Context context)");
-        assertTrue("fc-rom 缓存在后台线程加载解析", romCtor.contains("pool.execute"));
+        assertTrue("fc-rom 缓存在后台线程加载解析",
+                romCtor.contains("loadSources()") && rom.contains("pool.execute"));
         assertFalse("RomLibrary 不再在主线程跑整份 applyIndex", rom.contains("applyIndex("));
 
         String apps = read("src/main/java/tv/wanban/service/apps/AppLibrary.java");

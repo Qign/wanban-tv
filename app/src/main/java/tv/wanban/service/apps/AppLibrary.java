@@ -573,6 +573,8 @@ public final class AppLibrary {
         keep.add(item.version);
         if (previous != null) keep.add(previous);
         DexInstaller.pruneVersions(filesDir, item.id, keep);
+        /* v0.5.4.2：原地更新后按新清单回写注册表（新增 input.actions 如 menu 原地更新即生效，不用重装）。 */
+        ensureMetadata(item.id, item);
         InstallHook hook = installHook;
         if (hook != null) hook.onInstalled(item.id);
         refresh();
@@ -712,7 +714,8 @@ public final class AppLibrary {
     public boolean downloading() { return !jobs.isEmpty(); }
 
     private void ensureMetadata(String id, SourceIndex.Item item) {
-        if (GameRegistry.get().find(id) != null) return;
+        /* v0.5.4.2：同 id 一律 upsert（GameRegistry 原地替换元数据与输入声明）。
+         * 旧实现「已注册就早退」会让小应用原地更新后新增的 input.actions（如 menu）不生效。 */
         int devices = GameMetadata.DEV_REMOTE | GameMetadata.DEV_KEYBOARD | GameMetadata.DEV_GAMEPAD;
         int required = GameMetadata.NEED_DPAD | GameMetadata.NEED_CONFIRM;
         int padButtons = GameMetadata.PAD_DPAD | GameMetadata.PAD_CONFIRM;

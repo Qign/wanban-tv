@@ -18,7 +18,8 @@ import tv.wanban.service.market.MiniJson;
  * {@code {"version":2,"source":"<m3u 节目单地址>"}}，与其它清单同为「在线拉取 + 本地缓存」口径。
  * 远程清单不可用时回落到内置 {@link #DEFAULT_SOURCE}（仅节目单地址，不是播放流）。
  * 同时兼容 {@code #EXTINF} 标准 m3u 与 {@code #genre#} + {@code 名称,URL} 节目单；
- * 频道地址可为 http(s) 的 .m3u8/.mp4（VideoView）或 {@code webview://} 网页源（WebView）。
+ * 频道地址只放行 http(s) 的 .m3u8 / .mp4（VideoView）。v0.5.4.2 起不再接收
+ * {@code webview://} 网页地址（解析时直接跳过）；WebView 承载与相关判定保留但不触发。
  * 本类保持纯 Java 以便单测。
  */
 public final class LiveProbeConfig {
@@ -131,8 +132,8 @@ public final class LiveProbeConfig {
      *   <li>{@code #EXTINF} 名称 / group-title + 下一行 URL</li>
      *   <li>{@code 分组,#genre#} + 多行 {@code 名称,URL}</li>
      * </ul>
-     * 频道地址放行 http(s) 的 .m3u8/.mp4 与 {@code webview://} 网页源；
-     * 跳过其它协议、元信息分组、广告条目、重名同址重复项与无名称项。
+     * 频道地址只放行 http(s) 的 .m3u8/.mp4；{@code webview://} 网页地址（v0.5.4.2 起）、
+     * 其它协议、元信息分组、广告条目、重名同址重复项与无名称项一律跳过。
      */
     public static List<Channel> parseM3u(String text, List<String> warnings) {
         if (warnings == null) warnings = new ArrayList<String>();
@@ -178,12 +179,13 @@ public final class LiveProbeConfig {
                 name = line.substring(0, comma).trim();
                 rawUrl = line.substring(comma + 1).trim();
                 group = genreGroup;
-                web = isWebViewUrl(rawUrl);
+                web = false;
             } else {
                 continue;
             }
             if (name.isEmpty()) { warnings.add("m3u channel skipped: no name"); continue; }
-            if (!web && !isStreamUrl(rawUrl)) { warnings.add("m3u channel skipped: " + name); continue; }
+            /* v0.5.4.2：直播源只处理 .m3u8 / .mp4 直链，webview:// 网页地址不进入节目单。 */
+            if (!isStreamUrl(rawUrl)) { warnings.add("m3u channel skipped: " + name); continue; }
             if (META_GROUP.equals(group) || AD_NAME.equals(name)) {
                 warnings.add("m3u meta skipped: " + name);
                 continue;
@@ -193,7 +195,7 @@ public final class LiveProbeConfig {
             String key = group + "\n" + name + "\n" + rawUrl;
             if (seen.containsKey(key)) { warnings.add("m3u dup skipped: " + name); continue; }
             seen.put(key, Boolean.TRUE);
-            out.add(new Channel(rawUrl, name, group, stripWebViewPrefix(rawUrl), web));
+            out.add(new Channel(rawUrl, name, group, rawUrl, web));
         }
         return out;
     }

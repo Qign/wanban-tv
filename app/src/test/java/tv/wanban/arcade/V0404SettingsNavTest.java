@@ -76,7 +76,8 @@ public class V0404SettingsNavTest {
         assertEquals("中间正常上移", 1, SettingsPage.movedRow(2, -1, rows));
         assertEquals("版本与更新分类三行（当前版本 + 自动检查 + 下载代理）", 3,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
-        assertEquals("通用与操作分类五行", 5, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
+        assertEquals("通用与操作分类六行（v0.5.4.2 加存储与缓存）", 6,
+                SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
         assertEquals("市场源管理行数 = 刷新全部 + 源个数", 4,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_SOURCES, 3));
         assertEquals("扩展与插件分类三行（手柄 H5 / 布局 / 核心）", 3,

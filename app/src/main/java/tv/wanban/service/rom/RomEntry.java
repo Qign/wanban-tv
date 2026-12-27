@@ -21,6 +21,10 @@ public final class RomEntry {
     public final boolean remote;
     /** fc-rom.json 根级 input 声明（turbo 等通用输入约定）；没写为 null。 */
     public final tv.wanban.sdk.InputSpec input;
+    /** v0.5.4.2 多源合并：去重后条目的主源 id（声明顺序靠前的启用源优先，如 fc-rom1 精选在前）。 */
+    public String sourceId = "";
+    /** v0.5.4.2 多源合并：所有收录该 id 的启用源 id（精选 + 全量同时开启时两个都有），供市场按源筛选。 */
+    public final java.util.List<String> sourceIds = new java.util.ArrayList<String>();
 
     /** Filled lazily once the file is on disk. */
     public NesHeader header = NesHeader.NONE;

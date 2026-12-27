@@ -1057,6 +1057,7 @@ public final class ArcadeView extends View {
     /* ---------------- 市场源切换弹层（§13.4 单按钮 + 弹层，v2 样式） ---------------- */
 
     private java.util.List<String> marketSourceIds() {
+        ensureSourcesFresh();
         java.util.List<String> out = new java.util.ArrayList<String>();
         out.add(MarketLayout.ALL);
         if (marketSources != null) {
@@ -1068,6 +1069,7 @@ public final class ArcadeView extends View {
     }
 
     private java.util.List<String> marketSourceLabels() {
+        ensureSourcesFresh();
         java.util.List<String> out = new java.util.ArrayList<String>();
         out.add(MarketLayout.TAB_ALL);
         if (marketSources != null) {
@@ -2757,17 +2759,31 @@ public final class ArcadeView extends View {
         text(c, metaLine.toString(), metaCursor, UiTokens.Type.TV_BODY_S.baseline(664f * BOARD_TO_DESIGN),
                 UiTokens.Type.TV_BODY_S, Colors.TEXT_SECONDARY, 400);
 
-        /* 介绍卡 936×196 r24 @y714 */
-        float cy = 714f * BOARD_TO_DESIGN, ch = 196f * BOARD_TO_DESIGN;
+        /* 介绍卡（v0.5.4.2）：简介最多 200 字，卡片随行数加高，超出以「…」收尾；输入方式行随卡片下移。 */
+        float introX = hx + 36f * BOARD_TO_DESIGN;
+        float introW = hw - 72f * BOARD_TO_DESIGN;
+        java.util.List<String> introLines = detailIntroLines(detailIntroText(id), introW, DETAIL_INTRO_MAX_CHARS);
+        boolean compact = introLines.size() >= 5;
+        float introPadTop = (compact ? 32f : 42f) * BOARD_TO_DESIGN;
+        float introStep = (compact ? 36f : 40f) * BOARD_TO_DESIGN;
+        float introPadBottom = (compact ? 20f : 38f) * BOARD_TO_DESIGN;
+        float cy = 714f * BOARD_TO_DESIGN;
+        float ch = introPadTop + Math.max(0, introLines.size() - 1) * introStep
+                + UiTokens.Type.TV_BODY_S.lineHeight() + introPadBottom;
+        ch = Math.max(ch, 196f * BOARD_TO_DESIGN);
         p.setStyle(Paint.Style.FILL);
         p.setColor(Colors.BG_SURFACE);
         c.drawRoundRect(hx, cy, hx + hw, cy + ch, UiTokens.Shape.SHEET, UiTokens.Shape.SHEET, p);
         strokeRound(c, hx, cy, hx + hw, cy + ch, UiTokens.Shape.SHEET, 1f, Colors.BORDER_OUTLINE);
-        drawWrappedDetail(c, detailIntroText(id), hx + 36f * BOARD_TO_DESIGN, cy + 42f * BOARD_TO_DESIGN,
-                hw - 72f * BOARD_TO_DESIGN, 40f * BOARD_TO_DESIGN, 3);
+        UiTokens.TypeToken introType = UiTokens.Type.TV_BODY_S;
+        for (int i = 0; i < introLines.size(); i++) {
+            float lineTop = cy + introPadTop + i * introStep;
+            text(c, introLines.get(i), introX, introType.baseline(lineTop), introType,
+                    Colors.TEXT_SECONDARY, 400);
+        }
 
         /* 输入方式行：标题 + 4 枚 chip 144×56 r10（x=292 / 448 / 604 / 760） */
-        float rowY = 926f * BOARD_TO_DESIGN, rowH = 56f * BOARD_TO_DESIGN;
+        float rowY = cy + ch + 16f * BOARD_TO_DESIGN, rowH = 56f * BOARD_TO_DESIGN;
         UiTokens.TypeToken labelType = UiTokens.Type.TV_BODY_S;
         text(c, "输入方式", CONTENT_LEFT,
                 labelType.baseline(rowY + (rowH - labelType.lineHeight()) / 2f),
@@ -2914,29 +2930,50 @@ public final class ArcadeView extends View {
         /* 0.5.2.7 反馈：去掉面板底部「按 M 键也可收藏 / xx 版本提示」等脚注文字，按钮区已自解释。 */
     }
 
-    private void drawWrappedDetail(Canvas c, String body, float x, float top, float maxW,
-            float lineStep, int maxLines) {
+    /** 详情页简介卡上限（v0.5.4.2）：最多 200 字，超出以「…」收尾。 */
+    static final int DETAIL_INTRO_MAX_CHARS = 200;
+    /** 简介卡最多 6 行（36 字 / 行 ≈ 216 字容量 ≥ 200 字），行距 / 内边距按行数自适应。 */
+    static final int DETAIL_INTRO_MAX_LINES = 6;
+
+    /**
+     * 按宽度贪心折行（纯几何，不依赖排版引擎换行）：先按 {@code maxChars} 截断，超长补「…」；
+     * 超过 {@code DETAIL_INTRO_MAX_LINES} 行的尾巴在最后一行以「…」收束，保证卡片高度可预期。
+     */
+    private java.util.List<String> detailIntroLines(String body, float maxW, int maxChars) {
+        java.util.List<String> lines = new java.util.ArrayList<String>();
+        String s = body == null ? "" : body.replace('\n', ' ').replace('\r', ' ').trim();
+        boolean clipped = s.length() > maxChars;
+        if (clipped) s = s.substring(0, maxChars).trim();
         UiTokens.TypeToken type = UiTokens.Type.TV_BODY_S;
         p.setTextSize(type.size());
         p.setTypeface(type.typeface());
-        String s = body == null ? "" : body.trim();
-        int line = 0, pos = 0;
-        while (pos < s.length() && line < maxLines) {
+        int pos = 0;
+        while (pos < s.length() && lines.size() < DETAIL_INTRO_MAX_LINES) {
             int end = pos + 1;
             while (end <= s.length() && p.measureText(s, pos, end) <= maxW) end++;
             end = Math.max(pos + 1, end - 1);
-            String lineText;
-            if (line == maxLines - 1 && end < s.length()) {
-                lineText = fitTextTypeface(s.substring(pos), type, maxW);
-                pos = s.length();
-            } else {
-                lineText = s.substring(pos, end);
-                pos = end;
-                while (pos < s.length() && s.charAt(pos) == ' ') pos++;
+            String line = s.substring(pos, end);
+            boolean last = end >= s.length();
+            if (last && clipped) {
+                line = line + "…";
+                while (line.length() > 1 && p.measureText(line) > maxW) {
+                    line = line.substring(0, line.length() - 2) + "…";
+                }
             }
-            text(c, lineText, x, type.baseline(top) + line * lineStep, type, Colors.TEXT_SECONDARY, 400);
-            line++;
+            lines.add(line);
+            pos = end;
+            while (pos < s.length() && s.charAt(pos) == ' ') pos++;
         }
+        if (pos < s.length() && !lines.isEmpty()) {
+            int lastIdx = lines.size() - 1;
+            String line = lines.get(lastIdx);
+            while (line.length() > 1 && p.measureText(line + "…") > maxW) {
+                line = line.substring(0, line.length() - 1);
+            }
+            lines.set(lastIdx, line + "…");
+        }
+        if (lines.isEmpty()) lines.add("");
+        return lines;
     }
 
     private void strokeRound(Canvas c, float l, float t, float r, float b, float radius,
@@ -3764,8 +3801,11 @@ public final class ArcadeView extends View {
         for(int slot=0;slot<GameCatalog.slots();slot++)registered.add(GameCatalog.gameOfSlot(slot));
         ArrayList<String> available=new ArrayList<>();
         for(String id:registered){
-            if(metaOf(id)==null)continue;
-            if(RomLibrary.isFc(id)&&library.state(id)!=HallCardText.READY)continue;
+            GameMetadata mineMeta=metaOf(id);
+            if(mineMeta==null)continue;
+            /* v0.5.4.2：FC 条目按注册类型判定——关闭 FC 市场源后未下载的不再出现，已下载（本机记录）仍可玩。 */
+            if(GameMetadata.KIND_FC.equals(mineMeta.kind)
+                    &&(!RomLibrary.isFc(id)||library.state(id)!=HallCardText.READY))continue;
             if(dexRuntime.isApp(id)){
                 /* 已装旧版但可更新（UPDATABLE）仍算可玩，留在「我的游戏」里。 */
                 int appState=appLibrary.state(id);
@@ -3798,7 +3838,7 @@ public final class ArcadeView extends View {
         return s == null ? "" : s.id;
     }
 
-    /** 市场条目：小应用源在前、FC 源在后（同节内按源优先级，§14.1）。 */
+    /** 市场条目：小应用源在前、FC 源在后（同节内按源优先级，§14.1）；FC 条目带多源成员集合（v0.5.4.2）。 */
     private java.util.List<MarketLayout.Entry> marketEntries() {
         java.util.List<MarketLayout.Entry> out = new java.util.ArrayList<MarketLayout.Entry>();
         for (String id : appLibrary.entryIds()) {
@@ -3808,9 +3848,30 @@ public final class ArcadeView extends View {
         }
         for (String id : library.ids()) {
             RomEntry re = RomLibrary.entry(id);
-            out.add(new MarketLayout.Entry(id, fcSourceId(), re == null ? "" : re.type(), false));
+            String[] members = re == null || re.sourceIds.isEmpty() ? null
+                    : re.sourceIds.toArray(new String[0]);
+            String primary = re == null || re.sourceId.isEmpty() ? fcSourceId() : re.sourceId;
+            out.add(new MarketLayout.Entry(id, primary, re == null ? "" : re.type(), false, members));
         }
         return out;
+    }
+
+    /**
+     * v0.5.4.2：设置页源启停后 MarketSources.invalidate() 会换缓存实例；大厅持有引用时按引用对比同步，
+     * 选中的源被关闭时回落到「全部」。
+     */
+    private void ensureSourcesFresh() {
+        MarketSources cur = MarketSources.load(getContext());
+        if (cur == marketSources) return;
+        marketSources = cur;
+        if (marketSourceId != null && !MarketLayout.ALL.equals(marketSourceId)) {
+            boolean stillThere = false;
+            for (MarketSources.Source s : cur.all()) {
+                if (s.enabled && !s.devOnly && s.id.equals(marketSourceId)) { stillThere = true; break; }
+            }
+            if (!stillThere) marketSourceId = MarketLayout.ALL;
+        }
+        hallDirty = true;
     }
 
     /** 把当前源的布局写进 HallModel，并同步「可玩清单」（§14.1 / §14.10 / §14.12）。 */
@@ -3824,7 +3885,7 @@ public final class ArcadeView extends View {
             plan = MarketLayout.buildAll(all);
         } else {
             java.util.List<MarketLayout.Entry> sub = new java.util.ArrayList<MarketLayout.Entry>();
-            for (MarketLayout.Entry e : all) if (marketSourceId.equals(e.sourceId)) sub.add(e);
+            for (MarketLayout.Entry e : all) if (e.inSource(marketSourceId)) sub.add(e);
             if (tabs != null) {
                 String[] labels = new String[tabs.length];
                 for (int i = 0; i < tabs.length; i++) labels[i] = tabs[i].label;
@@ -3868,6 +3929,7 @@ public final class ArcadeView extends View {
 
     private void hallRefresh() {
         if(hall==null)return;
+        ensureSourcesFresh();
         hall.setMineIds(hallMineIds());
         applyMarketPlan();
         int count=hall.cardCount();
@@ -4972,6 +5034,7 @@ public final class ArcadeView extends View {
     /** 供 SettingsScreen「市场源管理」读取与大厅同一份 sources.json 解析结果。 */
     public MarketSources marketSourcesRegistry() {
         if (marketSources == null) marketSources = MarketSources.load(getContext());
+        else ensureSourcesFresh();
         return marketSources;
     }
 

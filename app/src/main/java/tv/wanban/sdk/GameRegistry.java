@@ -74,6 +74,25 @@ public final class GameRegistry {
         return register(metadata, input);
     }
 
+    /**
+     * v0.5.4.2：摘掉一条已注册内容（关闭 FC 市场源后市场与「我的」都不该再出现它的未下载条目）。
+     * 只供源启停联动使用；内置条目（离线 H5 等）不要移除。移除后重建后续下标，保持 O(1) 查找。
+     */
+    public synchronized boolean remove(String id) {
+        if (id == null) return false;
+        Integer at = indexById.get(id);
+        if (at == null) return false;
+        games.remove(at.intValue());
+        byId.remove(id);
+        indexById.remove(id);
+        specs.remove(id);
+        for (int i = at.intValue(); i < games.size(); i++) {
+            GameMetadata meta = games.get(i);
+            if (meta != null && meta.id != null) indexById.put(meta.id, i);
+        }
+        return true;
+    }
+
     /** 某款内容的输入声明；未注册返回 null。 */
     public synchronized InputSpec spec(String id) { return id == null ? null : specs.get(id); }
 

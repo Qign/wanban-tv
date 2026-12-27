@@ -64,7 +64,19 @@ public final class SettingsPage {
     public static final int HOME_ROW_APP_ENTRY = 2;
     public static final int HOME_ROW_PHONE_DIR = 3;
     public static final int HOME_ROW_PHONE_PAD = 4;
-    public static final int HOME_ROW_COUNT = 5;
+    public static final int HOME_ROW_STORAGE = 5;
+    public static final int HOME_ROW_COUNT = 6;
+
+    /* ---------------- 通用与操作 · 存储与缓存（v0.5.4.2） ---------------- */
+
+    public static final String STORAGE_TITLE = "存储与缓存";
+    public static final String STORAGE_DESC = "查看占用并清理图片、清单与直播缓存";
+    public static final String STORAGE_POPUP_TITLE = "存储与缓存";
+    public static final String STORAGE_POPUP_DESC = "只清理可再生缓存；已安装内容、存档与源配置不受影响";
+    public static final String STORAGE_CLEAR_LABEL = "清理缓存";
+    public static final String STORAGE_CLOSE_LABEL = "关闭";
+    public static final String STORAGE_TOTAL_PREFIX = "合计 ";
+    public static final String STORAGE_EMPTY_HINT = "暂无可清理的缓存";
 
     public static final String APP_ENTRY_TITLE = "应用详情入口";
     public static final String APP_ENTRY_ROW_DESC = "打开已下载应用时的进入方式";
@@ -167,6 +179,7 @@ public final class SettingsPage {
             case HOME_ROW_APP_ENTRY: return APP_ENTRY_TITLE;
             case HOME_ROW_PHONE_DIR: return "手机方向键";
             case HOME_ROW_PHONE_PAD: return "手机手柄";
+            case HOME_ROW_STORAGE: return STORAGE_TITLE;
             default: return "";
         }
     }
@@ -178,13 +191,15 @@ public final class SettingsPage {
             case HOME_ROW_APP_ENTRY: return APP_ENTRY_ROW_DESC;
             case HOME_ROW_PHONE_DIR: return "手机控制端虚拟键布局";
             case HOME_ROW_PHONE_PAD: return "扫码连接手机作为手柄";
+            case HOME_ROW_STORAGE: return STORAGE_DESC;
             default: return "";
         }
     }
 
-    /** 除「应用详情入口」为弹窗行外，其余四行都是开关行（兼容 homeRowToggle 调用方）。 */
+    /** 除「应用详情入口」「存储与缓存」为弹窗行外，其余四行都是开关行（兼容 homeRowToggle 调用方）。 */
     public static boolean homeRowToggle(int row) {
-        return row >= 0 && row < HOME_ROW_COUNT && row != HOME_ROW_APP_ENTRY;
+        return row >= 0 && row < HOME_ROW_COUNT && row != HOME_ROW_APP_ENTRY
+                && row != HOME_ROW_STORAGE;
     }
 
     public static String homeValue(int row, boolean soundOn, boolean keyDebug, boolean stick,
