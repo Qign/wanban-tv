@@ -78,8 +78,12 @@ public class V0541SourcesTest {
                 SettingsPage.sourceMeta("market", false, true, "cm-1", false));
         assertEquals("直播源 · 央视 / 地方 · 随 App 下发",
                 SettingsPage.sourceMeta("live", true, false, "builtin-live", true));
-        assertEquals("直播源 · 自定义 m3u · 可关闭 · 可删除",
+        assertEquals("直播源 · 自定义 m3u · 设为默认后生效",
                 SettingsPage.sourceMeta("live", false, true, "cl-1", true));
+        assertEquals("默认 · 生效中", SettingsPage.liveSourceStatus(true, true, true));
+        assertEquals("默认 · 生效中 · 不可关闭", SettingsPage.liveSourceStatus(false, true, true));
+        assertEquals("备选 · 未生效", SettingsPage.liveSourceStatus(true, true, false));
+        assertEquals("已停用", SettingsPage.liveSourceStatus(true, false, false));
     }
 
     @Test public void sourceFocusRowsCountTabsAddRefreshRowsAndDeletes() {
@@ -167,6 +171,7 @@ public class V0541SourcesTest {
         assertTrue("合并自定义市场源", market.contains("SourceStore.get(context)") && market.contains("invalidate()"));
         String live = read("app/src/main/java/tv/wanban/arcade/LiveProbeActivity.java");
         assertTrue("自定义直播源默认优先", live.contains("customLiveDefaultUrl()"));
+        assertTrue("内置直播源开关生效", live.contains("liveBuiltinEnabled()"));
     }
 
     @Test public void unifiedCardDefaultsToCoverAndDropsTextIconPlate() throws Exception {

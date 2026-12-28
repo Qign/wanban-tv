@@ -482,7 +482,7 @@ public final class LiveProbeActivity extends Activity {
         });
     }
 
-    /** 远程清单 v2 的 source 优先；清单不可用/不合法时回落到内置默认源。用户默认的自定义直播源优先（D-061）。 */
+    /** 直播源单选（仅默认源生效）：自定义默认源优先；否则仅在内置直播源开启时走远程清单 / 内置兜底。 */
     private String resolveSource() {
         try {
             tv.wanban.service.market.SourceStore store =
@@ -490,7 +490,8 @@ public final class LiveProbeActivity extends Activity {
             if (store != null) {
                 String custom = store.customLiveDefaultUrl();
                 if (custom != null && !custom.isEmpty()) return custom;
-                if (!store.hasEnabledLive()) return "";
+                /* 内置直播源被关闭时不得回落到远程清单 / DEFAULT_SOURCE，否则关源开关不生效。 */
+                if (!store.liveBuiltinEnabled() || !store.hasEnabledLive()) return "";
             }
         } catch (RuntimeException ignored) {
             /* 源存储不可用时继续走内置链路 */

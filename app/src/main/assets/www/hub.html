@@ -126,7 +126,7 @@
       <div class="row"><div class="grow"><h3>市场源</h3><p>小应用 / 游戏清单地址，可添加、启停、设为默认</p></div><div class="state">›</div></div>
     </div>
     <div class="card tap" onclick="openList('live')">
-      <div class="row"><div class="grow"><h3>直播源</h3><p>m3u / m3u8 节目单地址，可添加、启停、设为默认</p></div><div class="state">›</div></div>
+      <div class="row"><div class="grow"><h3>直播源</h3><p>m3u / m3u8 节目单地址，仅默认源生效，其余为备选</p></div><div class="state">›</div></div>
     </div>
     <div class="card disabled"><h3>音乐源 · 即将支持</h3><p>后续版本开放</p></div>
     <button class="btn primary" onclick="enterHandheld()">进入手柄模式</button>
@@ -138,6 +138,7 @@
   <div class="view" id="viewList">
     <button class="back" onclick="switchMode('hub')">‹ 返回</button>
     <div class="h1" id="listTitle">市场源</div>
+    <p class="sub" id="listSub" style="display:none"></p>
     <div class="tabs">
       <button class="tab on" id="tabMarket" onclick="openList('market')">市场源</button>
       <button class="tab" id="tabLive" onclick="openList('live')">直播源</button>
@@ -333,6 +334,8 @@
     kind = k;
     selectedId = "";
     $("listTitle").textContent = k === "live" ? "直播源" : "市场源";
+    $("listSub").textContent = k === "live" ? "仅默认源生效，其余为备选；点「设为默认」切换。" : "";
+    $("listSub").style.display = k === "live" ? "" : "none";
     $("tabMarket").classList.toggle("on", k === "market");
     $("tabLive").classList.toggle("on", k === "live");
     showView("list");
@@ -356,6 +359,8 @@
   function openListk(k) {
     kind = k;
     $("listTitle").textContent = k === "live" ? "直播源" : "市场源";
+    $("listSub").textContent = k === "live" ? "仅默认源生效，其余为备选；点「设为默认」切换。" : "";
+    $("listSub").style.display = k === "live" ? "" : "none";
     $("tabMarket").classList.toggle("on", k === "market");
     $("tabLive").classList.toggle("on", k === "live");
     showView("list");
@@ -377,18 +382,23 @@
       return;
     }
     var html = "";
+    var live = kind === "live";
     for (var i = 0; i < list.length; i++) {
       var e = list[i];
       var sel = e.id === selectedId;
-      var st = !e.enabled ? "已停用" : (e.isDefault ? "已启用 · 默认" : "已启用");
+      var isDef = !!(e.default || e.isDefault);
+      var st = !e.enabled ? "已停用"
+        : (live ? (isDef ? "默认 · 生效中" : "备选 · 未生效")
+                : (isDef ? "已启用 · 默认" : "已启用"));
+      var active = live ? (e.enabled && isDef) : e.enabled;
       html += '<div class="src' + (sel ? " sel" : "") + '" onclick="selectSrc(\'' + esc(e.id) + '\')">'
         + '<div class="row"><div class="grow"><div class="name">' + esc(e.name) + '</div>'
         + '<div class="meta">' + esc(e.meta || "") + '</div></div>'
-        + '<div class="state' + (e.enabled ? "" : " off") + '">' + st + '</div></div>';
+        + '<div class="state' + (active ? "" : " off") + '">' + st + '</div></div>';
       if (e.deletable) {
         html += '<div class="tools">'
           + '<div class="grow"></div>'
-          + '<div class="sw' + (e.enabled ? " on" : "") + '" onclick="event.stopPropagation();toggleSrc(\'' + esc(e.id) + '\')"></div>'
+          + '<div class="sw' + (active ? " on" : "") + '" onclick="event.stopPropagation();toggleSrc(\'' + esc(e.id) + '\')"></div>'
           + '<button class="chip-btn danger" onclick="event.stopPropagation();removeSrc(\'' + esc(e.id) + '\')">删除</button>'
           + '</div>';
       }
@@ -401,7 +411,21 @@
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function selectSrc(id) { selectedId = id; renderList(); }
-  function toggleSrc(id) { sendHub("toggle", { id: id }); }
+  function findSrc(id) {
+    var list = state[kind] || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function toggleSrc(id) {
+    /* 直播源单选：点默认源 = 停用，点备选/停用源 = 切为默认并生效。 */
+    if (kind === "live") {
+      var e = findSrc(id);
+      if (e && e.enabled && (e.default || e.isDefault)) { sendHub("toggle", { id: id }); return; }
+      sendHub("default", { id: id });
+      return;
+    }
+    sendHub("toggle", { id: id });
+  }
   function removeSrc(id) { sendHub("remove", { id: id }); }
   function setSelectedDefault() {
     var id = selectedId;

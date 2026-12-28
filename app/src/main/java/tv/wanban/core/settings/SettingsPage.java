@@ -371,12 +371,12 @@ public final class SettingsPage {
     public static final String SRC_TAB_LIVE = "直播源";
     public static final String SRC_TAB_MUSIC = "音乐源 · 即将支持";
     public static final String SRC_SUMMARY_MARKET = "已启用市场源";
-    public static final String SRC_SUMMARY_LIVE = "已启用直播源";
+    public static final String SRC_SUMMARY_LIVE = "当前生效直播源 · 其余为备选";
     public static final String SRC_COUNT_SUFFIX = " 个源";
     public static final String SRC_ADD_LABEL = "＋ 添加源";
     public static final String SRC_REFRESH_ALL = "刷新全部";
     public static final String SRC_LIST_MARKET = "已配置源";
-    public static final String SRC_LIST_LIVE = "直播源列表";
+    public static final String SRC_LIST_LIVE = "直播源 · 仅默认源生效";
     public static final String SRC_DELETE = "删除";
     public static final String SRC_EMPTY = "还没有自定义源，点「＋ 添加源」开始";
     public static final String SRC_RISK = "建议使用可靠的市场源、直播源，来源由你自行判断";
@@ -411,18 +411,25 @@ public final class SettingsPage {
         return SRC_ROW_SOURCE_BASE + Math.max(0, sourceCount) + Math.max(0, deleteCount);
     }
 
-    /** 源行状态文字（设计稿口径：已启用 · 默认 · 不可关闭 / 已启用 · 可关闭 / 已停用）。 */
+    /** 市场源行状态文字（设计稿口径：已启用 · 默认 · 不可关闭 / 已启用 · 可关闭 / 已停用）。 */
     public static String sourceStatus(boolean builtin, boolean closable, boolean enabled, boolean isDefault) {
         if (!enabled) return "已停用";
         if (isDefault) return closable ? "已启用 · 默认" : "已启用 · 默认 · 不可关闭";
         return closable ? "已启用 · 可关闭" : "已启用";
     }
 
+    /** 直播源行状态文字（单选口径：仅默认源生效，其余启用源为备选，不叠加）。 */
+    public static String liveSourceStatus(boolean closable, boolean enabled, boolean isDefault) {
+        if (!enabled) return "已停用";
+        if (isDefault) return closable ? "默认 · 生效中" : "默认 · 生效中 · 不可关闭";
+        return "备选 · 未生效";
+    }
+
     /** 源行 meta 说明。 */
     public static String sourceMeta(String type, boolean builtin, boolean deletable, String id, boolean live) {
         if (live) {
             return builtin ? "直播源 · 央视 / 地方 · 随 App 下发"
-                    : "直播源 · 自定义 m3u · 可关闭 · 可删除";
+                    : "直播源 · 自定义 m3u · 设为默认后生效";
         }
         if (!builtin) return "用户添加 · 可关闭 · 可删除";
         if (SourceStoreIds.BUILTIN_APPS.equals(id)) return "内置集成 · wanban-apps · 随 App 下发";

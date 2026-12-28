@@ -299,7 +299,17 @@ public final class SourceStore {
     public synchronized Result setDefault(String type, String id) {
         Entry entry = byId(type, id);
         if (entry == null) return new Result(false, "源不存在", null);
-        if (!entry.enabled) return new Result(false, "请先开启该源", entry);
+        if (!entry.enabled) {
+            /* 直播源单选：设为默认即启用并切为唯一生效源；市场源仍要求先开启。 */
+            if (!SourceRules.isLive(type)) return new Result(false, "请先开启该源", entry);
+            if (entry.builtin) builtinOverrides.put(id, Boolean.TRUE);
+            else {
+                for (Custom c : custom) {
+                    if (c.id.equals(id)) { c.enabled = true; break; }
+                }
+            }
+            persist();
+        }
         if (SourceRules.TYPE_LIVE.equals(type)) defaultLive = id;
         else defaultMarket = id;
         prefs.edit().putString(SourceRules.TYPE_LIVE.equals(type) ? KEY_DEFAULT_LIVE : KEY_DEFAULT_MARKET, id).apply();
@@ -307,10 +317,22 @@ public final class SourceStore {
         return new Result(true, "已将「" + entry.name + "」设为默认", byId(type, id));
     }
 
-    /** 自定义源行主键动作：停用 → 启用 → 设为默认 三态切换。 */
+    /**
+     * 源行主键动作：
+     * <ul>
+     *   <li>直播源（单选，仅默认源生效）：点非默认行 → 设为默认（已停用则一并启用）；
+     *       点默认行 → 停用（不可关闭时不变）。</li>
+     *   <li>市场源（多源合并）：停用 → 启用 → 设为默认 三态切换。</li>
+     * </ul>
+     */
     public synchronized Result activateRow(String type, String id) {
         Entry entry = byId(type, id);
         if (entry == null) return new Result(false, "源不存在", null);
+        if (SourceRules.isLive(type)) {
+            if (!entry.isDefault) return setDefault(type, id);
+            if (entry.closable) return toggle(type, id);
+            return new Result(true, "「" + entry.name + "」已是默认源且不可关闭", entry);
+        }
         if (!entry.enabled) return toggle(type, id);
         if (!entry.isDefault) return setDefault(type, id);
         if (entry.closable) return toggle(type, id);
@@ -350,7 +372,7 @@ public final class SourceStore {
 
     /* ---------------- 直播源读取 ---------------- */
 
-    /** 用户设为默认的自定义直播源地址；默认仍是内置源时返回空串。 */
+    /** 当前生效的自定义默认直播源地址（直播源单选，不叠加）；默认仍是内置源时返回空串。 */
     public String customLiveDefaultUrl() {
         for (Entry e : list(SourceRules.TYPE_LIVE)) {
             if (e.isDefault && !e.builtin) return e.url;
@@ -358,7 +380,7 @@ public final class SourceStore {
         return "";
     }
 
-    /** 内置直播源是否开启。 */
+    /** 内置直播源是否开启；关闭且不回落自定义默认源时直播页不再加载内置清单。 */
     public boolean liveBuiltinEnabled() {
         for (Entry e : list(SourceRules.TYPE_LIVE)) {
             if (BUILTIN_LIVE.equals(e.id)) return e.enabled;

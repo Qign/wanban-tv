@@ -1539,7 +1539,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         strokeRect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + SRC_SUMMARY_H),
                 UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.SHEET, px(1f));
         int enabled = 0;
-        for (SourceStore.Entry e : srcEntries) if (e.enabled) enabled++;
+        for (SourceStore.Entry e : srcEntries) {
+            if (srcTab == 1 ? (e.enabled && e.isDefault) : e.enabled) enabled++;
+        }
         textInBox(c, srcTab == 1 ? SettingsPage.SRC_SUMMARY_LIVE : SettingsPage.SRC_SUMMARY_MARKET,
                 px(ROW_X + 32f), px(top + 16f), px(32f), px(24f), UiTokens.Colors.TEXT_SECONDARY, false);
         textInBox(c, enabled + SettingsPage.SRC_COUNT_SUFFIX, px(ROW_X + 32f), px(top + 48f), px(48f),
@@ -1602,8 +1604,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                     UiTokens.Colors.TEXT_PRIMARY, true);
             textInBox(c, SettingsPage.sourceMeta(currentSourceType(), e.builtin, e.deletable, e.id, srcTab == 1),
                     px(x + 24f), px(rowTop + 48f), px(32f), px(24f), UiTokens.Colors.TEXT_TERTIARY, false);
-            String status = SettingsPage.sourceStatus(e.builtin, e.closable, e.enabled, e.isDefault);
-            int statusColor = e.enabled ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.TEXT_MUTED;
+            String status = srcTab == 1
+                    ? SettingsPage.liveSourceStatus(e.closable, e.enabled, e.isDefault)
+                    : SettingsPage.sourceStatus(e.builtin, e.closable, e.enabled, e.isDefault);
+            int statusColor = (srcTab == 1 ? (e.enabled && e.isDefault) : e.enabled)
+                    ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.TEXT_MUTED;
             if (e.deletable) {
                 float dw = 104f, dh = 40f;
                 float dx = x + w - 24f - dw;
