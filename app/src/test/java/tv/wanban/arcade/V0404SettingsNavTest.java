@@ -76,17 +76,19 @@ public class V0404SettingsNavTest {
         assertEquals("中间正常上移", 1, SettingsPage.movedRow(2, -1, rows));
         assertEquals("版本与更新分类三行（当前版本 + 自动检查 + 下载代理）", 3,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
-        assertEquals("通用与操作分类六行（v0.5.4.2 加存储与缓存）", 6,
+        assertEquals("通用与操作分类七行（v0.5.4.2 存储与缓存 + 2026-12-29 主题）", 7,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
         assertEquals("市场源管理行数 = 刷新全部 + 源个数", 4,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_SOURCES, 3));
         assertEquals("扩展与插件分类三行（手柄 H5 / 布局 / 核心）", 3,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_PLUGINS));
-        assertEquals("行高档：>4 行 96 / ≤4 行 112",
+        assertEquals("行高档：5–6 行 96 / ≤4 行 112",
                 96f, SettingsPage.rowHeight(5), 0.001f);
         assertEquals("行高档：4 行 112", 112f, SettingsPage.rowHeight(4), 0.001f);
-        assertEquals("行距：>4 行 10 / ≤4 行 16",
+        assertEquals("行高档：7 行起压到 88（落进底部安全区）", 88f, SettingsPage.rowHeight(7), 0.001f);
+        assertEquals("行距：5–6 行 10 / ≤4 行 16",
                 10f, SettingsPage.rowGap(5), 0.001f);
+        assertEquals("行距：7 行起 8", 8f, SettingsPage.rowGap(7), 0.001f);
         assertEquals("版本与更新第一行按上停住",
                 0, SettingsPage.movedRow(0, -1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE)));
         assertEquals("版本与更新第一行按下到自动更新行",

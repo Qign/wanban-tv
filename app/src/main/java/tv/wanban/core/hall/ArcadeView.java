@@ -37,6 +37,7 @@ import tv.wanban.core.input.VirtualPadInput;
 import tv.wanban.core.input.KeyDiagnostics;
 import tv.wanban.core.input.TvPadPolicy;
 import tv.wanban.core.search.SearchModel;
+import tv.wanban.core.ui.Theme;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.core.ui.GameViewport;
 import tv.wanban.core.ui.BackLayerStack;
@@ -449,6 +450,8 @@ public final class ArcadeView extends View {
         /* 0.5.2.8：大厅不再整层开软件渲染层（1080p 全屏 CPU 软绘位图极慢），
          * 走默认 GPU 硬件加速；焦点光晕改由多层半透明描边绘制。 */
         prefs = context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
+        /* 2026-12-29 多色主题：绘制前先把已保存的大厅主题写入 token（未保存过 = 默认极光蓝）。 */
+        Theme.byId(prefs.getString("theme_id", Theme.DEFAULT.id)).apply();
         nes = new NesGameModule(context);
         library = RomLibrary.load(context);
         library.setTarget(this);
@@ -2496,6 +2499,19 @@ public final class ArcadeView extends View {
 
     /** 供 SettingsScreen 读写 FR-62「应用详情入口」。 */
     public int settingsAppEntryMode() { return detailAppEntryMode(); }
+
+    /** 当前大厅主题 id（wanban_local.theme_id，未设置回落默认极光蓝）。 */
+    public String settingsThemeId() {
+        return Theme.byId(prefs.getString("theme_id", null)).id;
+    }
+
+    /** 确认切换大厅主题：落盘 + 立即写入 token + 重绘。只作用于大厅壳，小应用与手柄不跟随。 */
+    public void settingsSetTheme(String id) {
+        Theme t = Theme.byId(id);
+        prefs.edit().putString("theme_id", t.id).apply();
+        t.apply();
+        invalidate();
+    }
 
     public void settingsSetAppEntryMode(int mode) {
         prefs.edit().putString("app_entry_mode", DetailPage.entryModeKey(mode)).apply();

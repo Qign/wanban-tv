@@ -411,10 +411,11 @@ public class V0403SettingsUpdateTest {
         assertEquals("应用详情入口", SettingsPage.title(SettingsPage.HOME_ROW_APP_ENTRY));
         assertEquals("手机方向键", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_DIR));
         assertEquals("手机手柄", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_PAD));
+        assertEquals("主题", SettingsPage.title(SettingsPage.HOME_ROW_THEME));
         assertEquals("扩展与插件", SettingsPage.categoryTitle(SettingsPage.CATEGORY_PLUGINS));
         assertEquals("首页分类数是 4", 4, SettingsPage.CATEGORY_COUNT);
-        assertEquals("首页行数是 6（v0.5.4.2 加存储与缓存）", 6, SettingsPage.HOME_ROW_COUNT);
-        assertEquals("焦点数 = 分类 + 行", 10, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("首页行数是 7（v0.5.4.2 存储与缓存 + 2026-12-29 主题）", 7, SettingsPage.HOME_ROW_COUNT);
+        assertEquals("焦点数 = 分类 + 行", 11, SettingsPage.HOME_FOCUS_COUNT);
         /* 状态行不再静态假数据：HOME_FOOT 已清空，避免把编造的网络/代理/手柄状态显示给用户。 */
         assertEquals("首页状态行不再静态假数据", "", SettingsPage.HOME_FOOT);
     }

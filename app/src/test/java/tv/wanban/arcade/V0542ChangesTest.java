@@ -76,7 +76,7 @@ public class V0542ChangesTest {
 
     @Test public void settingsPageStorageRowCopyAndNotAToggle() {
         assertEquals(5, SettingsPage.HOME_ROW_STORAGE);
-        assertEquals(6, SettingsPage.HOME_ROW_COUNT);
+        assertEquals(7, SettingsPage.HOME_ROW_COUNT);
         assertEquals("存储与缓存", SettingsPage.STORAGE_TITLE);
         assertEquals("查看占用并清理图片、清单与直播缓存", SettingsPage.STORAGE_DESC);
         assertEquals("清理缓存", SettingsPage.STORAGE_CLEAR_LABEL);
