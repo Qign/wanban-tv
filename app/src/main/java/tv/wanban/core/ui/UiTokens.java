@@ -65,9 +65,15 @@ public final class UiTokens {
         public static final int BG_OVERLAY = 0xFF1E2431;
         public static final int BORDER_OUTLINE = 0xFF2C3341;
         public static final int BORDER_SUBTLE = 0xFF2A3141;
-        public static final int BRAND_PRIMARY = 0xFF6E7CFF;
+        /**
+         * 主色（焦点 / 主按钮 / 选中 tab / 下载中状态点）。<b>非 final</b>：由 {@link Theme#apply()} 写入，
+         * 随大厅主题切换（多色主题，2026-12-29）；默认值为极光蓝。
+         */
+        public static int BRAND_PRIMARY = 0xFF6E7CFF;
+        /** 次强调琥珀（可更新徽标 / FC 标签 / 金色提示），四套主题都不变。 */
         public static final int BRAND_ACCENT = 0xFFFFC46B;
-        public static final int STATUS_SUCCESS = 0xFF4ADE9B;
+        /** 成功态。非 final：随主题切换（绿主题走青绿、粉色走薄荷青）。 */
+        public static int STATUS_SUCCESS = 0xFF4ADE9B;
         public static final int STATUS_ERROR = 0xFFFF7A7A;
 
         /* §1.2 文字色阶（4） */
@@ -91,8 +97,10 @@ public final class UiTokens {
         /* §1.6 v2.2 补充（9） */
         public static final int BG_INSET = 0xFF12161C;
         public static final int BG_INPUT = 0xFF0F1319;
-        public static final int BG_FOCUS = 0xFF222A3A;
-        public static final int BG_SELECTED = 0xFF2A3345;
+        /** 焦点提亮底。非 final：随主题切换（默认蓝灰，其他主题按主色淡染）。 */
+        public static int BG_FOCUS = 0xFF222A3A;
+        /** 选中态底。非 final：随主题切换。 */
+        public static int BG_SELECTED = 0xFF2A3345;
         public static final int BORDER_DANGER = 0xFF3A2A33;
         public static final int TEXT_DISABLED = 0xFF4A5468;
         /** 二维码纸底：纯白唯一例外（§1.5）。 */
@@ -127,6 +135,22 @@ public final class UiTokens {
     public static int alpha(int color, float percent) {
         int a = Math.round(Math.max(0f, Math.min(100f, percent)) / 100f * 255f);
         return (color & 0x00FFFFFF) | (a << 24);
+    }
+
+    /**
+     * 写入当前主题的 4 个可切换语义色（由 {@link Theme#apply()} 调用，2026-12-29 多色主题）。
+     * 同时刷新旧别名，避免直接引用 {@code PRIMARY} / {@code SUCCESS} / {@code FOCUS_SURFACE} 的
+     * 大厅弹层（如 HallExitPrompt）停留在旧值。结构性暗色底与文字色阶不受影响。
+     */
+    public static void applyTheme(int primary, int success, int bgSelected, int bgFocus) {
+        Colors.BRAND_PRIMARY = primary;
+        Colors.STATUS_SUCCESS = success;
+        Colors.BG_SELECTED = bgSelected;
+        Colors.BG_FOCUS = bgFocus;
+        PRIMARY = primary;
+        SUCCESS = success;
+        FOCUS_SURFACE = bgFocus;
+        TOPBAR_TAB_FOCUS_FILL = bgSelected;
     }
 
     /* =====================================================================
@@ -301,14 +325,14 @@ public final class UiTokens {
      * 五、兼容别名（旧常量 → 新语义 token；§11.3 / §11.4 色值收敛）
      * ===================================================================== */
 
-    /* 颜色：色值以规范 v2.2 为准（§1.5 历史双值收口） */
+    /* 颜色：色值以规范 v2.2 为准（§1.5 历史双值收口）。非 final 的四项随大厅主题切换。 */
     public static final int BACKGROUND = Colors.BG_BASE;
     public static final int SURFACE = Colors.BG_SURFACE;
     public static final int SURFACE_ELEVATED = Colors.BG_ELEVATED;
     public static final int OUTLINE = Colors.BORDER_OUTLINE;
-    public static final int PRIMARY = Colors.BRAND_PRIMARY;
+    public static int PRIMARY = Colors.BRAND_PRIMARY;
     public static final int ACCENT = Colors.BRAND_ACCENT;
-    public static final int SUCCESS = Colors.STATUS_SUCCESS;
+    public static int SUCCESS = Colors.STATUS_SUCCESS;
     public static final int ERROR = Colors.STATUS_ERROR;
     public static final int TEXT_PRIMARY = Colors.TEXT_PRIMARY;
     public static final int TEXT_SECONDARY = Colors.TEXT_SECONDARY;
@@ -319,7 +343,12 @@ public final class UiTokens {
     /** 弹层遮罩（旧：背景色 80%）；新代码用 {@code alpha(OVERLAY_SCRIM, 50/55/60)}。 */
     public static final int SCRIM = 0xCC0A0C11;
 
-    /* 虚拟按键（§12.6：浮层原生坐标口径，保留） */
+    /* 虚拟按键（§12.6：浮层原生坐标口径，保留）。
+     * 手机手柄浮层是外置配色，固定沿用原蓝色主色，不随大厅主题切换（2026-12-29）。
+     * PAD_FILL_ON 仍是 0x996E7CFF（#6E7CFF @60%），PAD_PRIMARY / PAD_SUCCESS 供 PhonePadDialog 使用。 */
+    public static final int PAD_PRIMARY = 0xFF6E7CFF;
+    public static final int PAD_SUCCESS = 0xFF4ADE9B;
+    public static final int PAD_FOCUS_SURFACE = 0xFF222A3A;
     public static final int PAD_FILL = 0x4D1F2531;
     public static final int PAD_FILL_DIM = 0x331F2531;
     public static final int PAD_FILL_ON = 0x996E7CFF;
@@ -332,7 +361,7 @@ public final class UiTokens {
     public static final int RAIL_ITEM_TEXT_ON = Colors.TEXT_PRIMARY;
     public static final int TOPBAR_BG = 0xFF0D1017;
     public static final int TOPBAR_LINE = 0xFF1A1F29;
-    public static final int TOPBAR_TAB_FOCUS_FILL = Colors.BG_SELECTED;
+    public static int TOPBAR_TAB_FOCUS_FILL = Colors.BG_SELECTED;
 
     /* 间距 / 边距 */
     public static final float UNIT = 4f * BOARD_TO_DESIGN;
@@ -352,7 +381,7 @@ public final class UiTokens {
 
     /* 焦点态（§5.2 / §3.3：4px Outside + 上浮 3px + 140ms ease-out，不缩放） */
     public static final float FOCUS_STROKE = 4f * BOARD_TO_DESIGN;
-    public static final int FOCUS_SURFACE = Colors.BG_FOCUS;
+    public static int FOCUS_SURFACE = Colors.BG_FOCUS;
     public static final float TOPBAR_TAB_FOCUS_STROKE = FOCUS_STROKE;
     public static final float FOCUS_LIFT = 3f * BOARD_TO_DESIGN;
     public static final long FOCUS_ANIM_MS = 140L;

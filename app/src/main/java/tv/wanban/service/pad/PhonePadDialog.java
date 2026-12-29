@@ -110,12 +110,12 @@ public final class PhonePadDialog {
         paint.setColor(SCRIM);
         c.drawRect(0f, 0f, 1280f, 720f, paint);
 
-        paint.setColor(connected ? FOCUS_SURFACE : SURFACE);
+        paint.setColor(connected ? PAD_FOCUS_SURFACE : SURFACE);
         c.drawRoundRect(CARD_X, CARD_Y, CARD_X + CARD_W, CARD_Y + CARD_H,
                 RADIUS_SHEET, RADIUS_SHEET, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(FOCUS_STROKE);
-        paint.setColor(connected ? SUCCESS : PRIMARY);
+        paint.setColor(connected ? PAD_SUCCESS : PAD_PRIMARY);
         c.drawRoundRect(CARD_X + 2, CARD_Y + 2, CARD_X + CARD_W - 2, CARD_Y + CARD_H - 2,
                 RADIUS_SHEET, RADIUS_SHEET, paint);
         paint.setStyle(Paint.Style.FILL);
@@ -142,7 +142,7 @@ public final class PhonePadDialog {
 
         /* 状态行：左下角对二维码区域。v0.3.0.4 取消「即将过期」变色。 */
         text(c, "状态 · " + status, boxLeft, CARD_Y + 372, 18f,
-                connected ? SUCCESS : TEXT_SECONDARY, true);
+                connected ? PAD_SUCCESS : TEXT_SECONDARY, true);
         if (!error.isEmpty()) {
             text(c, error, boxLeft, CARD_Y + 400, 16f, ERROR, false);
         }
@@ -194,18 +194,18 @@ public final class PhonePadDialog {
 
     private void drawConnectedBox(Canvas c, float left, float top) {
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor((SUCCESS & 0x00FFFFFF) | 0x22000000);
+        paint.setColor((PAD_SUCCESS & 0x00FFFFFF) | 0x22000000);
         c.drawRoundRect(left - 14, top - 14, left + QR_SIZE + 14, top + QR_SIZE + 14, 14f, 14f, paint);
 
         float cx = left + QR_SIZE / 2f, cy = top + QR_SIZE / 2f;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(6f);
-        paint.setColor(SUCCESS);
+        paint.setColor(PAD_SUCCESS);
         c.drawCircle(cx, cy - 14, 34f, paint);
         c.drawLine(cx - 15, cy - 14, cx - 3, cy - 1, paint);
         c.drawLine(cx - 3, cy - 1, cx + 16, cy - 28, paint);
         paint.setStyle(Paint.Style.FILL);
-        textCenter(c, "已接入", cx, cy + 58, 18f, SUCCESS, true);
+        textCenter(c, "已接入", cx, cy + 58, 18f, PAD_SUCCESS, true);
     }
 
     private void drawSteps(Canvas c, float left, float top, boolean pending) {
@@ -217,9 +217,9 @@ public final class PhonePadDialog {
         float y = top + 16f;
         for (int i = 0; i < steps.length; i++) {
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor((PRIMARY & 0x00FFFFFF) | 0x2A000000);
+            paint.setColor((PAD_PRIMARY & 0x00FFFFFF) | 0x2A000000);
             c.drawCircle(left + 14f, y - 6f, 14f, paint);
-            textCenter(c, String.valueOf(i + 1), left + 14f, y, 16f, PRIMARY, true);
+            textCenter(c, String.valueOf(i + 1), left + 14f, y, 16f, PAD_PRIMARY, true);
             text(c, steps[i], left + 42f, y, 18f, TEXT_PRIMARY, false);
             y += 46f;
         }
@@ -234,7 +234,7 @@ public final class PhonePadDialog {
     }
 
     private void drawConnectedSteps(Canvas c, float left, float top, PhonePadLink link, long now) {
-        text(c, link == null ? "已连接 · 1P" : link.statusText(now), left, top + 22f, 20f, SUCCESS, true);
+        text(c, link == null ? "已连接 · 1P" : link.statusText(now), left, top + 22f, 20f, PAD_SUCCESS, true);
         String[] lines = {
                 "手感与实体手柄一致：A / B / X / Y、肩键、方向键、左摇杆",
                 "手机可直接退出页面；断开时游戏不暂停，继续用原输入设备",

@@ -30,9 +30,8 @@ public final class HallExitPrompt {
     private static final int GOLD = UiTokens.ACCENT;
     private static final int DIM = UiTokens.TEXT_MUTED;
     private static final int ROW = UiTokens.SURFACE;
-    private static final int ROW_FOCUS = UiTokens.FOCUS_SURFACE;
     private static final int EDGE = UiTokens.OUTLINE;
-    private static final int EDGE_FOCUS = UiTokens.PRIMARY;
+    /* 2026-12-29 多色主题：聚焦底与聚焦描边不再静态缓存，绘制时直接读 UiTokens 当前主题值。 */
 
     private Paint p;   // created on first draw so unit tests stay free of Android natives
     private boolean visible;
@@ -116,13 +115,13 @@ public final class HallExitPrompt {
         for (int i = 0; i < LABELS.length; i++) {
             float left = buttonLeft(i);
             boolean focus = i == selected;
-            p.setColor(focus ? ROW_FOCUS : ROW);
+            p.setColor(focus ? UiTokens.FOCUS_SURFACE : ROW);
             c.drawRoundRect(left, BUTTON_TOP, left + BUTTON_WIDTH, BUTTON_TOP + BUTTON_HEIGHT,
                     UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, p);
             if (focus) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(UiTokens.FOCUS_STROKE);
-                p.setColor(EDGE_FOCUS);
+                p.setColor(UiTokens.PRIMARY);
                 c.drawRoundRect(left, BUTTON_TOP, left + BUTTON_WIDTH, BUTTON_TOP + BUTTON_HEIGHT,
                         UiTokens.RADIUS_CARD, UiTokens.RADIUS_CARD, p);
                 p.setStyle(Paint.Style.FILL);

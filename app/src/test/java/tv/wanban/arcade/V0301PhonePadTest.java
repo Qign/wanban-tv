@@ -158,8 +158,10 @@ public class V0301PhonePadTest {
         /* v0.4.2：版本号行收进「版本与更新」子页；v0.5.4.2 起首页通用行末尾追加「存储与缓存」，
          * 手机手柄紧随其后、排在它前面一行。 */
         assertEquals("手机手柄", SettingsPage.title(SettingsPage.HOME_ROW_PHONE_PAD));
-        assertEquals("存储与缓存排在首页最后一行",
-                SettingsPage.HOME_ROW_COUNT - 1, SettingsPage.HOME_ROW_STORAGE);
+        assertEquals("主题排在首页最后一行（2026-12-29 多色主题）",
+                SettingsPage.HOME_ROW_COUNT - 1, SettingsPage.HOME_ROW_THEME);
+        assertEquals("存储与缓存排在手机手柄后、主题前",
+                SettingsPage.HOME_ROW_THEME - 1, SettingsPage.HOME_ROW_STORAGE);
         assertEquals("手机手柄排在存储与缓存前一行",
                 SettingsPage.HOME_ROW_STORAGE - 1, SettingsPage.HOME_ROW_PHONE_PAD);
         assertTrue("手机手柄行排在音效/按键调试之后",
@@ -170,12 +172,13 @@ public class V0301PhonePadTest {
     }
 
     @Test public void settingsRowsStayContiguousAndCounted() {
-        assertEquals("首页行总数（通用与操作 6 行：v0.5.4.2 加存储与缓存）", 6, SettingsPage.HOME_ROW_COUNT);
+        assertEquals("首页行总数（通用与操作 7 行：v0.5.4.2 存储与缓存 + 2026-12-29 主题）", 7, SettingsPage.HOME_ROW_COUNT);
         for (int row = 0; row < SettingsPage.HOME_ROW_COUNT; row++) {
             assertFalse("第 " + row + " 行必须有标题", SettingsPage.title(row).isEmpty());
             assertFalse("第 " + row + " 行必须有说明", SettingsPage.desc(row).isEmpty());
-            assertEquals("除「应用详情入口」「存储与缓存」弹窗行外都是开关行",
-                    row != SettingsPage.HOME_ROW_APP_ENTRY && row != SettingsPage.HOME_ROW_STORAGE,
+            assertEquals("除三个弹窗行外都是开关行",
+                    row != SettingsPage.HOME_ROW_APP_ENTRY && row != SettingsPage.HOME_ROW_STORAGE
+                            && row != SettingsPage.HOME_ROW_THEME,
                     SettingsPage.homeRowToggle(row));
             /* 焦点编号紧跟在左侧分类导航之后，行与焦点一一对应。 */
             assertEquals("行与焦点编号一一对应",
@@ -184,7 +187,7 @@ public class V0301PhonePadTest {
                     row, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(row)));
         }
         assertEquals("越界行没有标题", "", SettingsPage.title(SettingsPage.HOME_ROW_COUNT));
-        assertEquals("4 个分类 + 6 行可聚焦", 10, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("4 个分类 + 7 行可聚焦", 11, SettingsPage.HOME_FOCUS_COUNT);
     }
 
     @Test public void phonePadRowIsASwitchInsteadOfAnAction() {

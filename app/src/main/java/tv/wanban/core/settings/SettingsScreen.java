@@ -17,6 +17,7 @@ import java.util.Map;
 
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.hall.DetailPage;
+import tv.wanban.core.ui.Theme;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.service.apps.AppLibrary;
 import tv.wanban.service.cache.StorageCache;
@@ -121,6 +122,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private boolean storagePopupOpen;
     private int storagePopupFocus;
     private long[] storageSizes = new long[StorageCache.COUNT];
+    /* 主题弹窗（2026-12-29 多色主题）：方向键即时预览，Enter 落盘，Back / 关闭回滚 */
+    private boolean themePopupOpen;
+    private int themePopupFocus;
+    private String themePopupOriginal = Theme.DEFAULT.id;
     private boolean notesPopupOpen;
     private boolean notesIsNewVersion;
     private int notesReturnFocus = SettingsPage.DETAIL_FOCUS_NOTES;
@@ -211,6 +216,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private void closeAllPopups() {
         appEntryPopupOpen = false;
         storagePopupOpen = false;
+        if (themePopupOpen) {
+            themePopupOpen = false;
+            Theme.byId(themePopupOriginal).apply();
+        }
         notesPopupOpen = false;
         pluginPopupRow = -1;
         if (srcQrOpen || phoneHubOpen) view.settingsReleaseHubQr();
@@ -221,7 +230,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private boolean anyPopupOpen() {
-        return appEntryPopupOpen || storagePopupOpen || notesPopupOpen || pluginPopupRow >= 0
+        return appEntryPopupOpen || storagePopupOpen || themePopupOpen || notesPopupOpen || pluginPopupRow >= 0
                 || srcAddOpen || srcQrOpen || phoneHubOpen;
     }
 
@@ -250,6 +259,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             notesPopupOpen = false;
             updateFocus = notesReturnFocus;
             view.invalidate();
+            return true;
+        }
+        if (themePopupOpen) {
+            cancelThemePopup();
             return true;
         }
         if (appEntryPopupOpen) {
@@ -283,6 +296,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (phoneHubOpen) return 2;
         if (srcQrOpen) return 2;
         if (srcAddOpen) return srcAddKeyOpen ? SettingsPage.keyCount(srcAddKeyUrl) : SRC_ADD_ITEM_COUNT;
+        if (themePopupOpen) return Theme.ALL.length;
         if (appEntryPopupOpen) return DetailPage.ENTRY_COUNT;
         if (storagePopupOpen) return 2;
         if (notesPopupOpen) return 1;
@@ -295,6 +309,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (phoneHubOpen) return phoneHubFocus;
         if (srcQrOpen) return srcQrFocus;
         if (srcAddOpen) return srcAddKeyOpen ? srcAddKeyFocus : srcAddFocus;
+        if (themePopupOpen) return themePopupFocus;
         if (appEntryPopupOpen) return appEntryPopupFocus;
         if (storagePopupOpen) return storagePopupFocus;
         if (notesPopupOpen) return 0;
@@ -323,6 +338,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 if (index < 0 || index >= SRC_ADD_ITEM_COUNT || index == srcAddFocus) return false;
                 srcAddFocus = index;
             }
+            view.invalidate();
+            return true;
+        }
+        if (themePopupOpen) {
+            if (index < 0 || index >= Theme.ALL.length || themePopupFocus == index) return false;
+            themePopupFocus = index;
+            Theme.ALL[index].apply();
             view.invalidate();
             return true;
         }
@@ -372,6 +394,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return true;
         }
         if (srcAddOpen) return moveSrcAdd(dx, dy);
+        if (themePopupOpen) {
+            if (dx == 0 && dy == 0) return true;
+            int step = dx != 0 ? dx : dy;
+            int next = Math.max(0, Math.min(Theme.ALL.length - 1, themePopupFocus + step));
+            return focusItem(next);
+        }
         if (appEntryPopupOpen) {
             if (dy == 0) return true;
             int next = SettingsPage.movedRow(appEntryPopupFocus, dy, DetailPage.ENTRY_COUNT);
@@ -440,6 +468,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             }
             return true;
         }
+        if (themePopupOpen) {
+            if (index >= 0 && index < Theme.ALL.length) themePopupFocus = index;
+            commitThemePopup();
+            return true;
+        }
         if (appEntryPopupOpen) {
             if (index >= 0 && index < DetailPage.ENTRY_COUNT) appEntryPopupFocus = index;
             commitAppEntry();
@@ -471,6 +504,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
     public int hitItem(float x, float y) {
         if (phoneHubOpen || srcQrOpen || srcAddOpen) return hitSrcPopup(x, y);
+        if (themePopupOpen) {
+            for (int i = 0; i < Theme.ALL.length; i++) {
+                if (inBox(x, y, px(528f), px(360f + i * 100f), px(864f), px(88f))) return i;
+            }
+            return -1;
+        }
         if (appEntryPopupOpen) {
             for (int i = 0; i < DetailPage.ENTRY_COUNT; i++) {
                 if (inBox(x, y, px(528f), px(400f + i * 124f), px(864f), px(112f))) return i;
@@ -862,6 +901,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             case SettingsPage.HOME_ROW_STORAGE:
                 openStoragePopup();
                 break;
+            case SettingsPage.HOME_ROW_THEME:
+                openThemePopup();
+                break;
             default:
                 break;
         }
@@ -869,6 +911,30 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     /* ---------------- 存储与缓存弹窗（v0.5.4.2） ---------------- */
+
+    /* ---------------- 主题弹窗（2026-12-29 多色主题） ---------------- */
+
+    private void openThemePopup() {
+        themePopupOriginal = view.settingsThemeId();
+        themePopupFocus = Theme.indexOf(themePopupOriginal);
+        themePopupOpen = true;
+        view.invalidate();
+    }
+
+    /** 取消：把预览中的主色回滚到打开弹窗前的已保存主题。 */
+    private void cancelThemePopup() {
+        themePopupOpen = false;
+        Theme.byId(themePopupOriginal).apply();
+        view.invalidate();
+    }
+
+    private void commitThemePopup() {
+        Theme t = Theme.byIndex(themePopupFocus);
+        themePopupOpen = false;
+        view.settingsSetTheme(t.id);
+        toast("已切换为「" + t.label + "」");
+        view.invalidate();
+    }
 
     private void openStoragePopup() {
         storageSizes = StorageCache.summary(context.getFilesDir());
@@ -1498,6 +1564,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (screen == SettingsPage.SCREEN_HOME) drawHome(c);
         else drawUpdateDetail(c);
         /* 0.5.2.7：提示已改由 ArcadeView 全局左下角弱提示绘制，不再画旧底部横条。 */
+        if (themePopupOpen) drawThemePopup(c);
         if (appEntryPopupOpen) drawAppEntryPopup(c);
         if (storagePopupOpen) drawStoragePopup(c);
         if (notesPopupOpen) drawNotesPopup(c);
@@ -2027,9 +2094,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         drawRowFrame(c, top, h, focused);
 
         int count = rowCount();
-        float titleOffset = count > 4 ? 14f : 22f;
-        float descOffset = count > 4 ? 50f : 60f;
-        float valueOffset = count > 4 ? 32f : 40f;
+        float titleOffset = count > 6 ? 8f : (count > 4 ? 14f : 22f);
+        float descOffset = count > 6 ? 44f : (count > 4 ? 50f : 60f);
+        float valueOffset = count > 6 ? 26f : (count > 4 ? 32f : 40f);
 
         String title, desc, value;
         int valueColor = UiTokens.Colors.TEXT_SECONDARY;
@@ -2073,7 +2140,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             desc = SettingsPage.desc(row);
             value = SettingsPage.homeValue(row, view.settingsSoundOn(), view.settingsKeyDebugOn(),
                     view.settingsPadStick(), view.settingsPhonePadOn(), view.settingsPhonePadStatus(),
-                    view.settingsAppEntryMode());
+                    view.settingsAppEntryMode(), Theme.byId(view.settingsThemeId()).label);
             if ((row == SettingsPage.HOME_ROW_SOUND && view.settingsSoundOn())
                     || (row == SettingsPage.HOME_ROW_KEY_DEBUG && view.settingsKeyDebugOn())) {
                 valueColor = UiTokens.Colors.STATUS_SUCCESS;
@@ -2351,6 +2418,62 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         }
         textInBox(c, "方向键 选择 · Enter 确认 · Back 关闭", px(x + 48f), px(y + h - 40f), px(30f),
                 px(TEXT_BODY), UiTokens.Colors.TEXT_MUTED, false);
+    }
+
+    private void drawThemePopup(Canvas c) {
+        drawOverlay(c);
+        float x = 480f, y = 220f, w = 960f, h = 640f;
+        rect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BG_SURFACE, UiTokens.Shape.SHEET);
+        strokeRect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BORDER_OUTLINE,
+                UiTokens.Shape.SHEET, px(1f));
+
+        textInBox(c, SettingsPage.THEME_TITLE, px(x + 48f), px(y + 34f), px(42f), px(TEXT_H2),
+                UiTokens.Colors.TEXT_PRIMARY, true);
+        textInBox(c, SettingsPage.THEME_POPUP_DESC, px(x + 48f), px(y + 86f), px(32f),
+                px(TEXT_BODY), UiTokens.Colors.TEXT_SECONDARY, false);
+
+        for (int i = 0; i < Theme.ALL.length; i++) {
+            Theme t = Theme.ALL[i];
+            float cy = 360f + i * 100f, cw = 864f, ch = 88f;
+            boolean on = themePopupFocus == i;
+            rect(c, px(528f), px(cy), px(528f + cw), px(cy + ch),
+                    on ? UiTokens.Colors.BG_ELEVATED : UiTokens.Colors.BG_SURFACE_ALT, UiTokens.Shape.CARD);
+            strokeRect(c, px(528f), px(cy), px(528f + cw), px(cy + ch),
+                    on ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE,
+                    UiTokens.Shape.CARD, px(on ? 2f : 1f));
+
+            float rcx = 528f + 44f, rcy = cy + ch / 2f;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(px(2f));
+            paint.setColor(on ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.TEXT_MUTED);
+            c.drawCircle(px(rcx), px(rcy), px(14f), paint);
+            if (on) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(UiTokens.Colors.BRAND_PRIMARY);
+                c.drawCircle(px(rcx), px(rcy), px(14f), paint);
+                paint.setColor(UiTokens.Colors.BG_BASE);
+                c.drawCircle(px(rcx), px(rcy), px(5f), paint);
+            }
+
+            /* 色样：主色 + 成功态（本色即主题实际写入 token 的值） */
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(t.primary);
+            c.drawCircle(px(528f + 92f), px(rcy), px(13f), paint);
+            paint.setColor(t.success);
+            c.drawCircle(px(528f + 128f), px(rcy), px(13f), paint);
+
+            textInBox(c, t.label, px(528f + 156f), px(cy + 22f), px(40f), px(TEXT_ITEM),
+                    UiTokens.Colors.TEXT_PRIMARY, true);
+            textRightInBox(c, "主色 " + hexColor(t.primary) + " · 成功 " + hexColor(t.success),
+                    px(528f + cw - 32f), px(cy + 28f), px(32f), px(TEXT_BODY),
+                    UiTokens.Colors.TEXT_SECONDARY, false);
+        }
+        textInBox(c, SettingsPage.THEME_CONFIRM_HINT, px(528f), px(y + h - 62f), px(32f),
+                px(TEXT_BODY), UiTokens.Colors.TEXT_MUTED, false);
+    }
+
+    private static String hexColor(int color) {
+        return String.format("#%06X", color & 0xFFFFFF);
     }
 
     private void drawAppEntryPopup(Canvas c) {

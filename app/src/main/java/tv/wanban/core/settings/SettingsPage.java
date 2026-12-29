@@ -43,7 +43,7 @@ public final class SettingsPage {
     public static final int CATEGORY_COUNT = 4;
 
     public static final String CATEGORY_GENERAL_TITLE = "通用与操作";
-    public static final String CATEGORY_GENERAL_DESC = "音效 · 按键调试 · 详情入口 · 手柄";
+    public static final String CATEGORY_GENERAL_DESC = "主题 · 音效 · 按键调试 · 详情入口 · 手柄";
     public static final String CATEGORY_SOURCES_TITLE = "源管理";
     public static final String CATEGORY_SOURCES_DESC = "市场源 · 直播源 · 音乐源";
     public static final String CATEGORY_UPDATE_TITLE = "版本与更新";
@@ -53,13 +53,13 @@ public final class SettingsPage {
 
     /** 右栏列头说明（y=268）。 */
     static final String[] CATEGORY_PANE_SUB = {
-            "音效、按键调试、应用进入方式与手机手柄",
+            "主题、音效、按键调试、应用进入方式与手机手柄",
             CATEGORY_SOURCES_DESC,
             "当前版本 · 检测结果 · 更新通道",
             "手柄页与布局包在线更新、恢复内置",
     };
 
-    /* ---------------- 通用与操作 5 行（v2.0） ---------------- */
+    /* ---------------- 通用与操作 7 行（2026-12-29 加底栏主题） ---------------- */
 
     public static final int HOME_ROW_SOUND = 0;
     public static final int HOME_ROW_KEY_DEBUG = 1;
@@ -67,7 +67,15 @@ public final class SettingsPage {
     public static final int HOME_ROW_PHONE_DIR = 3;
     public static final int HOME_ROW_PHONE_PAD = 4;
     public static final int HOME_ROW_STORAGE = 5;
-    public static final int HOME_ROW_COUNT = 6;
+    public static final int HOME_ROW_THEME = 6;
+    public static final int HOME_ROW_COUNT = 7;
+
+    /* ---------------- 通用与操作 · 主题（2026-12-29 多色主题） ---------------- */
+
+    public static final String THEME_TITLE = "主题";
+    public static final String THEME_ROW_DESC = "大厅主色与选中 / 状态配色";
+    public static final String THEME_POPUP_DESC = "方向键即时预览，Enter 确认 · 小应用与手机手柄保持原配色";
+    public static final String THEME_CONFIRM_HINT = "方向键 选择 · Enter 确认 · Back 取消";
 
     /* ---------------- 通用与操作 · 存储与缓存（v0.5.4.2） ---------------- */
 
@@ -182,6 +190,7 @@ public final class SettingsPage {
             case HOME_ROW_PHONE_DIR: return "手机方向键";
             case HOME_ROW_PHONE_PAD: return "手机手柄";
             case HOME_ROW_STORAGE: return STORAGE_TITLE;
+            case HOME_ROW_THEME: return THEME_TITLE;
             default: return "";
         }
     }
@@ -194,14 +203,15 @@ public final class SettingsPage {
             case HOME_ROW_PHONE_DIR: return "手机控制端虚拟键布局";
             case HOME_ROW_PHONE_PAD: return "扫码连接手机作为手柄";
             case HOME_ROW_STORAGE: return STORAGE_DESC;
+            case HOME_ROW_THEME: return THEME_ROW_DESC;
             default: return "";
         }
     }
 
-    /** 除「应用详情入口」「存储与缓存」为弹窗行外，其余四行都是开关行（兼容 homeRowToggle 调用方）。 */
+    /** 除「应用详情入口」「存储与缓存」「主题」为弹窗行外，其余四行都是开关行（兼容 homeRowToggle 调用方）。 */
     public static boolean homeRowToggle(int row) {
         return row >= 0 && row < HOME_ROW_COUNT && row != HOME_ROW_APP_ENTRY
-                && row != HOME_ROW_STORAGE;
+                && row != HOME_ROW_STORAGE && row != HOME_ROW_THEME;
     }
 
     public static String homeValue(int row, boolean soundOn, boolean keyDebug, boolean stick,
@@ -212,6 +222,12 @@ public final class SettingsPage {
 
     public static String homeValue(int row, boolean soundOn, boolean keyDebug, boolean stick,
             boolean phonePadOn, String phonePadStatus, int appEntryMode) {
+        return homeValue(row, soundOn, keyDebug, stick, phonePadOn, phonePadStatus,
+                appEntryMode, null);
+    }
+
+    public static String homeValue(int row, boolean soundOn, boolean keyDebug, boolean stick,
+            boolean phonePadOn, String phonePadStatus, int appEntryMode, String themeLabel) {
         switch (row) {
             case HOME_ROW_SOUND: return soundOn ? "开启" : "关闭";
             case HOME_ROW_KEY_DEBUG: return keyDebug ? "开启" : "关闭";
@@ -221,6 +237,9 @@ public final class SettingsPage {
                 if (!phonePadOn) return "已关闭";
                 return phonePadStatus == null || phonePadStatus.isEmpty() ? PHONE_PAD_IDLE : phonePadStatus;
             }
+            case HOME_ROW_THEME:
+                return themeLabel == null || themeLabel.isEmpty()
+                        ? tv.wanban.core.ui.Theme.DEFAULT.label : themeLabel;
             default: return "";
         }
     }
@@ -285,10 +304,16 @@ public final class SettingsPage {
         return HOME_ROW_COUNT;
     }
 
-    /** 行高档：≤4 行 112 / >4 行 96；间距：≤4 行 16 / >4 行 10。 */
-    public static float rowHeight(int rowCount) { return rowCount > 4 ? 96f : 112f; }
+    /** 行高档：≤4 行 112 / 5–6 行 96 / 7 行起 88（主题行加入后 7 行须落在底部安全区内）；间距 16 / 10 / 8。 */
+    public static float rowHeight(int rowCount) {
+        if (rowCount > 6) return 88f;
+        return rowCount > 4 ? 96f : 112f;
+    }
 
-    public static float rowGap(int rowCount) { return rowCount > 4 ? 10f : 16f; }
+    public static float rowGap(int rowCount) {
+        if (rowCount > 6) return 8f;
+        return rowCount > 4 ? 10f : 16f;
+    }
 
     /* ---------------- 插件行文案与取值 ---------------- */
 
