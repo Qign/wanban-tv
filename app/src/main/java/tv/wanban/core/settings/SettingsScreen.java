@@ -58,28 +58,39 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private static final float TEXT_BODY = 24f;
     private static final float TEXT_CAPTION = 24f;
 
-    /* 首页几何（画板 px，§14.10 / DS-03 §2.3） */
+    /*
+     * 首页几何（画板 px，§14.10 / DS-03 §2.3）。
+     * 2026-12-29：设置页为独立全屏，页头整组上移 40px（标题 112→72，仍在顶部 54px 过扫描安全线内），
+     * 对应设计稿坐标同步上移；右栏行区起点 324→284。
+     */
     private static final float HOME_X = 128f;
-    private static final float HOME_TITLE_TOP = 112f;
-    private static final float HOME_LINE_Y = 196f;
+    private static final float HOME_TITLE_TOP = 72f;
+    private static final float HOME_LINE_Y = 156f;
     private static final float NAV_X = 128f;
-    private static final float NAV_Y = 232f;
+    private static final float NAV_Y = 192f;
     private static final float NAV_W = 420f;
     private static final float NAV_ITEM_H = 112f;
     private static final float NAV_ITEM_GAP = 16f;
     private static final float ROW_X = 596f;
     private static final float ROW_W = 1196f;
-    private static final float ROW_Y = 324f;
-    private static final float ROW_HEAD_TITLE_TOP = 224f;
-    private static final float ROW_HEAD_DESC_TOP = 268f;
-    private static final float SRC_TAB_Y = 328f;
+    private static final float ROW_Y = 284f;
+    private static final float ROW_HEAD_TITLE_TOP = 184f;
+    private static final float ROW_HEAD_DESC_TOP = 228f;
+    /*
+     * 双栏按需滚动视口（2026-12-29）：整屏 1080 内，左右两栏各自在底边 1040 前形成滚动框架；
+     * 内容不超出视口时偏移恒为 0 且不画滚动条；顶部 8px 只给焦点环留余量（不露出上一行卡片）。
+     */
+    private static final float PANE_BOTTOM = 1040f;
+    private static final float PANE_CLIP_PAD = 8f;
+    private static final float REVEAL_PAD = 8f;
+    private static final float SRC_TAB_Y = 288f;
     private static final float SRC_TAB_H = 64f;
     private static final float SRC_TAB_W = 232f;
     private static final float SRC_TAB_GAP = 20f;
     private static final float SRC_TAB_MUSIC_W = 320f;
-    private static final float SRC_SUMMARY_TOP = 412f;
+    private static final float SRC_SUMMARY_TOP = 372f;
     private static final float SRC_SUMMARY_H = 112f;
-    private static final float SRC_LIST_TOP = 544f;
+    private static final float SRC_LIST_TOP = 504f;
     private static final float SRC_LIST_PAD = 32f;
     private static final float SRC_LIST_HEAD_H = 80f;
     private static final float SRC_ROW_H = 88f;
@@ -88,17 +99,24 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private static final float SRC_ADD_BTN_H = 56f;
     private static final float SRC_REFRESH_BTN_W = 204f;
     private static final float SRC_REFRESH_BTN_H = 52f;
-    /* v0.5.5.3：源列表固定一屏高度（画板 544..1040，底部留 40），条目超出一屏时随焦点滚动。 */
-    private static final float SRC_LIST_H = 496f;
+    /* 源列表固定一屏高度（画板 504..1040，行区上移 40 后同底边比原来多放 40）；条目超出一屏时随焦点滚动。 */
+    private static final float SRC_LIST_H = 536f;
     private static final float SRC_LIST_INNER_H = SRC_LIST_H - SRC_LIST_HEAD_H - 16f;
     private static final float SRC_ROW_STEP = SRC_ROW_H + SRC_ROW_GAP;
     private float srcListScroll = 0f;
+    /* 双栏独立滚动偏移（2026-12-29）：不超视口恒为 0；进入设置页 / 切分类归零 */
+    private float navScroll = 0f;
+    private float homeScroll = 0f;
 
-    /* 版本更新详情（全宽，§14.11） */
+    /* 版本更新详情（全宽，§14.11）；2026-12-29 页头与卡片整组上移 40px，与设置首页标题位一致。 */
     private static final float UPD_X = 128f;
     private static final float UPD_W = 1664f;
-    private static final float CARD1_Y = 252f, CARD1_H = 180f;
-    private static final float CARD2_Y = 452f, CARD2_H_NOTES = 304f, CARD2_H_NEW = 312f, CARD2_H_COMPACT = 224f;
+    private static final float UPD_TITLE_TOP = 72f;
+    private static final float UPD_DESC_TOP = 140f;
+    private static final float UPD_BACK_TOP = 84f;
+    private static final float UPD_LINE_Y = 184f;
+    private static final float CARD1_Y = 212f, CARD1_H = 180f;
+    private static final float CARD2_Y = 412f, CARD2_H_NOTES = 304f, CARD2_H_NEW = 312f, CARD2_H_COMPACT = 224f;
     private static final float CHANNEL_H = 176f;
     private static final float CARD_GAP = 20f;
     private static final float CHECK_X = 1432f, CHECK_W = 320f, CHECK_H = 72f;
@@ -200,6 +218,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         screen = SettingsPage.SCREEN_HOME;
         category = SettingsPage.CATEGORY_GENERAL;
         focus = SettingsPage.CATEGORY_GENERAL;
+        navScroll = 0f;
+        homeScroll = 0f;
+        srcListScroll = 0f;
         closeAllPopups();
         view.invalidate();
     }
@@ -284,6 +305,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             screen = SettingsPage.SCREEN_HOME;
             category = SettingsPage.CATEGORY_UPDATE;
             focus = SettingsPage.focusOfRow(SettingsPage.UPDATE_ROW_VERSION);
+            homeScroll = 0f;
+            ensureHomeRowVisible();
             view.invalidate();
             return true;
         }
@@ -379,7 +402,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (!SettingsPage.isCategoryFocus(index) && SettingsPage.rowOfFocus(index) >= rowCount()) return false;
         if (focus == index) return false;
         focus = index;
-        if (SettingsPage.isCategoryFocus(focus)) category = focus;
+        if (SettingsPage.isCategoryFocus(focus)) {
+            if (category != focus) homeScroll = 0f;
+            category = focus;
+            ensureNavVisible();
+        } else {
+            ensureHomeRowVisible();
+        }
         view.invalidate();
         return true;
     }
@@ -532,12 +561,15 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return -1;
         }
         if (screen == SettingsPage.SCREEN_UPDATE) return hitUpdateDetail(x, y);
-        for (int i = 0; i < SettingsPage.CATEGORY_COUNT; i++) {
-            if (inBox(x, y, px(NAV_X), px(navItemTop(i)), px(NAV_W), px(NAV_ITEM_H))) return i;
+        if (y >= px(NAV_Y) && y <= px(PANE_BOTTOM)) {
+            for (int i = 0; i < SettingsPage.CATEGORY_COUNT; i++) {
+                if (inBox(x, y, px(NAV_X), px(navItemTop(i) - navScroll), px(NAV_W), px(NAV_ITEM_H))) return i;
+            }
         }
         if (category == SettingsPage.CATEGORY_SOURCES) return hitSourcePage(x, y);
+        if (y < px(ROW_Y) || y > px(PANE_BOTTOM)) return -1;
         for (int row = 0; row < rowCount(); row++) {
-            float top = px(rowTop(row));
+            float top = px(rowTop(row) - homeScroll);
             float h = px(currentRowHeight());
             if (x >= px(ROW_X) && x <= px(ROW_X + ROW_W) && y >= top && y <= top + h) {
                 return SettingsPage.focusOfRow(row);
@@ -765,15 +797,58 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         return NAV_Y + index * (NAV_ITEM_H + NAV_ITEM_GAP);
     }
 
+    /* ---------------- 双栏按需滚动（2026-12-29） ---------------- */
+
+    /** 左栏视口高（NAV_Y..PANE_BOTTOM）。 */
+    private float navViewportH() { return PANE_BOTTOM - NAV_Y; }
+
+    private float navMaxScroll() {
+        return SettingsPage.maxScroll(
+                SettingsPage.stackExtent(SettingsPage.CATEGORY_COUNT, NAV_ITEM_H, NAV_ITEM_GAP),
+                navViewportH());
+    }
+
+    /** 右栏行区视口高（ROW_Y..PANE_BOTTOM）。源管理分类有独立列表滚动，不参与。 */
+    private float homeViewportH() { return PANE_BOTTOM - ROW_Y; }
+
+    private float homeMaxScroll() {
+        if (category == SettingsPage.CATEGORY_SOURCES) return 0f;
+        return SettingsPage.maxScroll(
+                SettingsPage.stackExtent(rowCount(), currentRowHeight(), currentRowGap()),
+                homeViewportH());
+    }
+
+    /** 焦点在左栏时：把该分类卡（含焦点环余量）带入左栏视口；内容不超界时偏移保持 0。 */
+    private void ensureNavVisible() {
+        int idx = SettingsPage.isCategoryFocus(focus) ? focus : category;
+        float top = idx * (NAV_ITEM_H + NAV_ITEM_GAP);
+        navScroll = SettingsPage.revealScroll(navScroll, top, top + NAV_ITEM_H,
+                navViewportH(), REVEAL_PAD, navMaxScroll());
+    }
+
+    /** 焦点在右栏行区时：把该行（含焦点环余量）带入右栏视口；内容不超界时偏移保持 0。 */
+    private void ensureHomeRowVisible() {
+        if (category == SettingsPage.CATEGORY_SOURCES) return;
+        int row = SettingsPage.rowOfFocus(focus);
+        if (row < 0) row = 0;
+        if (row >= rowCount()) row = rowCount() - 1;
+        float h = currentRowHeight(), step = h + currentRowGap();
+        float top = row * step;
+        homeScroll = SettingsPage.revealScroll(homeScroll, top, top + h,
+                homeViewportH(), REVEAL_PAD, homeMaxScroll());
+    }
+
     private boolean moveHome(int dy, int dx) {
         if (SettingsPage.isCategoryFocus(focus)) {
             /* 左栏按右键直接进入右侧第一行（修复 dy == 0 提前返回挡住右键的问题）。 */
             if (dx > 0) {
                 category = focus;
+                homeScroll = 0f;
                 if (category == SettingsPage.CATEGORY_SOURCES) {
                     focus = SettingsPage.focusOfRow(activeTabRow());
                 } else {
                     focus = SettingsPage.focusOfRow(0);
+                    ensureHomeRowVisible();
                 }
                 view.invalidate();
                 return true;
@@ -783,6 +858,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             if (next != category) {
                 category = next;
                 focus = next;
+                homeScroll = 0f;
+                ensureNavVisible();
                 view.invalidate();
             }
             return true;
@@ -792,6 +869,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (category == SettingsPage.CATEGORY_SOURCES) return moveSourceFocus(dx, dy);
         if (dx < 0) {
             focus = category;
+            ensureNavVisible();
             view.invalidate();
             return true;
         }
@@ -807,6 +885,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         int next = SettingsPage.movedRow(row, dy, rowCount());
         if (next != row) {
             focus = SettingsPage.focusOfRow(next);
+            ensureHomeRowVisible();
             view.invalidate();
         }
         return true;
@@ -848,6 +927,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (SettingsPage.isCategoryFocus(focus)) {
             category = focus;
             focus = SettingsPage.focusOfRow(0);
+            homeScroll = 0f;
+            ensureHomeRowVisible();
             view.invalidate();
             return;
         }
@@ -891,9 +972,6 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 appEntryPopupOpen = true;
                 appEntryPopupFocus = DetailPage.clampEntryMode(view.settingsAppEntryMode());
                 view.invalidate();
-                break;
-            case SettingsPage.HOME_ROW_PHONE_DIR:
-                view.settingsTogglePadStick();
                 break;
             case SettingsPage.HOME_ROW_PHONE_PAD:
                 view.settingsTogglePhonePad();
@@ -1481,18 +1559,37 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     /**
-     * v0.5.5.3：拖动手势 / 滚动名词统一入口。
-     * 源管理页无弹窗时滚动源列表（跟随内容上下滑），其它场景仍滚「查看完整更新说明」弹窗。
+     * 拖动手势 / 滚轮统一入口。
+     * 设置首页：两栏各自按需滚动（焦点在左栏滚分类卡、右栏滚行区；源管理页滚源列表），
+     * 内容不超出视口时偏移恒为 0 直接返回 false；其它场景滚「查看完整更新说明」弹窗。
+     * 2026-12-29：全部不画滚动条，超界只靠焦点跟随 + 底部自然露头提示。
      */
     public boolean scrollBy(float dy) {
-        if (screen == SettingsPage.SCREEN_HOME && category == SettingsPage.CATEGORY_SOURCES
-                && !anyPopupOpen()) {
-            ensureSrcRowVisible();
-            float max = srcListMaxScroll();
+        if (screen == SettingsPage.SCREEN_HOME && !anyPopupOpen()) {
+            if (category == SettingsPage.CATEGORY_SOURCES) {
+                ensureSrcRowVisible();
+                float max = srcListMaxScroll();
+                if (max <= 0f) return false;
+                float next = Math.max(0f, Math.min(max, srcListScroll + dy));
+                if (next == srcListScroll) return false;
+                srcListScroll = next;
+                view.invalidate();
+                return true;
+            }
+            if (SettingsPage.isCategoryFocus(focus)) {
+                float max = navMaxScroll();
+                if (max <= 0f) return false;
+                float next = Math.max(0f, Math.min(max, navScroll + dy));
+                if (next == navScroll) return false;
+                navScroll = next;
+                view.invalidate();
+                return true;
+            }
+            float max = homeMaxScroll();
             if (max <= 0f) return false;
-            float next = Math.max(0f, Math.min(max, srcListScroll + dy));
-            if (next == srcListScroll) return false;
-            srcListScroll = next;
+            float next = Math.max(0f, Math.min(max, homeScroll + dy));
+            if (next == homeScroll) return false;
+            homeScroll = next;
             view.invalidate();
             return true;
         }
@@ -1579,25 +1676,35 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         textTop(c, SettingsPage.PAGE_HOME_TITLE, HOME_X, HOME_TITLE_TOP, UiTokens.Type.TV_HEADLINE_L, 700);
         line(c, px(HOME_X), px(HOME_LINE_Y), px(HOME_X + UPD_W), UiTokens.Colors.BORDER_OUTLINE, px(2f));
 
+        /* 左栏滚动框架：只在 NAV_Y..PANE_BOTTOM 内绘制；顶部多留 PANE_CLIP_PAD 给焦点环 */
+        int navStack = c.save();
+        c.clipRect(px(NAV_X - PANE_CLIP_PAD), px(NAV_Y - PANE_CLIP_PAD),
+                px(NAV_X + NAV_W + PANE_CLIP_PAD), px(PANE_BOTTOM));
         for (int i = 0; i < SettingsPage.CATEGORY_COUNT; i++) drawNavItem(c, i);
+        c.restoreToCount(navStack);
 
+        /* 右栏列头固定不滚（2026-12-29） */
         textTop(c, SettingsPage.categoryTitle(category), ROW_X, ROW_HEAD_TITLE_TOP,
                 UiTokens.Type.TV_TITLE_M, 700);
         textTop(c, SettingsPage.paneSub(category), ROW_X, ROW_HEAD_DESC_TOP,
                 UiTokens.Type.TV_LABEL_S, 400, UiTokens.Colors.TEXT_TERTIARY);
 
+        /* 右栏滚动框架：行区按视口裁剪，超出部分自然露头 / 可滚；不画滚动条 */
+        int rowStack = c.save();
+        c.clipRect(px(ROW_X - PANE_CLIP_PAD), px(ROW_Y - PANE_CLIP_PAD),
+                px(ROW_X + ROW_W + PANE_CLIP_PAD), px(PANE_BOTTOM));
         if (category == SettingsPage.CATEGORY_SOURCES) {
             drawSourcesPage(c);
-            return;
+        } else {
+            for (int row = 0; row < rowCount(); row++) drawSettingRow(c, row);
         }
-
-        for (int row = 0; row < rowCount(); row++) drawSettingRow(c, row);
+        c.restoreToCount(rowStack);
     }
 
     private void drawNavItem(Canvas c, int index) {
         boolean focused = focus == index && screen == SettingsPage.SCREEN_HOME && !anyPopupOpen();
         boolean current = category == index;
-        float top = navItemTop(index);
+        float top = navItemTop(index) - navScroll;
         rect(c, px(NAV_X), px(top), px(NAV_X + NAV_W), px(top + NAV_ITEM_H),
                 current ? UiTokens.Colors.BG_ELEVATED : UiTokens.Colors.BG_SURFACE,
                 UiTokens.Shape.SHEET);
@@ -2090,13 +2197,14 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
     private void drawSettingRow(Canvas c, int row) {
         boolean focused = focus == SettingsPage.focusOfRow(row) && screen == SettingsPage.SCREEN_HOME && !anyPopupOpen();
-        float top = rowTop(row), h = currentRowHeight();
+        float top = rowTop(row) - homeScroll, h = currentRowHeight();
         drawRowFrame(c, top, h, focused);
 
+        /* 行高只两档：≤4 行 112（上下留白更大）/ >4 行固定 96（不再随条数压缩） */
         int count = rowCount();
-        float titleOffset = count > 6 ? 8f : (count > 4 ? 14f : 22f);
-        float descOffset = count > 6 ? 44f : (count > 4 ? 50f : 60f);
-        float valueOffset = count > 6 ? 26f : (count > 4 ? 32f : 40f);
+        float titleOffset = count > 4 ? 14f : 22f;
+        float descOffset = count > 4 ? 50f : 60f;
+        float valueOffset = count > 4 ? 32f : 40f;
 
         String title, desc, value;
         int valueColor = UiTokens.Colors.TEXT_SECONDARY;
@@ -2165,12 +2273,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- 版本更新详情（全宽）绘制 ---------------- */
 
     private void drawUpdateDetail(Canvas c) {
-        textTop(c, SettingsPage.PAGE_UPDATE_TITLE, UPD_X, 112f, UiTokens.Type.TV_HEADLINE_L, 700);
-        textTop(c, SettingsPage.PAGE_UPDATE_DESC, UPD_X, 180f, UiTokens.Type.TV_BODY_S,
+        textTop(c, SettingsPage.PAGE_UPDATE_TITLE, UPD_X, UPD_TITLE_TOP, UiTokens.Type.TV_HEADLINE_L, 700);
+        textTop(c, SettingsPage.PAGE_UPDATE_DESC, UPD_X, UPD_DESC_TOP, UiTokens.Type.TV_BODY_S,
                 400, UiTokens.Colors.TEXT_TERTIARY);
-        textRightInBox(c, SettingsPage.PAGE_UPDATE_BACK_HINT, px(1792f), px(124f), px(32f),
+        textRightInBox(c, SettingsPage.PAGE_UPDATE_BACK_HINT, px(1792f), px(UPD_BACK_TOP), px(32f),
                 px(TEXT_BODY), UiTokens.Colors.TEXT_MUTED, false);
-        line(c, px(UPD_X), px(224f), px(UPD_X + UPD_W), UiTokens.Colors.BORDER_OUTLINE, px(1f));
+        line(c, px(UPD_X), px(UPD_LINE_Y), px(UPD_X + UPD_W), UiTokens.Colors.BORDER_OUTLINE, px(1f));
 
         UpdateState state = center.state();
         boolean hasNotes = SettingsPage.hasDetailNotesButton(state, hasCurrentNotes());

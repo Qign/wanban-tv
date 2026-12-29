@@ -43,7 +43,8 @@ public final class SettingsPage {
     public static final int CATEGORY_COUNT = 4;
 
     public static final String CATEGORY_GENERAL_TITLE = "通用与操作";
-    public static final String CATEGORY_GENERAL_DESC = "主题 · 音效 · 按键调试 · 详情入口 · 手柄";
+    /** 2026-12-29：副标题由条目罗列改为用途概括（原「主题 · 音效 · 按键调试 · 详情入口 · 手柄」超宽出卡）。 */
+    public static final String CATEGORY_GENERAL_DESC = "常用功能配置";
     public static final String CATEGORY_SOURCES_TITLE = "源管理";
     public static final String CATEGORY_SOURCES_DESC = "市场源 · 直播源 · 音乐源";
     public static final String CATEGORY_UPDATE_TITLE = "版本与更新";
@@ -51,7 +52,7 @@ public final class SettingsPage {
     public static final String CATEGORY_PLUGINS_TITLE = "扩展与插件";
     public static final String CATEGORY_PLUGINS_DESC = "手柄页面 · 布局 · 核心";
 
-    /** 右栏列头说明（y=268）。 */
+    /** 右栏列头说明（画板 y=228，2026-12-29 页头上移 40px）。 */
     static final String[] CATEGORY_PANE_SUB = {
             "主题、音效、按键调试、应用进入方式与手机手柄",
             CATEGORY_SOURCES_DESC,
@@ -59,16 +60,17 @@ public final class SettingsPage {
             "手柄页与布局包在线更新、恢复内置",
     };
 
-    /* ---------------- 通用与操作 7 行（2026-12-29 加底栏主题） ---------------- */
-
+    /*
+     * 通用与操作 6 行（2026-12-29：删「手机方向键」行——手机键位布局已由手机端配置独立管理，
+     * 设置页不再重复入口；主题行仍排最后）。
+     */
     public static final int HOME_ROW_SOUND = 0;
     public static final int HOME_ROW_KEY_DEBUG = 1;
     public static final int HOME_ROW_APP_ENTRY = 2;
-    public static final int HOME_ROW_PHONE_DIR = 3;
-    public static final int HOME_ROW_PHONE_PAD = 4;
-    public static final int HOME_ROW_STORAGE = 5;
-    public static final int HOME_ROW_THEME = 6;
-    public static final int HOME_ROW_COUNT = 7;
+    public static final int HOME_ROW_PHONE_PAD = 3;
+    public static final int HOME_ROW_STORAGE = 4;
+    public static final int HOME_ROW_THEME = 5;
+    public static final int HOME_ROW_COUNT = 6;
 
     /* ---------------- 通用与操作 · 主题（2026-12-29 多色主题） ---------------- */
 
@@ -187,7 +189,6 @@ public final class SettingsPage {
             case HOME_ROW_SOUND: return "音效";
             case HOME_ROW_KEY_DEBUG: return "按键调试";
             case HOME_ROW_APP_ENTRY: return APP_ENTRY_TITLE;
-            case HOME_ROW_PHONE_DIR: return "手机方向键";
             case HOME_ROW_PHONE_PAD: return "手机手柄";
             case HOME_ROW_STORAGE: return STORAGE_TITLE;
             case HOME_ROW_THEME: return THEME_TITLE;
@@ -200,7 +201,6 @@ public final class SettingsPage {
             case HOME_ROW_SOUND: return "启动音效与按键反馈音";
             case HOME_ROW_KEY_DEBUG: return "显示按键映射与调试信息";
             case HOME_ROW_APP_ENTRY: return APP_ENTRY_ROW_DESC;
-            case HOME_ROW_PHONE_DIR: return "手机控制端虚拟键布局";
             case HOME_ROW_PHONE_PAD: return "扫码连接手机作为手柄";
             case HOME_ROW_STORAGE: return STORAGE_DESC;
             case HOME_ROW_THEME: return THEME_ROW_DESC;
@@ -208,7 +208,7 @@ public final class SettingsPage {
         }
     }
 
-    /** 除「应用详情入口」「存储与缓存」「主题」为弹窗行外，其余四行都是开关行（兼容 homeRowToggle 调用方）。 */
+    /** 除「应用详情入口」「存储与缓存」「主题」为弹窗行外，其余三行都是开关行（兼容 homeRowToggle 调用方）。 */
     public static boolean homeRowToggle(int row) {
         return row >= 0 && row < HOME_ROW_COUNT && row != HOME_ROW_APP_ENTRY
                 && row != HOME_ROW_STORAGE && row != HOME_ROW_THEME;
@@ -226,13 +226,16 @@ public final class SettingsPage {
                 appEntryMode, null);
     }
 
+    /**
+     * 通用行取值。{@code stick} 参数保留仅为兼容历史调用方（「手机方向键」行 2026-12-29 已移除，
+     * 键位布局改由手机端配置独立管理，不再有行读取该值）。
+     */
     public static String homeValue(int row, boolean soundOn, boolean keyDebug, boolean stick,
             boolean phonePadOn, String phonePadStatus, int appEntryMode, String themeLabel) {
         switch (row) {
             case HOME_ROW_SOUND: return soundOn ? "开启" : "关闭";
             case HOME_ROW_KEY_DEBUG: return keyDebug ? "开启" : "关闭";
             case HOME_ROW_APP_ENTRY: return DetailPage.entryLabel(appEntryMode);
-            case HOME_ROW_PHONE_DIR: return stick ? "摇杆版" : "方向键版";
             case HOME_ROW_PHONE_PAD: {
                 if (!phonePadOn) return "已关闭";
                 return phonePadStatus == null || phonePadStatus.isEmpty() ? PHONE_PAD_IDLE : phonePadStatus;
@@ -304,15 +307,44 @@ public final class SettingsPage {
         return HOME_ROW_COUNT;
     }
 
-    /** 行高档：≤4 行 112 / 5–6 行 96 / 7 行起 88（主题行加入后 7 行须落在底部安全区内）；间距 16 / 10 / 8。 */
+    /**
+     * 行高档：≤4 行 112 / >4 行固定 96；间距 16 / 10。
+     *
+     * <p>2026-12-29 起<b>不再随条数继续压缩</b>（原 7 行起的 88/8 档删除）：条数超出一屏由右栏视口
+     * 按需滚动承担，行高只按舒适档 / 标准档两档取。
+     */
     public static float rowHeight(int rowCount) {
-        if (rowCount > 6) return 88f;
         return rowCount > 4 ? 96f : 112f;
     }
 
     public static float rowGap(int rowCount) {
-        if (rowCount > 6) return 8f;
         return rowCount > 4 ? 10f : 16f;
+    }
+
+    /* ---------------- 双栏按需滚动（2026-12-29；纯数学，供左右栏视口与单测共用） ---------------- */
+
+    /** n 项纵向堆叠总高：{@code n × itemH + (n-1) × gap}；n≤0 为 0。 */
+    public static float stackExtent(int count, float itemH, float gap) {
+        if (count <= 0) return 0f;
+        return count * itemH + (count - 1) * gap;
+    }
+
+    /** 最大滚动偏移：内容不超出视口时恒为 0（按需滚动，不超界不滚）。 */
+    public static float maxScroll(float contentExtent, float viewportExtent) {
+        return Math.max(0f, contentExtent - viewportExtent);
+    }
+
+    /**
+     * 焦点跟随：把 {@code [itemTop, itemBottom]}（相对内容顶边）连同 {@code pad} 余量完整带入视口所需的最小偏移。
+     * 已经完整可见时原样返回；结果夹在 {@code [0, maxScroll]} 内。
+     */
+    public static float revealScroll(float scroll, float itemTop, float itemBottom,
+                                     float viewportExtent, float pad, float maxScroll) {
+        float s = Math.max(0f, Math.min(maxScroll, scroll));
+        float top = itemTop - pad, bottom = itemBottom + pad;
+        if (top < s) s = top;
+        else if (bottom > s + viewportExtent) s = bottom - viewportExtent;
+        return Math.max(0f, Math.min(maxScroll, s));
     }
 
     /* ---------------- 插件行文案与取值 ---------------- */

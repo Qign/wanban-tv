@@ -172,7 +172,7 @@ public class V0301PhonePadTest {
     }
 
     @Test public void settingsRowsStayContiguousAndCounted() {
-        assertEquals("首页行总数（通用与操作 7 行：v0.5.4.2 存储与缓存 + 2026-12-29 主题）", 7, SettingsPage.HOME_ROW_COUNT);
+        assertEquals("首页行总数（通用与操作 6 行：2026-12-29 删手机方向键行）", 6, SettingsPage.HOME_ROW_COUNT);
         for (int row = 0; row < SettingsPage.HOME_ROW_COUNT; row++) {
             assertFalse("第 " + row + " 行必须有标题", SettingsPage.title(row).isEmpty());
             assertFalse("第 " + row + " 行必须有说明", SettingsPage.desc(row).isEmpty());
@@ -187,7 +187,7 @@ public class V0301PhonePadTest {
                     row, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(row)));
         }
         assertEquals("越界行没有标题", "", SettingsPage.title(SettingsPage.HOME_ROW_COUNT));
-        assertEquals("4 个分类 + 7 行可聚焦", 11, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("4 个分类 + 6 行可聚焦", 10, SettingsPage.HOME_FOCUS_COUNT);
     }
 
     @Test public void phonePadRowIsASwitchInsteadOfAnAction() {

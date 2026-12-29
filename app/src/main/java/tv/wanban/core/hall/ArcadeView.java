@@ -727,9 +727,11 @@ public final class ArcadeView extends View {
         }
         menuScroll = Math.max(0f, Math.min(menuLimit(), menuScroll));
         int stack = c.save();
-        c.clipRect(0f, 0f, W, MENU_BOTTOM);
         if (hall.tab() == HallModel.TAB_SETTINGS) {
-            /* v2：设置四页全屏、不带头部 Tab 栏（§14.1），整页固定不滚动。 */
+            /* v2：设置四页全屏、不带头部 Tab 栏（§14.1）。2026-12-29：设置页是独立整屏，
+             * 不再套大厅滚动裁剪 MENU_BOTTOM(640)，整屏 0..H 交给设置模块自行管理
+             * （左右两栏各自按需滚动并自裁剪，标题组与内容一直排到底部安全区）。 */
+            c.clipRect(0f, 0f, W, H);
             drawSettingsRows(c);
             c.restoreToCount(stack);
             syncIntroCard();
@@ -737,6 +739,7 @@ public final class ArcadeView extends View {
              * 状态提示由全局弱提示 toast 接管。 */
             return;
         }
+        c.clipRect(0f, 0f, W, MENU_BOTTOM);
         /*
          * v2 补充口径：我的 / 市场页往下滑时顶部 Tab 一起收起，不常驻固定。
          * 顶栏按 topBarOffset() 上移（0 → −TOPBAR_H），滚过顶栏高度即完全收起；
