@@ -10,6 +10,7 @@ import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.input.KeyDiagnostics;
 import tv.wanban.core.lifecycle.ExitChain;
 import tv.wanban.service.nes.NesLog;
+import tv.wanban.service.music.MusicHub;
 
 public final class MainActivity extends Activity implements InputManager.InputDeviceListener {
     private ArcadeView arcadeView;
@@ -154,6 +155,17 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                     event.getKeyCode(), event.getScanCode(), event.getAction(),
                     device == null ? 0 : device.getSources(),
                     device == null ? null : device.getName()));
+        }
+        /* v0.5.5.1：全局媒体键直达宿主 MusicHub（大厅 / 游戏内均有效，不影响游戏按键映射）。 */
+        int code = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_HEADSETHOOK) {
+                MusicHub.toggle(this);
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_MEDIA_NEXT) { MusicHub.next(this); return true; }
+            if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { MusicHub.prev(this); return true; }
+            if (code == KeyEvent.KEYCODE_MEDIA_STOP) { MusicHub.stop(this); return true; }
         }
         /*
          * v0.2.5.4: 菜单键不再等 super 派发。super 会把事件交给 DecorView，模拟器内 View

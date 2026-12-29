@@ -28,6 +28,7 @@ import tv.wanban.service.pad.PhonePadLink;
 import tv.wanban.service.pad.QrCode;
 import tv.wanban.service.plugin.PluginCenter;
 import tv.wanban.service.plugin.PluginIndex;
+import tv.wanban.service.music.MusicHub;
 import tv.wanban.service.update.ReleaseInfo;
 import tv.wanban.service.update.UpdateCenter;
 import tv.wanban.service.update.UpdateChannel;
@@ -86,6 +87,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private static final float SRC_ADD_BTN_H = 56f;
     private static final float SRC_REFRESH_BTN_W = 204f;
     private static final float SRC_REFRESH_BTN_H = 52f;
+    /* v0.5.5.3：源列表固定一屏高度（画板 544..1040，底部留 40），条目超出一屏时随焦点滚动。 */
+    private static final float SRC_LIST_H = 496f;
+    private static final float SRC_LIST_INNER_H = SRC_LIST_H - SRC_LIST_HEAD_H - 16f;
+    private static final float SRC_ROW_STEP = SRC_ROW_H + SRC_ROW_GAP;
+    private float srcListScroll = 0f;
 
     /* 版本更新详情（全宽，§14.11） */
     private static final float UPD_X = 128f;
@@ -128,7 +134,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private String seenLayoutResult = "", seenLayoutError = "";
 
     /* 源管理页（v2 源管理）状态 */
-    private int srcTab = 0; // 0 市场源 / 1 直播源
+    private int srcTab = 0; // 0 市场源 / 1 直播源 / 2 音乐源
     private List<SourceStore.Entry> srcEntries = new ArrayList<SourceStore.Entry>();
     private List<SourceStore.Entry> cachedSources = new ArrayList<SourceStore.Entry>();
 
@@ -502,9 +508,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private int hitSourcePage(float x, float y) {
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             float bx = ROW_X + i * (SRC_TAB_W + SRC_TAB_GAP);
-            if (inBox(x, y, px(bx), px(SRC_TAB_Y), px(SRC_TAB_W), px(SRC_TAB_H))) {
+            float bw = i == 2 ? SRC_TAB_MUSIC_W : SRC_TAB_W;
+            if (inBox(x, y, px(bx), px(SRC_TAB_Y), px(bw), px(SRC_TAB_H))) {
                 return SettingsPage.focusOfRow(i);
             }
         }
@@ -517,8 +524,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (inBox(x, y, px(rbx), px(SRC_LIST_TOP + 16f), px(SRC_REFRESH_BTN_W), px(SRC_REFRESH_BTN_H))) {
             return SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
         }
+        float listTop = SRC_LIST_TOP + SRC_LIST_HEAD_H;
+        float listBottom = listTop + SRC_LIST_INNER_H;
+        if (y < px(listTop) || y > px(listBottom)) return -1;
         for (int i = 0; i < srcEntries.size(); i++) {
-            float rowTop = SRC_LIST_TOP + SRC_LIST_HEAD_H + i * (SRC_ROW_H + SRC_ROW_GAP);
+            float rowTop = listTop + i * SRC_ROW_STEP - srcListScroll;
+            if (rowTop + SRC_ROW_H <= listTop || rowTop >= listBottom) continue;
             float rx = ROW_X + SRC_LIST_PAD;
             float rw = ROW_W - SRC_LIST_PAD * 2f;
             if (!inBox(x, y, px(rx), px(rowTop), px(rw), px(SRC_ROW_H))) continue;
@@ -652,6 +663,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private String currentSourceType() {
+        if (srcTab == 2) return SourceRules.TYPE_MUSIC;
         return srcTab == 1 ? SourceRules.TYPE_LIVE : SourceRules.TYPE_MARKET;
     }
 
@@ -901,25 +913,28 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- 源管理页（v2 源管理）交互 ---------------- */
 
     private int activeTabRow() {
+        if (srcTab == 2) return SettingsPage.SRC_ROW_TAB_MUSIC;
         return srcTab == 1 ? SettingsPage.SRC_ROW_TAB_LIVE : SettingsPage.SRC_ROW_TAB_MARKET;
     }
 
     private boolean moveSourceFocus(int dx, int dy) {
         int row = SettingsPage.rowOfFocus(focus);
-        if (row == SettingsPage.SRC_ROW_TAB_MARKET || row == SettingsPage.SRC_ROW_TAB_LIVE) {
+        if (row <= SettingsPage.SRC_ROW_TAB_MUSIC) {
             if (dx < 0) {
-                if (row == SettingsPage.SRC_ROW_TAB_LIVE) {
-                    srcTab = 0;
+                if (row > SettingsPage.SRC_ROW_TAB_MARKET) {
+                    srcTab = row - 1;
+                    srcListScroll = 0f;
                     refreshSourceList();
-                    focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_TAB_MARKET);
+                    focus = SettingsPage.focusOfRow(srcTab);
                 } else {
                     focus = category;
                 }
             } else if (dx > 0) {
-                if (row == SettingsPage.SRC_ROW_TAB_MARKET) {
-                    srcTab = 1;
+                if (row < SettingsPage.SRC_ROW_TAB_MUSIC) {
+                    srcTab = row + 1;
+                    srcListScroll = 0f;
                     refreshSourceList();
-                    focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_TAB_LIVE);
+                    focus = SettingsPage.focusOfRow(srcTab);
                 }
             } else if (dy > 0) {
                 focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_ADD);
@@ -977,10 +992,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private void activateSourceRow(int row) {
-        if (row == SettingsPage.SRC_ROW_TAB_MARKET || row == SettingsPage.SRC_ROW_TAB_LIVE) {
-            int next = row == SettingsPage.SRC_ROW_TAB_MARKET ? 0 : 1;
-            if (next != srcTab) {
-                srcTab = next;
+        if (row <= SettingsPage.SRC_ROW_TAB_MUSIC) {
+            if (row != srcTab) {
+                srcTab = row;
+                srcListScroll = 0f;
                 refreshSourceList();
             }
             view.invalidate();
@@ -1005,6 +1020,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (delIdx >= 0) {
             SourceStore.Entry e = srcEntries.get(delIdx);
             SourceStore.Result r = store.remove(currentSourceType(), e.id);
+            /* 删的若是当前歌单库所属音乐源：清空队列与歌单库；其它源不影响正在播放的内容。 */
+            if (srcTab == 2 && r.ok) MusicHub.removeSource(context, e.id);
             toast(r.message);
             refreshSourceList();
             view.invalidate();
@@ -1013,6 +1030,15 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         int idx = row - SettingsPage.SRC_ROW_SOURCE_BASE;
         if (idx < 0 || idx >= srcEntries.size()) return;
         SourceStore.Entry e = srcEntries.get(idx);
+        if (srcTab == 2) {
+            if (!e.enabled) {
+                toast("该音乐源已停用");
+                return;
+            }
+            toast("正在载入「" + e.name + "」…");
+            MusicHub.playSource(context, e.url, e.id, e.name);
+            return;
+        }
         SourceStore.Result r = store.activateRow(currentSourceType(), e.id);
         toast(r.message);
         refreshSourceList();
@@ -1020,6 +1046,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private void refreshSources() {
+        if (srcTab == 2) {
+            MusicHub.stop(context);
+            toast("已停止音乐播放");
+            view.invalidate();
+            return;
+        }
         if (srcTab == 1) {
             refreshSourceList();
             toast("已重新载入直播源");
@@ -1037,9 +1069,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         srcAddFocus = SRC_ADD_FOCUS_NAME;
         srcAddKeyOpen = false;
         srcAddName = "";
-        srcAddUrl = "https://";
+        srcAddUrl = srcTab == 2 ? "" : "https://";
         srcAddValid = false;
-        srcAddMessage = "填写源名称与源地址（HTTPS）后校验";
+        srcAddMessage = srcTab == 2
+                ? "填写名称与电台直链 / .m3u / 播客 RSS 后校验"
+                : "填写源名称与源地址（HTTPS）后校验";
         view.invalidate();
     }
 
@@ -1076,7 +1110,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         srcAddKeyOpen = true;
         srcAddKeyUrl = url;
         srcAddKeyFocus = 0;
-        if (url && (srcAddUrl == null || srcAddUrl.isEmpty())) srcAddUrl = "https://";
+        if (url && srcTab != 2 && (srcAddUrl == null || srcAddUrl.isEmpty())) srcAddUrl = "https://";
         view.invalidate();
     }
 
@@ -1101,7 +1135,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private void activateSrcAdd() {
         switch (srcAddFocus) {
             case SRC_ADD_FOCUS_TABS:
-                srcTab = srcTab == 1 ? 0 : 1;
+                srcTab = (srcTab + 1) % 3;
+                srcListScroll = 0f;
                 refreshSourceList();
                 validateSrcAdd();
                 break;
@@ -1152,7 +1187,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         int next = srcAddFocus;
         if (srcAddFocus == SRC_ADD_FOCUS_TABS) {
             if (dx != 0) {
-                srcTab = srcTab == 1 ? 0 : 1;
+                srcTab = dx > 0 ? (srcTab + 1) % 3 : (srcTab + 2) % 3;
+                srcListScroll = 0f;
                 refreshSourceList();
                 validateSrcAdd();
                 view.invalidate();
@@ -1378,6 +1414,25 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         view.invalidate();
     }
 
+    /**
+     * v0.5.5.3：拖动手势 / 滚动名词统一入口。
+     * 源管理页无弹窗时滚动源列表（跟随内容上下滑），其它场景仍滚「查看完整更新说明」弹窗。
+     */
+    public boolean scrollBy(float dy) {
+        if (screen == SettingsPage.SCREEN_HOME && category == SettingsPage.CATEGORY_SOURCES
+                && !anyPopupOpen()) {
+            ensureSrcRowVisible();
+            float max = srcListMaxScroll();
+            if (max <= 0f) return false;
+            float next = Math.max(0f, Math.min(max, srcListScroll + dy));
+            if (next == srcListScroll) return false;
+            srcListScroll = next;
+            view.invalidate();
+            return true;
+        }
+        return scrollNotes(dy);
+    }
+
     /** 0.5.2.8 反馈 6：手机触摸滑动走 SCROLL 动词，直接滚「查看完整更新说明」弹窗内容。 */
     public boolean scrollNotes(float dy) {
         if (!notesPopupOpen) return false;
@@ -1509,27 +1564,23 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private void drawSrcTabs(Canvas c) {
-        for (int i = 0; i < 2; i++) {
-            float x = ROW_X + i * (SRC_TAB_W + SRC_TAB_GAP);
+        String[] labels = {SettingsPage.SRC_TAB_MARKET, SettingsPage.SRC_TAB_LIVE, SettingsPage.SRC_TAB_MUSIC};
+        float[] widths = {SRC_TAB_W, SRC_TAB_W, SRC_TAB_MUSIC_W};
+        float x = ROW_X;
+        for (int i = 0; i < 3; i++) {
+            float w = widths[i];
             boolean selected = srcTab == i;
-            boolean focused = srcFocused(i == 0 ? SettingsPage.SRC_ROW_TAB_MARKET : SettingsPage.SRC_ROW_TAB_LIVE);
-            rect(c, px(x), px(SRC_TAB_Y), px(x + SRC_TAB_W), px(SRC_TAB_Y + SRC_TAB_H),
+            boolean focused = srcFocused(i);
+            rect(c, px(x), px(SRC_TAB_Y), px(x + w), px(SRC_TAB_Y + SRC_TAB_H),
                     selected ? UiTokens.Colors.BG_SELECTED : UiTokens.Colors.BG_SURFACE, UiTokens.Shape.PILL);
-            strokeRect(c, px(x), px(SRC_TAB_Y), px(x + SRC_TAB_W), px(SRC_TAB_Y + SRC_TAB_H),
+            strokeRect(c, px(x), px(SRC_TAB_Y), px(x + w), px(SRC_TAB_Y + SRC_TAB_H),
                     selected ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE,
                     UiTokens.Shape.PILL, px(selected ? 2f : 1f));
-            if (focused) ring(c, px(x), px(SRC_TAB_Y), px(x + SRC_TAB_W), px(SRC_TAB_Y + SRC_TAB_H), UiTokens.Shape.PILL);
-            textCenterInBox(c, i == 0 ? SettingsPage.SRC_TAB_MARKET : SettingsPage.SRC_TAB_LIVE,
-                    px(x + SRC_TAB_W / 2f), px(SRC_TAB_Y), px(SRC_TAB_H), px(26f),
+            if (focused) ring(c, px(x), px(SRC_TAB_Y), px(x + w), px(SRC_TAB_Y + SRC_TAB_H), UiTokens.Shape.PILL);
+            textCenterInBox(c, labels[i], px(x + w / 2f), px(SRC_TAB_Y), px(SRC_TAB_H), px(26f),
                     selected ? UiTokens.Colors.TEXT_PRIMARY : UiTokens.Colors.TEXT_SECONDARY, selected);
+            x += w + SRC_TAB_GAP;
         }
-        float mx = ROW_X + 2 * (SRC_TAB_W + SRC_TAB_GAP);
-        rect(c, px(mx), px(SRC_TAB_Y), px(mx + SRC_TAB_MUSIC_W), px(SRC_TAB_Y + SRC_TAB_H),
-                UiTokens.Colors.BG_INSET, UiTokens.Shape.PILL);
-        strokeRect(c, px(mx), px(SRC_TAB_Y), px(mx + SRC_TAB_MUSIC_W), px(SRC_TAB_Y + SRC_TAB_H),
-                UiTokens.Colors.BORDER_SUBTLE, UiTokens.Shape.PILL, px(1f));
-        textCenterInBox(c, SettingsPage.SRC_TAB_MUSIC, px(mx + SRC_TAB_MUSIC_W / 2f), px(SRC_TAB_Y),
-                px(SRC_TAB_H), px(24f), UiTokens.Colors.TEXT_DISABLED, false);
     }
 
     private void drawSrcSummary(Canvas c) {
@@ -1542,7 +1593,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         for (SourceStore.Entry e : srcEntries) {
             if (srcTab == 1 ? (e.enabled && e.isDefault) : e.enabled) enabled++;
         }
-        textInBox(c, srcTab == 1 ? SettingsPage.SRC_SUMMARY_LIVE : SettingsPage.SRC_SUMMARY_MARKET,
+        String summary = srcTab == 2 ? SettingsPage.SRC_SUMMARY_MUSIC
+                : (srcTab == 1 ? SettingsPage.SRC_SUMMARY_LIVE : SettingsPage.SRC_SUMMARY_MARKET);
+        textInBox(c, summary,
                 px(ROW_X + 32f), px(top + 16f), px(32f), px(24f), UiTokens.Colors.TEXT_SECONDARY, false);
         textInBox(c, enabled + SettingsPage.SRC_COUNT_SUFFIX, px(ROW_X + 32f), px(top + 48f), px(48f),
                 px(40f), UiTokens.Colors.TEXT_PRIMARY, true);
@@ -1560,15 +1613,49 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 px(24f), UiTokens.Colors.TEXT_PRIMARY, true);
     }
 
+    /** 源列表当前最大滚动量（内容不足一屏为 0）。 */
+    private float srcListMaxScroll() {
+        int n = srcEntries.size();
+        if (n <= 0) return 0f;
+        float content = n * SRC_ROW_STEP - SRC_ROW_GAP;
+        return Math.max(0f, content - SRC_LIST_INNER_H);
+    }
+
+    /** 焦点落在源行（或它的删除按钮）上时，只滚最小距离让它回到可视区。 */
+    private void ensureSrcRowVisible() {
+        float max = srcListMaxScroll();
+        float scroll = Math.max(0f, Math.min(srcListScroll, max));
+        int row = SettingsPage.rowOfFocus(focus);
+        int viewRow = -1;
+        if (row >= SettingsPage.SRC_ROW_SOURCE_BASE) {
+            if (row < SettingsPage.SRC_ROW_SOURCE_BASE + srcEntries.size()) {
+                viewRow = row - SettingsPage.SRC_ROW_SOURCE_BASE;
+            } else {
+                int di = srcEntryIndexForDeleteRow(row);
+                if (di >= 0) viewRow = di;
+            }
+        }
+        if (viewRow >= 0) {
+            float rowTop = viewRow * SRC_ROW_STEP;
+            float rowBottom = rowTop + SRC_ROW_H;
+            if (rowTop < scroll) scroll = rowTop;
+            else if (rowBottom > scroll + SRC_LIST_INNER_H) scroll = rowBottom - SRC_LIST_INNER_H;
+        }
+        srcListScroll = Math.max(0f, Math.min(scroll, max));
+    }
+
     private void drawSrcList(Canvas c) {
         int n = srcEntries.size();
-        float h = Math.max(424f, SRC_LIST_HEAD_H + n * (SRC_ROW_H + SRC_ROW_GAP) + 16f);
+        float h = SRC_LIST_H;
         float top = SRC_LIST_TOP;
+        ensureSrcRowVisible();
         rect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + h),
                 UiTokens.Colors.BG_SURFACE, UiTokens.Shape.SHEET);
         strokeRect(c, px(ROW_X), px(top), px(ROW_X + ROW_W), px(top + h),
                 UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.SHEET, px(1f));
-        textInBox(c, srcTab == 1 ? SettingsPage.SRC_LIST_LIVE : SettingsPage.SRC_LIST_MARKET,
+        String listTitle = srcTab == 2 ? SettingsPage.SRC_LIST_MUSIC
+                : (srcTab == 1 ? SettingsPage.SRC_LIST_LIVE : SettingsPage.SRC_LIST_MARKET);
+        textInBox(c, listTitle,
                 px(ROW_X + SRC_LIST_PAD), px(top + 24f), px(40f), px(28f), UiTokens.Colors.TEXT_PRIMARY, true);
 
         float rx = ROW_X + ROW_W - SRC_LIST_PAD - SRC_REFRESH_BTN_W;
@@ -1580,17 +1667,22 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 refreshFocused ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE,
                 UiTokens.Shape.BUTTON, px(refreshFocused ? 2f : 1f));
         if (refreshFocused) ring(c, px(rx), px(ry), px(rx + SRC_REFRESH_BTN_W), px(ry + SRC_REFRESH_BTN_H), UiTokens.Shape.BUTTON);
-        textCenterInBox(c, SettingsPage.SRC_REFRESH_ALL, px(rx + SRC_REFRESH_BTN_W / 2f), px(ry),
+        textCenterInBox(c, srcTab == 2 ? SettingsPage.SRC_STOP_LABEL : SettingsPage.SRC_REFRESH_ALL,
+                px(rx + SRC_REFRESH_BTN_W / 2f), px(ry),
                 px(SRC_REFRESH_BTN_H), px(22f), UiTokens.Colors.TEXT_SECONDARY, false);
 
         if (n == 0) {
-            textCenterInBox(c, SettingsPage.SRC_EMPTY, px(ROW_X + ROW_W / 2f),
+            textCenterInBox(c, srcTab == 2 ? SettingsPage.SRC_MUSIC_EMPTY : SettingsPage.SRC_EMPTY,
+                    px(ROW_X + ROW_W / 2f),
                     px(top + SRC_LIST_HEAD_H), px(SRC_ROW_H * 2f), px(24f), UiTokens.Colors.TEXT_MUTED, false);
             return;
         }
+        float listTop = top + SRC_LIST_HEAD_H;
+        c.save();
+        c.clipRect(px(ROW_X), px(listTop - 3f), px(ROW_X + ROW_W), px(listTop + SRC_LIST_INNER_H + 3f));
         for (int i = 0; i < n; i++) {
             SourceStore.Entry e = srcEntries.get(i);
-            float rowTop = top + SRC_LIST_HEAD_H + i * (SRC_ROW_H + SRC_ROW_GAP);
+            float rowTop = listTop + i * SRC_ROW_STEP - srcListScroll;
             float x = ROW_X + SRC_LIST_PAD;
             float w = ROW_W - SRC_LIST_PAD * 2f;
             boolean focused = srcFocused(SettingsPage.SRC_ROW_SOURCE_BASE + i);
@@ -1604,9 +1696,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                     UiTokens.Colors.TEXT_PRIMARY, true);
             textInBox(c, SettingsPage.sourceMeta(currentSourceType(), e.builtin, e.deletable, e.id, srcTab == 1),
                     px(x + 24f), px(rowTop + 48f), px(32f), px(24f), UiTokens.Colors.TEXT_TERTIARY, false);
-            String status = srcTab == 1
-                    ? SettingsPage.liveSourceStatus(e.closable, e.enabled, e.isDefault)
-                    : SettingsPage.sourceStatus(e.builtin, e.closable, e.enabled, e.isDefault);
+            String status = srcTab == 2 ? SettingsPage.musicSourceStatus(e.enabled)
+                    : (srcTab == 1 ? SettingsPage.liveSourceStatus(e.closable, e.enabled, e.isDefault)
+                    : SettingsPage.sourceStatus(e.builtin, e.closable, e.enabled, e.isDefault));
             int statusColor = (srcTab == 1 ? (e.enabled && e.isDefault) : e.enabled)
                     ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.TEXT_MUTED;
             if (e.deletable) {
@@ -1626,6 +1718,20 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             } else {
                 textRightInBox(c, status, px(x + w - 24f), px(rowTop), px(SRC_ROW_H), px(24f), statusColor, true);
             }
+        }
+        c.restore();
+        /* 滚动条：内容超出一屏时右侧显示细竖条（轨道 + 当前视口滑块）。 */
+        float max = srcListMaxScroll();
+        if (max > 0f) {
+            float trackX = ROW_X + ROW_W - 18f, trackW = 6f;
+            float trackTop = listTop + 4f, trackH = SRC_LIST_INNER_H - 8f;
+            rect(c, px(trackX), px(trackTop), px(trackX + trackW), px(trackTop + trackH),
+                    UiTokens.Colors.BG_INSET, UiTokens.Shape.PILL);
+            float content = n * SRC_ROW_STEP - SRC_ROW_GAP;
+            float thumbH = Math.max(48f, trackH * SRC_LIST_INNER_H / content);
+            float thumbTop = trackTop + (trackH - thumbH) * (srcListScroll / max);
+            rect(c, px(trackX), px(thumbTop), px(trackX + trackW), px(thumbTop + thumbH),
+                    UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.PILL);
         }
     }
 
@@ -1695,20 +1801,16 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         float tx = x + 48f;
         float ty = y + 132f;
         for (int i = 0; i < 3; i++) {
-            boolean selected = i < 2 && srcTab == i;
-            boolean disabled = i == 2;
-            boolean focused = i < 2 && srcAddFocus == SRC_ADD_FOCUS_TABS && srcTab == i;
-            int fill = disabled ? UiTokens.Colors.BG_INSET
-                    : (selected ? UiTokens.Colors.BG_SELECTED : UiTokens.Colors.BG_SURFACE);
-            int border = disabled ? UiTokens.Colors.BORDER_SUBTLE
-                    : (selected ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE);
-            rect(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f), fill, UiTokens.Shape.PILL);
-            strokeRect(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f), border, UiTokens.Shape.PILL,
+            boolean selected = srcTab == i;
+            boolean focused = srcAddFocus == SRC_ADD_FOCUS_TABS && srcTab == i;
+            rect(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f),
+                    selected ? UiTokens.Colors.BG_SELECTED : UiTokens.Colors.BG_SURFACE, UiTokens.Shape.PILL);
+            strokeRect(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f),
+                    selected ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_OUTLINE, UiTokens.Shape.PILL,
                     px(selected ? 2f : 1f));
             if (focused) ring(c, px(tx), px(ty), px(tx + tabWidths[i]), px(ty + 56f), UiTokens.Shape.PILL);
             textCenterInBox(c, tabLabels[i], px(tx + tabWidths[i] / 2f), px(ty), px(56f), px(24f),
-                    disabled ? UiTokens.Colors.TEXT_DISABLED
-                            : (selected ? UiTokens.Colors.TEXT_PRIMARY : UiTokens.Colors.TEXT_SECONDARY), selected);
+                    selected ? UiTokens.Colors.TEXT_PRIMARY : UiTokens.Colors.TEXT_SECONDARY, selected);
             tx += tabWidths[i] + 16f;
         }
 
@@ -1740,7 +1842,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 urlFocus ? UiTokens.Colors.BRAND_PRIMARY : UiTokens.Colors.BORDER_SUBTLE,
                 UiTokens.Shape.CARD, px(urlFocus ? 3f : 1f));
         if (urlFocus) ring(c, px(inX), px(y + 372f), px(inX + inW), px(y + 456f), UiTokens.Shape.CARD);
-        textInBox(c, srcAddUrl, px(inX + 24f), px(y + 372f), px(84f), px(28f), UiTokens.Colors.TEXT_PRIMARY, false);
+        textInBox(c, srcAddUrl.isEmpty() && srcTab == 2 ? SettingsPage.SRC_ADD_URL_HINT : srcAddUrl,
+                px(inX + 24f), px(y + 372f), px(84f), px(28f),
+                srcAddUrl.isEmpty() ? UiTokens.Colors.TEXT_MUTED : UiTokens.Colors.TEXT_PRIMARY, false);
         float badgeW = 176f, badgeH = 44f;
         float badgeX = inX + inW - 20f - badgeW;
         float badgeY = y + 372f + (84f - badgeH) / 2f;

@@ -88,12 +88,22 @@ public final class HallModel {
         public int rows() { return rowsOf(count); }
     }
 
+    /** 顶栏槽位下标（视觉从左到右）：我的 0 / 市场 1 / 设置 2 / 音乐条 3 / 搜索 4。 */
+    public static final int MUSIC_INDEX = TAB_COUNT;
+    public static final int SEARCH_INDEX = TAB_COUNT + 1;
+    /** 顶栏槽位总数（3 Tab + 音乐条 + 搜索）。 */
+    public static final int TOP_SLOT_COUNT = TAB_COUNT + 2;
+
     private int tab = TAB_MINE;
     /** 顶栏当前获得焦点的 Tab（可与已切页面的 tab 不同，按确认键才真正切页）。 */
     private int focusedTab = TAB_MINE;
     private boolean tabFocused;
     /** 顶栏焦点是否落在右侧「搜索」按钮上（§14.1：遥控器/键盘入口）。 */
     private boolean searchFocused;
+    /** v0.5.5.3：顶栏焦点是否落在「音乐条」上（有队列时槽位才可用，单击/OK 打开音乐控制面板）。 */
+    private boolean musicFocused;
+    /** 顶栏音乐条槽位是否可用（由大厅按当前是否有播放队列同步，无队列时左右移动跳过该槽位）。 */
+    private boolean musicSlot;
     /** 市场页头「源切换」按钮是否持有焦点（仅市场 Tab）。 */
     private boolean sourceButtonFocused;
     /** 「我的」页头「直播」入口按钮是否持有焦点（仅我的 Tab，v0.5.3.2）。 */
@@ -149,6 +159,7 @@ public final class HallModel {
         tabFocused = false;
         card = 0;
         searchFocused = false;
+        musicFocused = false;
         sourceButtonFocused = false;
         sourceTabFocused = false;
         liveButtonFocused = false;
@@ -161,9 +172,11 @@ public final class HallModel {
         liveButtonFocused = false;
         if (!focused) {
             searchFocused = false;
+            musicFocused = false;
         } else {
             focusedTab = tab;
             searchFocused = false;
+            musicFocused = false;
             sourceButtonFocused = false;
             sourceTabFocused = false;
         }
@@ -180,6 +193,7 @@ public final class HallModel {
         if (sourceButtonFocused) {
             tabFocused = false;
             searchFocused = false;
+            musicFocused = false;
             sourceTabFocused = false;
             liveButtonFocused = false;
         }
@@ -193,6 +207,7 @@ public final class HallModel {
         if (liveButtonFocused) {
             tabFocused = false;
             searchFocused = false;
+            musicFocused = false;
             sourceButtonFocused = false;
             sourceTabFocused = false;
         }
@@ -202,29 +217,49 @@ public final class HallModel {
     boolean searchFocused() { return searchFocused; }
 
     /**
-     * 顶栏行（我的 / 市场 / 设置 / 搜索）：focus 下标 0..2 是 Tab，3 是搜索按钮。
-     * 只移动顶栏焦点，不修改当前页面 tab；切页由 selectTabOnConfirm 完成。
+     * 顶栏行（我的 / 市场 / 设置 / 音乐条 / 搜索）：focus 下标 0..2 是 Tab，3 是音乐条，4 是搜索按钮。
+     * 只移动顶栏焦点，不修改当前页面 tab；切页由 commitFocusedTab 完成。
      */
     void focusTop(int index) {
         tabFocused = true;
         sourceButtonFocused = false;
         sourceTabFocused = false;
         liveButtonFocused = false;
-        if (index >= TAB_COUNT) {
+        if (index == MUSIC_INDEX) {
+            if (!musicSlot) return;
+            musicFocused = true;
+            searchFocused = false;
+            return;
+        }
+        if (index >= SEARCH_INDEX) {
             searchFocused = true;
+            musicFocused = false;
             return;
         }
         searchFocused = false;
+        musicFocused = false;
         focusedTab = Math.max(0, Math.min(TAB_COUNT - 1, index));
     }
 
     /** 确认键切到当前顶栏焦点 Tab（返回是否发生页面切换）。 */
     boolean commitFocusedTab() {
-        if (!tabFocused || searchFocused) return false;
+        if (!tabFocused || searchFocused || musicFocused) return false;
         int target = Math.max(0, Math.min(TAB_COUNT - 1, focusedTab));
         boolean changed = target != tab;
         setTab(target);
         return changed;
+    }
+
+    /** 顶栏音乐条是否持有焦点（仅当有播放队列）。 */
+    boolean musicFocused() { return musicFocused; }
+
+    /** 顶栏音乐条槽位是否可用（有队列才对方向键开放）。 */
+    boolean musicSlotAvailable() { return musicSlot; }
+
+    /** 大厅按当前是否有播放队列同步槽位可用性；不可用时清掉音乐焦点。 */
+    void setMusicSlot(boolean available) {
+        musicSlot = available;
+        if (!available) musicFocused = false;
     }
 
     /* ---------------- 自定义源页签行（§14.12） ---------------- */
@@ -259,6 +294,7 @@ public final class HallModel {
             tabFocused = false;
             sourceButtonFocused = false;
             liveButtonFocused = false;
+            musicFocused = false;
         }
     }
 
@@ -270,6 +306,7 @@ public final class HallModel {
         tabFocused = false;
         sourceButtonFocused = false;
         searchFocused = false;
+        musicFocused = false;
         liveButtonFocused = false;
     }
 
@@ -283,6 +320,7 @@ public final class HallModel {
         card = 0;
         tabFocused = false;
         sourceButtonFocused = false;
+        musicFocused = false;
         liveButtonFocused = false;
         return changed;
     }
@@ -630,9 +668,16 @@ public final class HallModel {
 
     void moveLeft() {
         if (tabFocused) {
-            if (searchFocused) { /* 搜索 → 设置（左边最后一个 Tab），只动焦点不切页 */
+            if (musicFocused) {
+                musicFocused = false;
+                focusedTab = TAB_COUNT - 1; /* 音乐条 → 设置 */
+            } else if (searchFocused) {
                 searchFocused = false;
-                focusedTab = TAB_COUNT - 1;
+                if (musicSlot) {
+                    musicFocused = true; /* 搜索 ← → 音乐条（有队列时才经过） */
+                } else {
+                    focusedTab = TAB_COUNT - 1; /* 搜索 → 设置（左边最后一个 Tab），只动焦点不切页 */
+                }
             } else if (focusedTab == 0) {
                 searchFocused = true; /* 我的 ← 回绕到搜索 */
             } else {
@@ -657,8 +702,12 @@ public final class HallModel {
             if (searchFocused) {
                 searchFocused = false;
                 focusedTab = 0; /* 搜索 → 我的（回绕，只动焦点） */
+            } else if (musicFocused) {
+                musicFocused = false;
+                searchFocused = true; /* 音乐条 → 搜索 */
             } else if (focusedTab >= TAB_COUNT - 1) {
-                searchFocused = true; /* 设置 → 搜索 */
+                if (musicSlot) musicFocused = true; /* 设置 → 音乐条（有队列时） */
+                else searchFocused = true;
             } else {
                 focusedTab++;
             }
@@ -685,6 +734,7 @@ public final class HallModel {
             liveButtonFocused = false;
             tabFocused = true;
             searchFocused = false;
+            musicFocused = false;
             focusedTab = TAB_MINE;
             return;
         }
@@ -692,6 +742,7 @@ public final class HallModel {
             sourceButtonFocused = false;
             tabFocused = true;
             searchFocused = false;
+            musicFocused = false;
             focusedTab = TAB_MARKET;
             return;
         }
@@ -735,14 +786,24 @@ public final class HallModel {
         } else {
             tabFocused = true;
             searchFocused = false;
+            musicFocused = false;
             focusedTab = tab;
         }
     }
 
     void moveDown() {
         if (tabFocused) {
-            if (searchFocused) return; /* 搜索按钮不参与向下进卡片 */
+            boolean fromMusic = musicFocused;
+            boolean fromSearch = searchFocused;
             tabFocused = false;
+            musicFocused = false;
+            searchFocused = false;
+            if (fromMusic || fromSearch) {
+                /* v0.5.5.5：顶栏音乐条按 ↓ 直接落当前页网格首卡（不再被拦在上面）。
+                 * v0.5.5.6：顶栏搜索选中时按 ↓ 同样落下方网格首卡，不再卡在顶栏。 */
+                card = 0;
+                return;
+            }
             if (tab == TAB_MARKET) sourceButtonFocused = true; /* 市场 Tab 下按先落源切换按钮 */
             else if (tab == TAB_MINE) liveButtonFocused = true; /* 我的 Tab 下按先落直播入口 */
             return;
@@ -790,6 +851,7 @@ public final class HallModel {
      */
     public void focusFirstRow() {
         liveButtonFocused = false;
+        musicFocused = false;
         if (cardCount() <= 0) {
             card = 0;
             return;

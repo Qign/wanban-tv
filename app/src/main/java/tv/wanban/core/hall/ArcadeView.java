@@ -58,6 +58,9 @@ import tv.wanban.service.pad.PhonePadDialog;
 import tv.wanban.service.pad.QrCode;
 import tv.wanban.service.update.GitHubUpdater;
 import tv.wanban.service.update.UpdateCenter;
+import tv.wanban.service.music.MusicHub;
+import tv.wanban.service.music.MusicLibrary;
+import tv.wanban.service.music.MusicQueue;
 
 /** A compact, dependency-free TV arcade screen and first two games. */
 public final class ArcadeView extends View {
@@ -409,6 +412,9 @@ public final class ArcadeView extends View {
         @Override public void dismiss() { hidePhonePad(); inputRouter.reset(); }
     });
     private final HallFocusModel hallFocus;
+    /** v0.5.5.3：大厅顶栏音乐条单击后弹出的音乐控制面板（上一首 / 收藏 / 暂停播放 / 下一首）。 */
+    private final MusicPanel musicPanel = new MusicPanel();
+    private final MusicPanelFocus musicPanelFocus;
     private SettingsFocusModel settingsFocusModel;
     /** 步骤 3：鼠标悬停在可交互项上时是否已切到手型光标，避免每帧重复设 PointerIcon。 */
     private boolean handPointer;
@@ -488,6 +494,8 @@ public final class ArcadeView extends View {
         hallFocus = new HallFocusModel(hall, new HallFocusModel.Host() {
             @Override public int tabAt(float x, float y) { return hallTabAt(x, y); }
             @Override public boolean searchAt(float x, float y) { return hallSearchAt(x, y); }
+            @Override public boolean musicAt(float x, float y) { return hallMusicAt(x, y); }
+            @Override public void activateMusic() { openMusicPanel(); }
             @Override public boolean sourceButtonAt(float x, float y) {
                 if (hall.tab() == HallModel.TAB_MARKET) return marketSourceButtonAt(x, y);
                 if (hall.tab() == HallModel.TAB_MINE) return liveButtonAt(x, y);
@@ -516,6 +524,12 @@ public final class ArcadeView extends View {
                 selected = hall.cardIndex();
                 invalidate();
             }
+        });
+        musicPanelFocus = new MusicPanelFocus(musicPanel, new MusicPanelFocus.Host() {
+            @Override public void activateMusicAction(int action) { applyMusicAction(action); }
+            @Override public void activatePlaylist(int index) { playMusicPlaylist(index); }
+            @Override public void dismissMusicPanel() { closeMusicPanel(); }
+            @Override public void changed() { invalidate(); }
         });
         /* v0.2.5.6（1219 反馈 2）：全新安装默认静音。
          * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
@@ -646,6 +660,9 @@ public final class ArcadeView extends View {
         }
         else {
             drawMenu(raw);
+            /* v0.5.5.5：面板每帧同步播放快照与歌单库（切歌单 / 停止 / 载入中都会即时反映）。 */
+            musicPanel.update(MusicHub.snapshot(getContext()), MusicHub.libraryState());
+            if (musicPanel.visible()) musicPanel.draw(raw);
             if (intro.visible()) drawIntroCard(raw);
             /* v0.2.5.2: 大厅卡片详情的覆盖层，画在介绍卡之后。 */
             if (cardMenu.visible()) drawCardMenu(raw);
@@ -668,6 +685,7 @@ public final class ArcadeView extends View {
             phonePadPauseHeld = false;
             if (phonePadServer != null) phonePadServer.sendControl("pause_closed");
         }
+        pauseDialog.setMusic(MusicHub.snapshot(getContext()));
         pauseDialog.draw(raw);
         hallExit.draw(raw);
         /* v0.3.0.2：手机手柄浮层此前只改 visible 却没有绘制，导致"点了没反应、界面像卡死"。
@@ -759,9 +777,13 @@ public final class ArcadeView extends View {
         for (int i = 0; i < HallModel.TAB_COUNT; i++) {
             float left = navItemLeft(i), w = navItemWidth(i);
             boolean on = hall.tab() == i;
-            /* 反馈 1：焦点框跟着 focusedTab 走，当前页面下划线只留在 hall.tab() 上。 */
-            boolean focused = hall.tabFocused() && !hall.searchFocused() && hall.focusedTab() == i;
-            boolean highlight = on || focused;
+            /* 反馈 1：焦点框跟着 focusedTab 走，当前页面下划线只留在 hall.tab() 上。
+               v0.5.5.4：焦点在顶栏音乐条时，focusedTab 仍是上一次停留的 tab，不能再画它的焦点框（否则两个都像被选中）。 */
+            boolean focused = hall.tabFocused() && !hall.searchFocused() && !hall.musicFocused()
+                    && hall.focusedTab() == i;
+            /* v0.5.5.5：选中态（主色字 + 下划线）只属于当前页 tab；焦点经过其它 tab 时只画中性浮起底 +
+               主色描边，文字保持常规次色，不再抢「已选中」的样式（从设置移到音乐条时设置的下划线仍在）。 */
+            boolean selected = on;
             if (focused) {
                 float focusLeft = left - pad, focusTop = (TOPBAR_H - TOPBAR_SEARCH_H) / 2f;
                 float focusRight = left + w + pad, focusBottom = focusTop + TOPBAR_SEARCH_H;
@@ -777,9 +799,9 @@ public final class ArcadeView extends View {
                         UiTokens.Shape.BUTTON, UiTokens.Shape.BUTTON, p);
                 p.setStyle(Paint.Style.FILL);
             }
-            text(c, HallModel.title(i), left, barBaseline(highlight ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE),
-                    highlight ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE,
-                    highlight ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, highlight ? 600 : 500);
+            text(c, HallModel.title(i), left, barBaseline(selected ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE),
+                    selected ? NAV_TEXT_ON_TYPE : NAV_TEXT_TYPE,
+                    selected ? Colors.TEXT_PRIMARY : Colors.TEXT_SECONDARY, selected ? 600 : 500);
             if (on) {
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(Colors.BRAND_PRIMARY);
@@ -790,7 +812,111 @@ public final class ArcadeView extends View {
             }
         }
         drawSearchButton(c);
+        drawMusicChip(c);
         drawClock(c, TOPBAR_CLOCK_RIGHT, barBaseline(CLOCK_TYPE));
+    }
+
+    /** 大厅顶栏音乐条几何（画板/设计单位）：右侧搜索按钮左边 24，宽 320。 */
+    private float musicChipLeft() {
+        return TOPBAR_SEARCH_RIGHT - TOPBAR_SEARCH_W - 24f * BOARD_TO_DESIGN - 320f * BOARD_TO_DESIGN;
+    }
+
+    private float musicChipWidth() { return 320f * BOARD_TO_DESIGN; }
+
+    /** 顶栏音乐条命中（同样按滚动后的内容坐标判定；无队列时不可点）。 */
+    private boolean hallMusicAt(float x, float y) {
+        if (!MusicHub.snapshot(getContext()).hasQueue) return false;
+        float yy = y + menuScroll;
+        if (yy < 0f || yy > TOPBAR_H) return false;
+        if (yy < TOPBAR_SEARCH_Y || yy > TOPBAR_SEARCH_Y + TOPBAR_SEARCH_H) return false;
+        float left = musicChipLeft();
+        return x >= left && x <= left + musicChipWidth();
+    }
+
+    /** 大厅顶栏音乐条（有队列时常驻；v0.5.5.3 可聚焦，单击/OK 打开音乐控制面板）。 */
+    private void drawMusicChip(Canvas c) {
+        MusicQueue.MusicSnapshot snap = MusicHub.snapshot(getContext());
+        hall.setMusicSlot(snap.hasQueue);
+        if (!snap.hasQueue) return;
+        boolean focused = hall.tabFocused() && hall.musicFocused();
+        pauseDialog.musicBar().drawCompact(c, musicChipLeft(), TOPBAR_SEARCH_Y,
+                musicChipWidth(), TOPBAR_SEARCH_H, focused);
+    }
+
+    /* ---------------- v0.5.5.3：大厅音乐控制面板（顶栏音乐条单击 / OK） ---------------- */
+
+    private void openMusicPanel() {
+        MusicQueue.MusicSnapshot snap = MusicHub.snapshot(getContext());
+        MusicLibrary lib = MusicHub.libraryState();
+        if (!snap.hasQueue && lib.size() == 0) {
+            showToast("还没有播放队列：到「设置 › 源管理 › 音乐源」点一个源开始播放");
+            return;
+        }
+        musicPanel.open(snap, lib);
+        inputRouter.reset();
+        invalidate();
+    }
+
+    private void closeMusicPanel() {
+        musicPanel.close();
+        inputRouter.reset();
+        invalidate();
+    }
+
+    /** 大厅音乐面板里选歌单：切换并播放该歌单（在同一源的歌单间切换，不跨源）。 */
+    private void playMusicPlaylist(int index) {
+        MusicLibrary lib = MusicHub.libraryState();
+        if (index < 0 || index >= lib.size()) return;
+        String name = lib.playlists.get(index).title;
+        boolean same = index == lib.current && MusicHub.snapshot(getContext()).hasQueue;
+        MusicHub.playPlaylist(getContext(), index);
+        if (!same) showToast("正在载入歌单「" + name + "」…");
+        musicPanel.update(MusicHub.snapshot(getContext()), MusicHub.libraryState());
+        invalidate();
+    }
+
+    /** 执行音乐面板动作（与暂停面板音乐条同一套 MusicHub 入口）。 */
+    private void applyMusicAction(int action) {
+        switch (action) {
+            case MusicBar.ACTION_PREV:
+                MusicHub.prev(getContext());
+                break;
+            case MusicBar.ACTION_FAV:
+                MusicHub.favoriteToggle(getContext());
+                showToast(MusicHub.snapshot(getContext()).favorite ? "已收藏当前曲目" : "已取消收藏");
+                break;
+            case MusicBar.ACTION_TOGGLE:
+                MusicHub.toggle(getContext());
+                break;
+            case MusicBar.ACTION_NEXT:
+                MusicHub.next(getContext());
+                break;
+            case MusicBar.ACTION_STOP:
+                MusicHub.stop(getContext());
+                showToast("已停止播放");
+                break;
+            default: break;
+        }
+        musicPanel.update(MusicHub.snapshot(getContext()), MusicHub.libraryState());
+        invalidate();
+    }
+
+    private void handleMusicPanelTouch(MotionEvent event, float x, float y) {
+        int action = event.getActionMasked();
+        long now = SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_CANCEL) { inputRouter.reset(); return; }
+        if (action == MotionEvent.ACTION_DOWN) {
+            InputEvent down = InputEvent.pointer(InputActions.POINTER_DOWN, InputEvent.DOWN,
+                    DeviceProfile.MOUSE, x, y, now);
+            inputRouter.route(down, musicPanelFocus);
+            return;
+        }
+        if (action != MotionEvent.ACTION_UP) return;
+        int hit = musicPanelFocus.hit(x, y);
+        if (hit >= 0) performClick();
+        InputEvent up = InputEvent.pointer(InputActions.POINTER_UP, InputEvent.UP,
+                DeviceProfile.MOUSE, x, y, now);
+        inputRouter.route(up, musicPanelFocus);
     }
 
     /** 文字在顶栏（或任意高度 h 的条）内垂直居中后的基线。 */
@@ -3128,6 +3254,7 @@ public final class ArcadeView extends View {
 
     /** 手机点 Tab：切过去、清焦点、回到顶部并重画；同 Tab 重复点不重置滚动。 */
     private void selectHallTab(int tab) {
+        musicPanel.close();
         boolean changed = hall.tab() != tab;
         hall.setTab(tab);
         hall.setTabFocused(false);
@@ -3395,6 +3522,10 @@ public final class ArcadeView extends View {
         }
         if (phonePadDialog.visible() && !phonePadDispatching) {
             hidePhonePad();
+            return true;
+        }
+        if (musicPanel.visible()) {
+            closeMusicPanel();
             return true;
         }
         switch (backLayer()) {
@@ -3684,6 +3815,7 @@ public final class ArcadeView extends View {
         if (hallExit.isVisible()) return hallExitFocus;
         if (cardMenu.visible()) return cardMenuFocus;
         if (pauseDialog.visible()) return pauseFocus;
+        if (musicPanel.visible()) return musicPanelFocus;
         if (inMenu()) {
             if (searchOpen || detailOpen) return null;
             if (intro.visible()) return introFocus;
@@ -3930,6 +4062,8 @@ public final class ArcadeView extends View {
     private void hallRefresh() {
         if(hall==null)return;
         ensureSourcesFresh();
+        /* v0.5.5.3：顶栏音乐条槽位随播放队列有无同步（无队列时焦点跳过该槽位）。 */
+        hall.setMusicSlot(MusicHub.snapshot(getContext()).hasQueue);
         hall.setMineIds(hallMineIds());
         applyMarketPlan();
         int count=hall.cardCount();
@@ -3961,6 +4095,7 @@ public final class ArcadeView extends View {
         if(marketPickerOpen){applyMarketSource(marketSourceIds().get(marketPickerIndex));return;}
         if(intro.visible()){handleIntroAction();return;}
         if(hall.tabFocused()){
+            if(hall.musicFocused()){openMusicPanel();return;}
             if(hall.searchFocused()){hall.setTabFocused(false);openSearchPage();return;}
             selectHallTab(hall.focusedTab());
             return;
@@ -4150,6 +4285,7 @@ public final class ArcadeView extends View {
         if(isPhonePadEvent(event))return handlePhonePadKeyUp(key,event);
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(key,event);
         if(hallExit.isVisible())return true;
+        if(musicPanel.visible())return true;
         if(cardMenu.visible())return true;
         if(marketPickerOpen)return true;
         if(searchOpen || detailOpen)return true;
@@ -4273,6 +4409,11 @@ public final class ArcadeView extends View {
             inputRouter.route(move,hallExitFocus);
             updatePointerIcon(hit>=0);return true;
         }
+        if(musicPanel.visible()){
+            int hit=musicPanelFocus.hit(x,y);
+            inputRouter.route(move,musicPanelFocus);
+            updatePointerIcon(hit>=0);return true;
+        }
         if(cardMenu.visible()){
             int hit=cardMenuFocus.hit(x,y);
             inputRouter.route(move,cardMenuFocus);
@@ -4309,6 +4450,7 @@ public final class ArcadeView extends View {
         /* v0.3.0.1：扫码浮层吃掉全部触摸，点空白不穿透到下面的游戏/浮层。 */
         if(phonePadDialog.visible())return handlePhonePadTouch(event);
         if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
+        if(musicPanel.visible()){handleMusicPanelTouch(event,x,y);return true;}
         if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
         if(searchOpen)return handleSearchTouch(event,x,y);
         if(detailOpen)return handleDetailTouch(event,x,y);
@@ -4678,6 +4820,23 @@ public final class ArcadeView extends View {
                  * 但断开仍然只能去设置页关开关，面板不提供断开入口。
                  */
                 if (phonePadServiceOn) openPhonePad(); else setPhonePadService(true);
+                break;
+            case PauseDialog.RESULT_MUSIC_PREV:
+                MusicHub.prev(getContext());
+                break;
+            case PauseDialog.RESULT_MUSIC_FAV:
+                MusicHub.favoriteToggle(getContext());
+                showToast(MusicHub.snapshot(getContext()).favorite ? "已收藏当前曲目" : "已取消收藏");
+                break;
+            case PauseDialog.RESULT_MUSIC_TOGGLE:
+                MusicHub.toggle(getContext());
+                break;
+            case PauseDialog.RESULT_MUSIC_NEXT:
+                MusicHub.next(getContext());
+                break;
+            case PauseDialog.RESULT_MUSIC_STOP:
+                MusicHub.stop(getContext());
+                showToast("已停止播放");
                 break;
             default: break;
         }

@@ -6,6 +6,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import tv.wanban.core.ui.UiTokens;
+import tv.wanban.service.music.MusicQueue;
 
 /**
  * 游戏内暂停面板：按 DS-05 / 规范 §13.1 九宫格设计稿摆放。
@@ -29,8 +30,10 @@ public final class PauseDialog {
     public static final int CELL_FRESH_EXIT = 5;
     public static final int CELL_PHONE_PAD = 6;
     public static final int CELL_PAD = 7;
-    static final int CELLS = 9;
+    public static final int CELLS = 9;
     static final int EMPTY = -1;
+    /** D-067：音乐横条槽位的焦点索引从九宫格之后顺延，九宫格 0..8 逻辑不动。 */
+    public static final int MUSIC_BASE = CELLS;
 
     static final int RESULT_NONE = 0;
     public static final int RESULT_CONTINUE = 1;
@@ -40,13 +43,20 @@ public final class PauseDialog {
     public static final int RESULT_TOGGLE_SOUND = 5;
     public static final int RESULT_TOGGLE_PAD = 6;
     public static final int RESULT_OPEN_PHONE_PAD = 8;
+    public static final int RESULT_MUSIC_PREV = 10;
+    public static final int RESULT_MUSIC_FAV = 11;
+    public static final int RESULT_MUSIC_TOGGLE = 12;
+    public static final int RESULT_MUSIC_NEXT = 13;
+    /** v0.5.5.5：停止键（RESULT_MUSIC_PREV + MusicBar.ACTION_STOP），只停播放服务、保留队列。 */
+    public static final int RESULT_MUSIC_STOP = 14;
 
     public static final String TITLE = "游戏已暂停";
     public static final String PLACEHOLDER_LABEL = "可扩展";
     public static final String FOOT_HINT = "方向键 移动焦点 · Enter 确认 · Back 返回游戏";
 
     /* ---------- 画板 px 几何 ---------- */
-    private static final float PANEL_W_B = 680f, PANEL_H_B = 632f, PANEL_R_B = 18f;
+    /* v0.5.5.1：面板加高一行放 MusicBar 横条槽位（D-067 桌面图标布局，九宫格不动）。 */
+    private static final float PANEL_W_B = 680f, PANEL_H_B = 744f, PANEL_R_B = 18f;
     private static final float CELL_W_B = 196f, CELL_H_B = 160f, CELL_R_B = 14f;
     private static final float GRID_LEFT_B = 30f;  /* (680 - (3*196 + 2*16)) / 2 = 30，水平居中 */
     private static final float GRID_TOP_B = 96f;   /* 行 y = 96 / 272 / 448 */
@@ -58,6 +68,9 @@ public final class PauseDialog {
     private static final float PANEL_LEFT = (UiTokens.DESIGN_W - PANEL_W) / 2f;
     private static final float PANEL_TOP = (UiTokens.DESIGN_H - PANEL_H) / 2f;
     private static final float CELL_W = bp(CELL_W_B), CELL_H = bp(CELL_H_B);
+
+    private final MusicBar musicBar = new MusicBar();
+    private int musicFocus = -1;
 
     private boolean visible;
     private int selected = CELL_CONTINUE;
@@ -76,6 +89,7 @@ public final class PauseDialog {
     public void open() {
         visible = true;
         selected = CELL_CONTINUE;
+        musicFocus = -1;
         clockText = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                 .format(new java.util.Date());
     }
@@ -83,12 +97,60 @@ public final class PauseDialog {
     public void close() {
         visible = false;
         selected = CELL_CONTINUE;
+        musicFocus = -1;
     }
 
-    public int selected() { return selected; }
+    /** 当前焦点：0..8 九宫格，9..13 音乐横条五键（上一首 / 收藏 / 暂停播放 / 下一首 / 停止）。 */
+    public int selected() { return musicFocus >= 0 ? MUSIC_BASE + musicFocus : selected; }
 
     public void select(int cell) {
+        if (cell >= MUSIC_BASE && cell < MUSIC_BASE + MusicBar.ACTION_COUNT) {
+            if (musicBar.actionEnabled(cell - MUSIC_BASE)) musicFocus = cell - MUSIC_BASE;
+            return;
+        }
         if (cellEnabled(cell)) selected = cell;
+    }
+
+    public void setMusic(MusicQueue.MusicSnapshot snapshot) { musicBar.set(snapshot); }
+
+    public MusicBar musicBar() { return musicBar; }
+
+    public boolean musicAvailable() { return musicBar.available(); }
+
+    public boolean musicBarFocused() { return musicFocus >= 0; }
+
+    /** 从九宫格底行下移进入音乐条，默认停在「暂停/播放」键。 */
+    public boolean enterMusicBar() {
+        if (!musicBar.available()) return false;
+        musicFocus = musicBar.actionEnabled(MusicBar.ACTION_TOGGLE) ? MusicBar.ACTION_TOGGLE : MusicBar.ACTION_FAV;
+        return true;
+    }
+
+    /**
+     * 音乐条上移回到九宫格（按横向位置就近归列）。
+     * v0.5.5.6：同列自下而上找第一个可用格——占位格（8）与电视上关闭的虚拟按键格（7）直接穿透，不卡住。
+     */
+    public void leaveMusicBar() {
+        if (musicFocus < 0) return;
+        int col = musicFocus <= 0 ? 0 : (musicFocus <= 2 ? 1 : 2);
+        musicFocus = -1;
+        int cell = firstEnabledUp(col);
+        if (cell < 0) cell = firstEnabledUp(col == 0 ? 1 : (col == 1 ? 2 : 1));
+        if (cell < 0) cell = firstEnabledUp(col == 0 ? 2 : 0);
+        if (cell >= 0) selected = cell;
+    }
+
+    /** 同列自下而上找第一个可用格：占位格 / 不可用格直接穿透。 */
+    private int firstEnabledUp(int col) {
+        for (int row = 2; row >= 0; row--) {
+            int cell = row * 3 + col;
+            if (cellEnabled(cell)) return cell;
+        }
+        return -1;
+    }
+
+    public void setMusicButtonFocus(int index) {
+        musicFocus = index >= 0 && index < MusicBar.ACTION_COUNT && musicBar.actionEnabled(index) ? index : -1;
     }
 
     public void setSound(boolean on) { sound = on; }
@@ -164,6 +226,10 @@ public final class PauseDialog {
     }
 
     public int activate() {
+        if (musicFocus >= 0) {
+            if (!musicBar.actionEnabled(musicFocus)) return RESULT_NONE;
+            return RESULT_MUSIC_PREV + musicFocus;
+        }
         switch (selected) {
             case CELL_CONTINUE: return RESULT_CONTINUE;
             case CELL_RESTART: return RESULT_RESTART;
@@ -208,6 +274,9 @@ public final class PauseDialog {
             float left = cellLeft(cell), top = cellTop(cell);
             if (x >= left && x <= left + CELL_W && y >= top && y <= top + CELL_H) return cell;
         }
+        int action = musicBar.buttonAt(x, y,
+                PANEL_LEFT + bp(MusicBar.BAR_LEFT_B), PANEL_TOP + bp(MusicBar.BAR_TOP_B));
+        if (action >= 0 && musicBar.actionEnabled(action)) return MUSIC_BASE + action;
         return EMPTY;
     }
 
@@ -313,6 +382,9 @@ public final class PauseDialog {
             textCenter(c, shown, cx, labelType.baseline(top + bp(94f)),
                     labelType, primary ? UiTokens.Colors.BG_BASE : UiTokens.Colors.TEXT_SECONDARY, false);
         }
+
+        /* D-067 音乐横条槽位（与九宫格同级，不占 9 格、不挤底部） */
+        musicBar.draw(c, PANEL_LEFT + bp(MusicBar.BAR_LEFT_B), PANEL_TOP + bp(MusicBar.BAR_TOP_B), musicFocus);
 
         /* 底部操作提示 */
         UiTokens.TypeToken hintType = UiTokens.Type.TV_BODY_S;

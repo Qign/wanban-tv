@@ -1,5 +1,7 @@
 package tv.wanban.core.settings;
 import tv.wanban.core.hall.DetailPage;
+import tv.wanban.service.market.SourceRules;
+import tv.wanban.service.music.MusicPresets;
 import tv.wanban.service.update.UpdateChannel;
 import tv.wanban.service.update.UpdatePhase;
 import tv.wanban.service.update.UpdateState;
@@ -369,14 +371,18 @@ public final class SettingsPage {
 
     public static final String SRC_TAB_MARKET = "市场源";
     public static final String SRC_TAB_LIVE = "直播源";
-    public static final String SRC_TAB_MUSIC = "音乐源 · 即将支持";
+    public static final String SRC_TAB_MUSIC = "音乐源";
     public static final String SRC_SUMMARY_MARKET = "已启用市场源";
     public static final String SRC_SUMMARY_LIVE = "当前生效直播源 · 其余为备选";
+    public static final String SRC_SUMMARY_MUSIC = "书架 / RSS / 直链 · 点行进入歌单";
     public static final String SRC_COUNT_SUFFIX = " 个源";
     public static final String SRC_ADD_LABEL = "＋ 添加源";
     public static final String SRC_REFRESH_ALL = "刷新全部";
     public static final String SRC_LIST_MARKET = "已配置源";
     public static final String SRC_LIST_LIVE = "直播源 · 仅默认源生效";
+    public static final String SRC_LIST_MUSIC = "音乐源 · 点击行进入歌单";
+    public static final String SRC_STOP_LABEL = "停止播放";
+    public static final String SRC_MUSIC_EMPTY = "还没有音乐源，点「＋ 添加源」粘贴电台直链 / .m3u / 播客 RSS / 书架 index.json";
     public static final String SRC_DELETE = "删除";
     public static final String SRC_EMPTY = "还没有自定义源，点「＋ 添加源」开始";
     public static final String SRC_RISK = "建议使用可靠的市场源、直播源，来源由你自行判断";
@@ -388,7 +394,7 @@ public final class SettingsPage {
     public static final String SRC_ADD_CONFIRM = "确认添加";
     public static final String SRC_ADD_IME_BADGE = "屏幕键盘";
     public static final String SRC_ADD_NAME_HINT = "给这个源起个名字";
-    public static final String SRC_ADD_URL_HINT = "https://…/index.json 或 .m3u";
+    public static final String SRC_ADD_URL_HINT = "http(s):// 电台直链 / .m3u / 播客 RSS / 书架 index.json";
     public static final String SRC_QR_TITLE = "手机端一次配齐";
     public static final String SRC_QR_SUB = "用手机扫一扫 · 同一张设备码";
     public static final String SRC_QR_WAIT = "等待手机回传…";
@@ -402,9 +408,10 @@ public final class SettingsPage {
     /** 源管理页右栏焦点行编号（相对 focusOfRow）。 */
     public static final int SRC_ROW_TAB_MARKET = 0;
     public static final int SRC_ROW_TAB_LIVE = 1;
-    public static final int SRC_ROW_ADD = 2;
-    public static final int SRC_ROW_REFRESH = 3;
-    public static final int SRC_ROW_SOURCE_BASE = 4;
+    public static final int SRC_ROW_TAB_MUSIC = 2;
+    public static final int SRC_ROW_ADD = 3;
+    public static final int SRC_ROW_REFRESH = 4;
+    public static final int SRC_ROW_SOURCE_BASE = 5;
 
     /** 源管理页右栏可聚焦项数：tab×2 + 添加源 + 刷新全部 + 源行 + 自定义源删除按钮。 */
     public static int sourceRowCount(int sourceCount, int deleteCount) {
@@ -425,8 +432,19 @@ public final class SettingsPage {
         return "备选 · 未生效";
     }
 
+    /** 音乐源行状态文字（点击行解析歌单并播放第一个歌单）。 */
+    public static String musicSourceStatus(boolean enabled) {
+        return enabled ? "已启用 · 点行选歌单" : "已停用";
+    }
+
     /** 源行 meta 说明。 */
     public static String sourceMeta(String type, boolean builtin, boolean deletable, String id, boolean live) {
+        if (SourceRules.TYPE_MUSIC.equals(type)) {
+            /* 内置「中文电台书架」显示书架说明；用户自加源（RSS / m3u / 直链 / 书架）是通用说明。 */
+            MusicPresets.Bundle bundle = MusicPresets.bundleById(id);
+            if (bundle != null) return bundle.desc;
+            return "直链 / .m3u / RSS / 书架 · 点行选歌单 · 可删除";
+        }
         if (live) {
             return builtin ? "直播源 · 央视 / 地方 · 随 App 下发"
                     : "直播源 · 自定义 m3u · 设为默认后生效";

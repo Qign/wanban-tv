@@ -63,7 +63,7 @@ public class V0541SourcesTest {
         assertEquals("市场源 · 直播源 · 音乐源", SettingsPage.CATEGORY_SOURCES_DESC);
         assertEquals("市场源", SettingsPage.SRC_TAB_MARKET);
         assertEquals("直播源", SettingsPage.SRC_TAB_LIVE);
-        assertEquals("音乐源 · 即将支持", SettingsPage.SRC_TAB_MUSIC);
+        assertEquals("音乐源", SettingsPage.SRC_TAB_MUSIC);
         assertEquals("＋ 添加源", SettingsPage.SRC_ADD_LABEL);
         assertEquals("刷新全部", SettingsPage.SRC_REFRESH_ALL);
         assertEquals("已启用 · 默认 · 不可关闭", SettingsPage.sourceStatus(true, false, true, true));
@@ -87,10 +87,11 @@ public class V0541SourcesTest {
     }
 
     @Test public void sourceFocusRowsCountTabsAddRefreshRowsAndDeletes() {
-        assertEquals(4, SettingsPage.SRC_ROW_SOURCE_BASE);
-        assertEquals("无自定义源时只有 2 tab + 添加 + 刷新 + 2 内置源", 6,
+        assertEquals("v0.5.5.1 解锁音乐源页签，tab 占 0..2", 2, SettingsPage.SRC_ROW_TAB_MUSIC);
+        assertEquals(5, SettingsPage.SRC_ROW_SOURCE_BASE);
+        assertEquals("3 tab + 添加 + 刷新 + 2 内置源", 7,
                 SettingsPage.sourceRowCount(2, 0));
-        assertEquals("两个自定义源各带删除按钮", 10, SettingsPage.sourceRowCount(4, 2));
+        assertEquals("两个自定义源各带删除按钮", 11, SettingsPage.sourceRowCount(4, 2));
     }
 
     /* ---------------- 三、添加源屏幕键盘 ---------------- */

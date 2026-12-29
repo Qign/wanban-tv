@@ -15,8 +15,12 @@ public final class HallFocusModel implements FocusModel {
     public interface Host {
         int tabAt(float x, float y);
         boolean searchAt(float x, float y);
+        /** v0.5.5.3：顶栏音乐条命中（有队列时）。 */
+        boolean musicAt(float x, float y);
         boolean sourceButtonAt(float x, float y);
         void activateSourceButton();
+        /** v0.5.5.3：打开音乐控制面板。 */
+        void activateMusic();
         int sourceTabAt(float x, float y);
         int sourceTabCount();
         int cardAt(float x, float y);
@@ -27,10 +31,11 @@ public final class HallFocusModel implements FocusModel {
         void changed();
     }
 
-    /** 顶栏固定项：3 个 Tab + 1 个搜索按钮。 */
-    public static final int TOP_ITEM_COUNT = HallModel.TAB_COUNT + 1;
-    /** 搜索按钮的焦点下标。 */
-    public static final int SEARCH_INDEX = HallModel.TAB_COUNT;
+    /** 顶栏固定项：3 个 Tab + 音乐条（v0.5.5.3）+ 搜索按钮。 */
+    public static final int MUSIC_INDEX = HallModel.MUSIC_INDEX;
+    public static final int SEARCH_INDEX = HallModel.SEARCH_INDEX;
+    /** 顶栏槽位总数；页头按钮紧随其后（有页头按钮的 Tab 下占下一槽位）。 */
+    public static final int TOP_ITEM_COUNT = HallModel.TOP_SLOT_COUNT;
 
     private final HallModel hall;
     private final Host host;
@@ -54,7 +59,11 @@ public final class HallFocusModel implements FocusModel {
     }
 
     @Override public int focus() {
-        if (hall.tabFocused()) return hall.searchFocused() ? SEARCH_INDEX : hall.focusedTab();
+        if (hall.tabFocused()) {
+            if (hall.musicFocused()) return MUSIC_INDEX;
+            if (hall.searchFocused()) return SEARCH_INDEX;
+            return hall.focusedTab();
+        }
         if (hall.sourceButtonFocused() || hall.liveButtonFocused()) {
             return hasHeadButton() ? TOP_ITEM_COUNT : -1;
         }
@@ -69,6 +78,9 @@ public final class HallFocusModel implements FocusModel {
         int before = focus();
         if (index < HallModel.TAB_COUNT || index == SEARCH_INDEX) {
             hall.focusTop(index); /* 只切焦点，不切页面 */
+        } else if (index == MUSIC_INDEX) {
+            if (!hall.musicSlotAvailable()) return;
+            hall.focusTop(MUSIC_INDEX);
         } else if (hasHeadButton() && index == TOP_ITEM_COUNT) {
             hall.setSourceButtonFocused(hall.tab() == HallModel.TAB_MARKET);
             hall.setLiveButtonFocused(hall.tab() == HallModel.TAB_MINE);
@@ -103,6 +115,13 @@ public final class HallFocusModel implements FocusModel {
             host.changed();
             return true;
         }
+        if (index == MUSIC_INDEX) {
+            if (!hall.musicSlotAvailable()) return false;
+            hall.focusTop(MUSIC_INDEX);
+            host.activateMusic();
+            host.changed();
+            return true;
+        }
         if (index == SEARCH_INDEX) {
             host.activateSearch();
             return true;
@@ -132,6 +151,7 @@ public final class HallFocusModel implements FocusModel {
     @Override public int hit(float x, float y) {
         int tab = host.tabAt(x, y);
         if (tab >= 0) return tab;
+        if (hall.musicSlotAvailable() && host.musicAt(x, y)) return MUSIC_INDEX;
         if (host.searchAt(x, y)) return SEARCH_INDEX;
         if (hasHeadButton() && host.sourceButtonAt(x, y)) return TOP_ITEM_COUNT;
         int sub = host.sourceTabAt(x, y);

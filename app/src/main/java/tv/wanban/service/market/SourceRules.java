@@ -13,8 +13,10 @@ import tv.wanban.service.live.LiveProbeConfig;
 public final class SourceRules {
     public static final String TYPE_MARKET = "market";
     public static final String TYPE_LIVE = "live";
+    public static final String TYPE_MUSIC = "music";
     public static final String OK_MARKET = "校验通过：HTTPS · schema 识别 · id 无冲突";
     public static final String OK_LIVE = "校验通过：HTTPS · m3u 识别 · id 无冲突";
+    public static final String OK_MUSIC = "校验通过：直链 / .m3u / 播客 RSS / 书架 index.json · id 无冲突";
     public static final String RISK_HINT = "建议使用可靠的市场源、直播源，来源由你自行判断";
     public static final int NAME_MAX = 24;
 
@@ -35,11 +37,22 @@ public final class SourceRules {
         return TYPE_LIVE.equals(type);
     }
 
+    public static boolean isMusic(String type) {
+        return TYPE_MUSIC.equals(type);
+    }
+
+    public static String normalizeType(String type) {
+        if (isLive(type)) return TYPE_LIVE;
+        if (isMusic(type)) return TYPE_MUSIC;
+        return TYPE_MARKET;
+    }
+
     /** 由类型 + 地址生成稳定 id（同一地址同 id，重复添加即冲突）。 */
     public static String idFor(String type, String url) {
         String safe = url == null ? "" : url.trim();
         int hash = safe.hashCode() & 0x7fffffff;
-        return (isLive(type) ? "cl-" : "cm-") + Integer.toHexString(hash);
+        String prefix = isLive(type) ? "cl-" : (isMusic(type) ? "cmu-" : "cm-");
+        return prefix + Integer.toHexString(hash);
     }
 
     /**
@@ -55,7 +68,17 @@ public final class SourceRules {
         if (n.isEmpty()) return new Result(false, "请填写源名称");
         if (n.length() > NAME_MAX) return new Result(false, "源名称最多 " + NAME_MAX + " 个字符");
         if (u.isEmpty()) return new Result(false, "请填写源地址");
-        if (!u.startsWith("https://")) return new Result(false, "源地址需以 https:// 开头");
+        /* v0.5.5.1：音乐直链含大量公开 http 电台流（network_security_config 已允许明文），单独放行。 */
+        if (isMusic(type)) {
+            if (!u.startsWith("http://") && !u.startsWith("https://")) {
+                return new Result(false, "音乐源需以 http:// 或 https:// 开头");
+            }
+            if ("http://".equals(u) || "https://".equals(u)) {
+                return new Result(false, "请填写完整音乐源地址");
+            }
+        } else if (!u.startsWith("https://")) {
+            return new Result(false, "源地址需以 https:// 开头");
+        }
         if (u.indexOf(' ') >= 0) return new Result(false, "源地址不能包含空格");
         if (isLive(type) && !LiveProbeConfig.isM3uUrl(u)) {
             return new Result(false, "直播源需为 .m3u / .m3u8 节目单地址");
@@ -74,6 +97,6 @@ public final class SourceRules {
                 }
             }
         }
-        return new Result(true, isLive(type) ? OK_LIVE : OK_MARKET);
+        return new Result(true, isMusic(type) ? OK_MUSIC : (isLive(type) ? OK_LIVE : OK_MARKET));
     }
 }

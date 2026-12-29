@@ -25,6 +25,8 @@ public class HallFocusFeedbackTest {
         int searchActivated;
         int sourceButtonActivations;
         int cardActivated = -1;
+        int musicActivated;
+        boolean musicHit;
 
         FakeHost(HallModel hall, int tabCount) {
             this.hall = hall;
@@ -33,6 +35,8 @@ public class HallFocusFeedbackTest {
 
         @Override public int tabAt(float x, float y) { return -1; }
         @Override public boolean searchAt(float x, float y) { return false; }
+        @Override public boolean musicAt(float x, float y) { return musicHit; }
+        @Override public void activateMusic() { musicActivated++; }
         @Override public boolean sourceButtonAt(float x, float y) { return false; }
         @Override public void activateSourceButton() { sourceButtonActivations++; }
         @Override public int sourceTabAt(float x, float y) { return -1; }
@@ -154,6 +158,96 @@ public class HallFocusFeedbackTest {
         assertEquals("确认后切到动作页签", 1, hall.sourceTab());
         assertFalse(hall.sourceTabFocused());
         assertEquals(0, hall.cardIndex());
+    }
+
+    @Test public void musicChipJoinsTopBarFocusAndOpensPanelOnConfirm() {
+        HallModel hall = new HallModel("");
+        hall.setMineIds(new String[] {"a"});
+        hall.setTab(HallModel.TAB_MINE);
+        hall.setTabFocused(true);
+        FakeHost host = new FakeHost(hall, 0);
+        HallFocusModel model = new HallFocusModel(hall, host);
+
+        model.focus(HallModel.TAB_SETTINGS);
+        assertTrue("无队列：设置右移直接到搜索", model.move(1, 0));
+        assertEquals(HallFocusModel.SEARCH_INDEX, model.focus());
+        assertTrue("无队列：搜索左移回到设置", model.move(-1, 0));
+        assertEquals(HallModel.TAB_SETTINGS, model.focus());
+
+        hall.setMusicSlot(true);
+        assertTrue("有队列：设置右移到音乐条", model.move(1, 0));
+        assertEquals(HallFocusModel.MUSIC_INDEX, model.focus());
+        assertTrue(model.move(1, 0));
+        assertEquals(HallFocusModel.SEARCH_INDEX, model.focus());
+        assertTrue(model.move(-1, 0));
+        assertEquals(HallFocusModel.MUSIC_INDEX, model.focus());
+        assertTrue(model.move(-1, 0));
+        assertEquals("音乐条左移到设置", HallModel.TAB_SETTINGS, model.focus());
+
+        model.move(1, 0);
+        assertTrue("音乐条上按 OK 打开音乐控制面板", model.activate(model.focus()));
+        assertEquals(1, host.musicActivated);
+        assertEquals("打开面板不切页", HallModel.TAB_MINE, hall.tab());
+
+        host.musicHit = true;
+        assertEquals("点击顶栏音乐条命中音乐槽位", HallFocusModel.MUSIC_INDEX, model.hit(10f, 10f));
+        model.focus(HallFocusModel.MUSIC_INDEX);
+        assertTrue("v0.5.5.5：音乐条按 ↓ 直接落当前页网格首卡", model.move(0, 1));
+        assertFalse(hall.tabFocused());
+        assertFalse(hall.musicFocused());
+        assertEquals(0, hall.cardIndex());
+        model.focus(HallFocusModel.MUSIC_INDEX);
+        hall.setMusicSlot(false);
+        assertFalse("队列清空后音乐焦点被清理", hall.musicFocused());
+    }
+
+    @Test public void musicChipDoesNotStealVerticalNavigationFromTabs() {
+        HallModel hall = new HallModel("");
+        hall.setMineIds(new String[] {"a", "b"});
+        hall.setTab(HallModel.TAB_MINE);
+        hall.setTabFocused(true);
+        hall.setMusicSlot(true);
+        FakeHost host = new FakeHost(hall, 0);
+        HallFocusModel model = new HallFocusModel(hall, host);
+
+        model.focus(HallModel.MUSIC_INDEX);
+        assertEquals(HallFocusModel.MUSIC_INDEX, model.focus());
+        assertTrue("v0.5.5.5：音乐条上按 ↓ 落当前页首卡", model.move(0, 1));
+        assertFalse(hall.tabFocused());
+        assertEquals(0, hall.cardIndex());
+        model.focus(HallModel.MUSIC_INDEX);
+        assertTrue(model.move(1, 0));
+        assertEquals(HallFocusModel.SEARCH_INDEX, model.focus());
+        assertTrue(model.move(1, 0));
+        assertEquals("搜索右移回绕到我的", 0, model.focus());
+    }
+
+    @Test public void searchDownDropsIntoGridBelow() {
+        HallModel hall = new HallModel("");
+        hall.setMineIds(new String[] {"a", "b", "c", "d", "e", "f", "g"});
+        hall.setTab(HallModel.TAB_MINE);
+        FakeHost host = new FakeHost(hall, 0);
+        HallFocusModel model = new HallFocusModel(hall, host);
+
+        model.focus(HallFocusModel.SEARCH_INDEX);
+        assertTrue(hall.searchFocused());
+        assertEquals(HallFocusModel.SEARCH_INDEX, model.focus());
+        assertTrue("v0.5.5.6：顶栏搜索选中按 ↓ 落下方网格首卡", model.move(0, 1));
+        assertFalse(hall.tabFocused());
+        assertFalse("离开顶栏后搜索焦点一并清掉", hall.searchFocused());
+        assertEquals(0, hall.cardIndex());
+        assertEquals(HallFocusModel.TOP_ITEM_COUNT + 1, model.focus());
+        assertTrue("落格后左右移动正常", model.move(1, 0));
+        assertEquals(1, hall.cardIndex());
+
+        /* 市场页同理：搜索按 ↓ 直接落首卡，不回弹到顶栏。 */
+        hall.setMarketIds(new String[] {"m0", "m1"});
+        hall.setTab(HallModel.TAB_MARKET);
+        model.focus(HallFocusModel.SEARCH_INDEX);
+        assertTrue(model.move(0, 1));
+        assertFalse(hall.tabFocused());
+        assertEquals(0, hall.cardIndex());
+        assertEquals(HallFocusModel.TOP_ITEM_COUNT + 1, model.focus());
     }
 
     @Test public void pauseDialogGridGeometryAndLabelsMatchDs05() {

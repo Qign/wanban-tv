@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import tv.wanban.service.apps.AppLibrary;
+import tv.wanban.service.music.MusicPresets;
 
 /**
  * 自定义市场源 / 直播源存储（D-061 / FR-64 / FR-65，开放生态）。
@@ -26,6 +27,31 @@ public final class SourceStore {
     private static final String KEY_ITEMS = "items";
     private static final String KEY_DEFAULT_MARKET = "default_market";
     private static final String KEY_DEFAULT_LIVE = "default_live";
+    private static final String KEY_MUSIC_SEEDED = "music_seeded";
+    /** v0.5.5.3：旧版把 16 条直链逐条落盘，升级后归集成两条合集并置位。 */
+    private static final String KEY_MUSIC_GROUPED = "music_grouped";
+    /** v0.5.5.5：内置音乐源收敛为「中文电台书架」一条（撤掉电台直链 / 中文播客 RSS 两条合集）。 */
+    private static final String KEY_MUSIC_SHELVES = "music_shelves_v2";
+
+    /** v0.5.5.1 曾逐条内置过的 16 条直链 / RSS（仅迁移清理旧落盘用，v0.5.5.5 起不再内置）。 */
+    private static final String[] LEGACY_MUSIC_URLS = {
+            "http://listen.mrg.fm:8060/stream",
+            "https://stream.ella-radio.de/ella-smooth-lounge/mp3-192/?ref=radio-browser",
+            "http://jazz.radioskymusic.com:7006/live",
+            "http://stream.radioparadise.com/mellow-192",
+            "http://ice6.somafm.com/sonicuniverse-256-mp3",
+            "https://coderadio-admin-v2.freecodecamp.org/listen/coderadio/radio.mp3",
+            "https://streamssleu.chilltrax.com/stream",
+            "https://phoebe.streamerr.co:4140/ambient.mp3",
+            "https://wfmt.streamguys1.com/main-source",
+            "https://14103.live.streamtheworld.com/KUSCAAC96.aac",
+            "https://yitianshijie.net/feed/audio.xml",
+            "https://busangpodcast.com/feed/audio.xml",
+            "https://buzaichang.xyz/feed/audio.xml",
+            "https://avocadotoast.typlog.io/feed/audio.xml",
+            "http://podcast.weareones.com/feed.xml",
+            "https://sspai.typlog.io/feed/audio.xml",
+    };
 
     public static final String BUILTIN_APPS = "wanban-apps";
     public static final String BUILTIN_FC = "fc-rom";
@@ -92,6 +118,64 @@ public final class SourceStore {
         this.defaultMarket = prefs.getString(KEY_DEFAULT_MARKET, "");
         this.defaultLive = prefs.getString(KEY_DEFAULT_LIVE, "");
         parseItems(prefs.getString(KEY_ITEMS, ""));
+        /*
+         * v0.5.5.1：首次启动写入已实测的公开直链验证清单，用户可随时关闭 / 删除。
+         * v0.5.5.3：直链 / 播客 RSS 归集为两条合集源（电台直链 / 中文播客 RSS）；
+         * 已落盘旧版 16 条单体预设的安装迁移一次（只清预设，保留用户自加源）。
+         */
+        if (!prefs.getBoolean(KEY_MUSIC_SEEDED, false)) {
+            seedMusicBundles();
+            prefs.edit().putBoolean(KEY_MUSIC_SEEDED, true)
+                    .putBoolean(KEY_MUSIC_GROUPED, true).apply();
+            persist();
+        } else if (!prefs.getBoolean(KEY_MUSIC_GROUPED, false)) {
+            Set<String> legacyIds = new HashSet<String>();
+            for (String url : LEGACY_MUSIC_URLS) {
+                legacyIds.add(SourceRules.idFor(SourceRules.TYPE_MUSIC, url));
+            }
+            for (int i = custom.size() - 1; i >= 0; i--) {
+                Custom c = custom.get(i);
+                if (SourceRules.TYPE_MUSIC.equals(c.type) && legacyIds.contains(c.id)) custom.remove(i);
+            }
+            seedMusicBundles();
+            prefs.edit().putBoolean(KEY_MUSIC_GROUPED, true).apply();
+            persist();
+        }
+        /*
+         * v0.5.5.5：内置音乐源收敛为一条「中文电台书架」（播客书架 index.json，1 源 10 歌单）。
+         * 撤掉旧的「电台直链」(wanban-preset://radio) 与「中文播客 RSS」(wanban-preset://podcast)
+         * 两条内置占位源；用户自己添加的 RSS / m3u / 直链保持不动。
+         */
+        if (!prefs.getBoolean(KEY_MUSIC_SHELVES, false)) {
+            for (int i = custom.size() - 1; i >= 0; i--) {
+                Custom c = custom.get(i);
+                if (!SourceRules.TYPE_MUSIC.equals(c.type)) continue;
+                if (c.url != null && c.url.startsWith("wanban-preset://") && !MusicPresets.isPreset(c.url)) {
+                    custom.remove(i);
+                }
+            }
+            seedMusicBundles();
+            prefs.edit().putBoolean(KEY_MUSIC_SHELVES, true).apply();
+            persist();
+        }
+    }
+
+    /** 写入内置音乐源（当前只有「中文电台书架」；已存在同 id 则跳过）。 */
+    private void seedMusicBundles() {
+        for (MusicPresets.Bundle b : MusicPresets.bundles()) {
+            boolean exists = false;
+            for (Custom c : custom) {
+                if (b.id.equals(c.id)) { exists = true; break; }
+            }
+            if (exists) continue;
+            Custom c = new Custom();
+            c.id = b.id;
+            c.type = SourceRules.TYPE_MUSIC;
+            c.name = b.name;
+            c.url = b.uri;
+            c.enabled = true;
+            custom.add(c);
+        }
     }
 
     public static synchronized SourceStore get(Context context) {
@@ -174,7 +258,8 @@ public final class SourceStore {
             Boolean liveOverride = builtinOverrides.get(BUILTIN_LIVE);
             out.add(new Entry(BUILTIN_LIVE, type, "内置直播源", tv.wanban.service.live.LiveProbeConfig.DEFAULT_SOURCE,
                     true, liveOverride == null || liveOverride.booleanValue(), false));
-        } else {
+        } else if (SourceRules.TYPE_MARKET.equals(type)) {
+            /* 市场内置源只属于市场源；音乐源（TYPE_MUSIC）只列用户可编辑的直链 / RSS 清单。 */
             for (MarketSources.Source s : MarketSources.builtinSources(context).all()) {
                 Boolean override = builtinOverrides.get(s.id);
                 boolean enabled = override != null ? override.booleanValue() : s.enabled;
@@ -247,7 +332,7 @@ public final class SourceStore {
         int n = 2;
         while (idExists(type, id)) id = base + "-" + (n++);
         c.id = id;
-        c.type = SourceRules.isLive(type) ? SourceRules.TYPE_LIVE : SourceRules.TYPE_MARKET;
+        c.type = SourceRules.normalizeType(type);
         c.name = name.trim();
         c.url = url.trim();
         c.enabled = true;

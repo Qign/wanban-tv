@@ -57,7 +57,7 @@ public final class SourceHub {
     }
 
     private static String kind(String raw) {
-        return SourceRules.TYPE_LIVE.equals(raw) ? SourceRules.TYPE_LIVE : SourceRules.TYPE_MARKET;
+        return SourceRules.normalizeType(raw);
     }
 
     private static String state(SourceStore store) {
