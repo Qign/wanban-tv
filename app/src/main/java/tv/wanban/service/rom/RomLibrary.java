@@ -32,6 +32,7 @@ import tv.wanban.sdk.GameRegistry;
 import tv.wanban.core.hall.GameCatalog;
 import tv.wanban.core.hall.HallCardText;
 import tv.wanban.service.market.MarketSources;
+import tv.wanban.service.market.IndexRequests;
 import tv.wanban.service.nes.NesGameModule;
 import tv.wanban.service.nes.NesHeader;
 
@@ -65,6 +66,7 @@ public final class RomLibrary {
     private final SharedPreferences prefs;
     private final File dir;
     private final File marketDir;
+    private final List<IndexRequests> requests = new ArrayList<>();
     private final File installedFile;
     private final Handler main;
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -166,24 +168,21 @@ public final class RomLibrary {
 
     /** 后台加载当前启用的全部 FC 源：先各自读缓存，再各自拉远端。 */
     private void loadSources() {
-        final List<MarketSources.Source> snapshot = sources;
-        if (snapshot.isEmpty()) return;
-        pool.execute(new Runnable() {
-            @Override public void run() {
-                for (final MarketSources.Source src : snapshot) {
-                    String text = src.isAsset() ? readAsset(src.assetPath())
-                            : readText(cacheFile(src));
-                    final String cachedText = text;
-                    final ParsedIndex parsed = parseIndex(cachedText);
-                    if (parsed != null) {
-                        main.post(new Runnable() {
-                            @Override public void run() { commitSource(src, parsed, cachedText, true); }
-                        });
-                    }
-                    if (src.isRemote()) refreshRemote(src);
-                }
-            }
-        });
+        for (IndexRequests old : requests) old.cancel();
+        requests.clear();
+        for (MarketSources.Source src : sources) {
+            IndexRequests gate = new IndexRequests();
+            requests.add(gate);
+            IndexRequests.Request request = gate.begin(src.id, src.manifest, cacheFile(src));
+            pool.execute(() -> {
+                String cached = src.isAsset() ? readAsset(src.assetPath()) : readText(request.cache);
+                ParsedIndex parsed = parseIndex(cached);
+                if (parsed != null) main.post(() -> {
+                    if (gate.accepts(request)) commitSource(src, parsed, cached, true);
+                });
+                if (src.isRemote() && gate.accepts(request)) refreshRemote(src, gate, request, cached);
+            });
+        }
     }
 
     /**
@@ -191,6 +190,10 @@ public final class RomLibrary {
      * 摘掉不再展示的 FC 注册条目（已下载的保留），再按新源重载。
      */
     public synchronized void syncSources() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post(this::syncSources);
+            return;
+        }
         List<MarketSources.Source> next = MarketSources.load(this.context).fcSources();
         if (sameSources(next, sources)) return;
         sources = next;
@@ -249,10 +252,13 @@ public final class RomLibrary {
                 for (String warning : inputWarnings) Log.w(TAG, "fc-rom input: " + warning);
             }
             JSONArray items = root.optJSONArray("items");
-            int total = items == null ? 0 : items.length();
+            if (items == null || root.optInt("version", 0) != 1) return null;
+            int total = items.length();
             for (int i = 0; i < total; i++) {
                 JSONObject row = items.optJSONObject(i);
-                if (row == null) continue;
+                if (row == null || row.optString("id", "").trim().isEmpty()
+                        || row.optString("file", "").trim().isEmpty()
+                        || row.optString("name", "").trim().isEmpty()) continue;
                 /* v0.2.5.9: controls / remote 跟着 fc-rom.json 走，遥控器可玩只在人工确认过的条目上标。 */
                 boolean remote = row.optBoolean("remote", false);
                 RomEntry item = new RomEntry(row.optString("id", "rom" + i),
@@ -263,6 +269,7 @@ public final class RomLibrary {
                 if (next.containsKey(item.slug)) continue;
                 next.put(item.slug, item);
             }
+            if (total > 0 && next.isEmpty()) return null;
         } catch (Exception error) {
             Log.e(TAG, "fc-rom.json rejected: " + error);
             return null;
@@ -359,25 +366,24 @@ public final class RomLibrary {
                 item.controls, remote);
     }
 
-    private void refreshRemote(final MarketSources.Source src) {
-        if (src == null || !src.isRemote()) return;
-        final String url = src.manifest;
-        pool.execute(new Runnable() {
-            @Override public void run() {
-                String text = httpGetText(url);
-                if (text == null && url.startsWith("https://raw.githubusercontent.com/")) {
-                    /* 与 ROM 下载同一口径：raw 不通时走加速网关再试一次。 */
-                    text = httpGetText(PROXY_PREFIX + url);
-                }
-                if (text == null || text.equals(indexTextBySource.get(src.id))) return;
-                final ParsedIndex parsed = parseIndex(text);
-                if (parsed == null) return;
-                writeText(cacheFile(src), text);
-                final String fresh = text;
-                main.post(new Runnable() {
-                    @Override public void run() { commitSource(src, parsed, fresh, false); }
-                });
-            }
+    private void refreshRemote(MarketSources.Source src, IndexRequests gate,
+                               IndexRequests.Request request, String cached) {
+        String url = request.manifest;
+        String text = httpGetText(url);
+        if (text == null && url.startsWith("https://raw.githubusercontent.com/")) {
+            text = httpGetText(PROXY_PREFIX + url);
+        }
+        if (text == null || text.equals(cached) || !gate.accepts(request)) return;
+        ParsedIndex parsed = parseIndex(text);
+        if (parsed == null) return;
+        try {
+            if (!gate.save(request, text) && gate.accepts(request)) Log.w(TAG, "FC cache rename failed");
+        } catch (IOException failure) {
+            Log.w(TAG, "FC cache write failed", failure);
+        }
+        String fresh = text;
+        main.post(() -> {
+            if (gate.accepts(request)) commitSource(src, parsed, fresh, false);
         });
     }
 

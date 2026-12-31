@@ -101,6 +101,20 @@ public final class DexInstaller {
         }
     }
 
+    /** 运行声明只信任与安装目录匹配的本地包。 */
+    static SourceIndex.Item installedItem(File filesDir, String id, String version) {
+        if (!SourceIndex.validId(id) || version == null || version.isEmpty()
+                || !isInstalled(filesDir, id, version)) return null;
+        try {
+            File manifest = new File(appDir(filesDir, id, version), "manifest.json");
+            SourceIndex.Item item = SourceIndex.parsePackageItem(readText(manifest));
+            return id.equals(item.id) && version.equals(item.version) && "DEX".equals(item.kind)
+                    && item.apiVersion <= SourceIndex.HOST_SDK_VERSION ? item : null;
+        } catch (Exception bad) {
+            return null;
+        }
+    }
+
     /** Deletes an installed app (all versions). Read-only files are made writable first. */
     public static boolean deleteApp(File filesDir, String id) {
         File root = new File(new File(filesDir, "apps"), id);
@@ -239,7 +253,8 @@ public final class DexInstaller {
             if (message.contains("bad-id")) throw new InstallException("bad-id", message);
             throw new InstallException("bad-manifest", message);
         }
-        if (!packaged.id.equals(expected.id) || !packaged.version.equals(expected.version)
+        if (!"DEX".equals(packaged.kind) || packaged.apiVersion > SourceIndex.HOST_SDK_VERSION
+                || !packaged.id.equals(expected.id) || !packaged.version.equals(expected.version)
                 || !packaged.entry.equals(expected.entry)) {
             throw new InstallException("bad-manifest", "包内清单与渠道索引不一致");
         }

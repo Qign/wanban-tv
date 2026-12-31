@@ -313,14 +313,14 @@ public final class PluginCenter {
         }
         PluginIndex parsed;
         try {
-            parsed = PluginIndex.parse(text);
+            parsed = PluginIndex.parseForCache(text);
         } catch (Exception bad) {
             Log.w(TAG, "manifest rejected: " + bad.getMessage());
             finishWithError("清单无效");
             return;
         }
         for (String warning : parsed.warnings) Log.w(TAG, "manifest: " + warning);
-        writeText(manifestCache, text);
+        tv.wanban.service.market.AtomicText.write(manifestCache, text);
         index = parsed;
         PluginIndex.Item item = PluginIndex.latest(KIND, parsed.items, PluginIndex.HOST_API);
         if (item == null) {
@@ -405,14 +405,14 @@ public final class PluginCenter {
         }
         PluginIndex parsed;
         try {
-            parsed = PluginIndex.parse(text);
+            parsed = PluginIndex.parseForCache(text);
         } catch (Exception bad) {
             Log.w(TAG, "manifest rejected: " + bad.getMessage());
             finishLayoutWithError("清单无效");
             return;
         }
         for (String warning : parsed.warnings) Log.w(TAG, "manifest: " + warning);
-        writeText(manifestCache, text);
+        tv.wanban.service.market.AtomicText.write(manifestCache, text);
         index = parsed;
         PluginIndex.Item item = PluginIndex.latest(KIND_LAYOUT, parsed.items, PluginIndex.HOST_API);
         if (item == null) {
@@ -513,8 +513,8 @@ public final class PluginCenter {
                 }
                 if (text == null || text.trim().isEmpty()) return;
                 try {
-                    PluginIndex parsed = PluginIndex.parse(text);
-                    writeText(manifestCache, text);
+                    PluginIndex parsed = PluginIndex.parseForCache(text);
+                    tv.wanban.service.market.AtomicText.write(manifestCache, text);
                     index = parsed;
                     notifyChanged();
                 } catch (Exception ignored) {
@@ -579,7 +579,7 @@ public final class PluginCenter {
         String text = readText(manifestCache);
         if (text == null) return;
         try {
-            index = PluginIndex.parse(text);
+            index = PluginIndex.parseForCache(text);
         } catch (Exception ignored) {
             /* 缓存清单坏了只当没有，不影响启动 */
         }

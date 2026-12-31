@@ -39,7 +39,7 @@ public final class AppArtwork {
             return value == null ? 0 : value.getByteCount();
         }
     };
-    private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
+    private final Set<String> inFlight = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private final ConcurrentHashMap<String, Long> failedAt = new ConcurrentHashMap<String, Long>();
     private final ExecutorService pool = Executors.newFixedThreadPool(3);
     private final Handler main = new Handler(Looper.getMainLooper());

@@ -53,11 +53,24 @@ public class MarketProtocolTest {
     }
 
     @Test public void badItemIsSkippedWithoutLosingTheList() throws Exception {
-        String json = INDEX.replace("\"id\":\"tv.wanban.maze\"", "\"id\":\"Bad_ID\"");
+        String json = INDEX.replace("\"items\":[", "\"items\":[{\"id\":\"Bad_ID\"},");
         SourceIndex index = SourceIndex.parseSource(json, "wanban-apps");
-        assertEquals(0, index.items.size());
+        assertEquals(1, index.items.size());
+        assertEquals("tv.wanban.maze", index.items.get(0).id);
         assertEquals(1, index.warnings.size());
         assertTrue(index.warnings.get(0).contains("bad-id"));
+    }
+
+    @Test public void onlyExplicitEmptyArrayCanClearMarket() throws Exception {
+        assertTrue(SourceIndex.parseSource("{\"version\":2,\"items\":[]}", "src").items.isEmpty());
+        for (String bad : new String[]{"{\"version\":2}", "{\"version\":2,\"items\":{}}",
+                "{\"version\":2,\"items\":[{}]}", "{\"version\":2,\"items\":[null,12]}",
+                "{\"version\":2.1,\"items\":[]}"}) {
+            try {
+                SourceIndex.parseSource(bad, "src");
+                fail(bad);
+            } catch (MiniJson.ParseException expected) { /* keep last good index */ }
+        }
     }
 
     @Test public void wrongSourceVersionIsRejected() {

@@ -56,7 +56,7 @@ public final class WebAppConfig {
             throw new MiniJson.ParseException("webapps version must be " + VERSION + ", got " + version);
         }
         List<Object> rows = MiniJson.list(root, "items");
-        if (rows == null) return 0;
+        if (rows == null) throw new MiniJson.ParseException("webapps items must be an array");
         int installed = 0;
         for (Object raw : rows) {
             if (!(raw instanceof Map)) { warnings.add("webapp row skipped: not an object"); continue; }
@@ -69,7 +69,14 @@ public final class WebAppConfig {
                 warnings.add("webapp skipped: " + bad);
             }
         }
-        if (installed > 0) GameCatalog.invalidate();
+        if (!rows.isEmpty() && installed == 0) throw new MiniJson.ParseException("no valid webapps");
+        if (rows.isEmpty()) {
+            for (WebGameModule.Site site : WebGameModule.sites()) {
+                if (!site.offline) GameRegistry.get().remove(site.id);
+            }
+            WebGameModule.clearOnlineSites();
+        }
+        GameCatalog.invalidate();
         return installed;
     }
 

@@ -61,7 +61,7 @@ public final class MusicQueue {
             return false;
         }
         index = startIndex >= 0 && startIndex < tracks.size() ? startIndex : 0;
-        state = State.RESOLVING;
+        state = musicOn ? State.RESOLVING : State.PAUSED;
         return true;
     }
 
@@ -71,12 +71,8 @@ public final class MusicQueue {
         if (state == State.RESOLVING) state = musicOn ? State.PAUSED : State.IDLE;
     }
 
-    public void markResolving() {
-        if (!tracks.isEmpty() && state != State.PAUSED) state = State.RESOLVING;
-    }
-
     public void markBuffering() {
-        if (state == State.RESOLVING || state == State.IDLE || state == State.ERROR) state = State.BUFFERING;
+        if (state == State.RESOLVING) state = State.BUFFERING;
     }
 
     /** 无队列且 music_on 时，由外部显式启动首首歌；切换队列不经此路径。 */
@@ -86,13 +82,13 @@ public final class MusicQueue {
     }
 
     public boolean toggle() {
-        if (state == State.PLAYING) return pause();
+        if (state == State.PLAYING || state == State.RESOLVING || state == State.BUFFERING) return pause();
         if (state == State.PAUSED || state == State.STOPPED || state == State.ERROR) return resume();
         return false;
     }
 
     public boolean pause() {
-        if (state != State.PLAYING && state != State.BUFFERING) return false;
+        if (state != State.PLAYING && state != State.BUFFERING && state != State.RESOLVING) return false;
         state = State.PAUSED;
         return true;
     }
@@ -128,6 +124,7 @@ public final class MusicQueue {
 
     /** MediaPlayer 就绪。 */
     public void onPrepared() {
+        if (state != State.BUFFERING && state != State.RESOLVING) return;
         consecutiveErrors = 0;
         message = "";
         state = musicOn ? State.PLAYING : State.PAUSED;
@@ -135,6 +132,7 @@ public final class MusicQueue {
 
     /** 播放失败：连续 3 首失败进 ERROR；否则返回 true 表示应自动跳下一首。 */
     public boolean onError(String reason) {
+        if (state != State.RESOLVING && state != State.BUFFERING && state != State.PLAYING) return false;
         consecutiveErrors++;
         message = reason == null || reason.isEmpty() ? "播放失败" : reason;
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS || tracks.isEmpty()) {
@@ -158,6 +156,7 @@ public final class MusicQueue {
 
     /** 单曲结束自动下一首；队尾停在 IDLE，不循环。 */
     public boolean onCompletion() {
+        if (state != State.PLAYING) return false;
         if (index + 1 >= tracks.size()) {
             state = State.IDLE;
             return false;
@@ -170,7 +169,7 @@ public final class MusicQueue {
     }
 
     public void onAudioFocusLost() {
-        if (state == State.PLAYING || state == State.BUFFERING) state = State.PAUSED;
+        pause();
     }
 
     /** 独立音乐开关：关时暂停但不丢队列；开时保持暂停等用户继续。 */

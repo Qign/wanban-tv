@@ -271,7 +271,10 @@ public class V05551MusicDirectTest {
         String service = read("app/src/main/java/tv/wanban/service/music/MusicService.java");
         assertTrue(service.contains("new MediaSession(") && service.contains("startForeground("));
         assertTrue("onStartCommand 先挂前台通知再同步，满足 startForegroundService 5 秒约束",
-                service.contains("postForeground(MusicHub.snapshot(this))"));
+                service.contains("postForeground(snapshot)")
+                        && service.indexOf("postForeground(snapshot)") < service.indexOf("notifyState();"));
+        assertTrue(service.contains("onPlay() { MusicHub.play("));
+        assertTrue(service.contains("onPause() { MusicHub.pause("));
         assertTrue("prepareAsync 有超时兜底", service.contains("PREPARE_TIMEOUT_MS"));
         assertTrue("超时直接关服务并提示错误", service.contains("MusicHub.failAndStop(MusicService.this, reason)"));
         String hub = read("app/src/main/java/tv/wanban/service/music/MusicHub.java");

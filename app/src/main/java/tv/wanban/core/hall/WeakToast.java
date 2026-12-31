@@ -56,6 +56,11 @@ public final class WeakToast {
         return !items.isEmpty();
     }
 
+    public long nextExpiryDelay(long now) {
+        if (items.isEmpty()) return Long.MAX_VALUE;
+        return Math.max(1L, items.get(items.size() - 1).createdAt + DURATION_MS - now);
+    }
+
     private void prune(long now) {
         for (int i = items.size() - 1; i >= 0; i--) {
             long age = now - items.get(i).createdAt;

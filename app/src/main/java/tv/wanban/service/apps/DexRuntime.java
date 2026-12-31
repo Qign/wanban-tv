@@ -146,7 +146,7 @@ public final class DexRuntime {
     private Loaded recoverOnStartFailure(String slot, long now) {
         AppLibrary library = AppLibrary.get();
         if (library == null || library.previousVersion(slot) == null) return null;
-        SourceIndex.Item item = library.item(slot);
+        SourceIndex.Item item = library.localItem(slot);
         evict(slot);
         String fallback = library.rollback(slot);
         if (fallback == null) return null;
@@ -232,8 +232,7 @@ public final class DexRuntime {
 
     private Loaded load(String slot) {
         AppLibrary library = AppLibrary.get();
-        SourceIndex.Item item = library == null ? null : library.item(slot);
-        if (item == null && library != null) item = library.localItem(slot);
+        SourceIndex.Item item = library == null ? null : library.localItem(slot);
         if (item == null) {
             failOnly(slot, "小应用清单缺失");
             return null;
@@ -247,6 +246,7 @@ public final class DexRuntime {
             if (fallback != null) {
                 Log.w(TAG, "rollback " + item.id + " to " + fallback);
                 error[0] = null;
+                item = library.localItem(slot);
                 result = loadVersion(slot, item, fallback, error);
                 if (result != null) {
                     notices.put(slot, "小应用「" + item.name + "」加载失败，已回退到 v" + fallback);
@@ -275,7 +275,6 @@ public final class DexRuntime {
             error[0] = "小应用「" + item.name + "」尚未安装";
             return null;
         }
-        SourceIndex.Item packaged = packagedItem(dir, item);
         File opt = new File(new File(filesDir, "apps"), "dexopt/" + item.id);
         if (!opt.exists() && !opt.mkdirs()) {
             error[0] = "小应用「" + item.name + "」优化目录不可写";
@@ -285,17 +284,17 @@ public final class DexRuntime {
         try {
             SdkOnlyClassLoader parent = new SdkOnlyClassLoader(DexRuntime.class.getClassLoader());
             loader = new DexClassLoader(dex.getAbsolutePath(), opt.getAbsolutePath(), null, parent);
-            Class<?> raw = loader.loadClass(packaged.entry);
+            Class<?> raw = loader.loadClass(item.entry);
             int modifiers = raw.getModifiers();
             boolean usable = Modifier.isPublic(modifiers) && !Modifier.isAbstract(modifiers)
                     && !raw.isInterface() && GameApp.class.isAssignableFrom(raw);
             if (!usable) {
-                Log.e(TAG, "bad entry " + packaged.entry + " for " + item.id);
+                Log.e(TAG, "bad entry " + item.entry + " for " + item.id);
                 close(loader);
                 error[0] = "小应用「" + item.name + "」入口无效";
                 return null;
             }
-            GameApp app = construct(raw, new DexAppContext(context, packaged, dir, toastSink));
+            GameApp app = construct(raw, new DexAppContext(context, item, dir, toastSink));
             Loaded result = new Loaded(loader, app);
             loaded.put(slot, result);
             return result;
@@ -304,27 +303,6 @@ public final class DexRuntime {
             close(loader);
             error[0] = "小应用「" + item.name + "」加载失败";
             return null;
-        }
-    }
-
-    /** 包内 manifest 解析失败时退回索引条目，保证老包（manifest 字段相同）照常可加载。 */
-    private static SourceIndex.Item packagedItem(File dir, SourceIndex.Item fallback) {
-        File manifest = new File(dir, "manifest.json");
-        if (!manifest.isFile()) return fallback;
-        java.io.InputStream in = null;
-        try {
-            in = new java.io.FileInputStream(manifest);
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buffer = new byte[4096];
-            int got;
-            while ((got = in.read(buffer)) > 0) out.write(buffer, 0, got);
-            SourceIndex.Item parsed = SourceIndex.parsePackageItem(
-                    new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
-            return parsed != null ? parsed : fallback;
-        } catch (Throwable bad) {
-            return fallback;
-        } finally {
-            if (in != null) try { in.close(); } catch (Throwable ignored) { }
         }
     }
 

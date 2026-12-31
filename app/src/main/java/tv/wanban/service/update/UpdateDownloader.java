@@ -83,7 +83,8 @@ public final class UpdateDownloader {
             connection.setRequestProperty("User-Agent", GitHubUpdater.USER_AGENT);
             if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return "下载地址不可用（HTTP "
                     + connection.getResponseCode() + "）";
-            long total = connection.getContentLengthLong();
+            long total = android.os.Build.VERSION.SDK_INT >= 24
+                    ? connection.getContentLengthLong() : connection.getContentLength();
             if (total <= 0L) total = info.apkSize;
             InputStream in = connection.getInputStream();
             out = new FileOutputStream(part);

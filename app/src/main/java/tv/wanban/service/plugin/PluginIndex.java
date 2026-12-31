@@ -111,7 +111,8 @@ public final class PluginIndex {
         List<String> warnings = new ArrayList<String>();
         List<Item> items = new ArrayList<Item>();
         List<Object> rows = MiniJson.list(root, "items");
-        if (rows != null) {
+        if (rows == null) throw new MiniJson.ParseException("plugin items must be an array");
+        if (!rows.isEmpty()) {
             for (Object raw : rows) {
                 if (!(raw instanceof Map)) {
                     warnings.add("item skipped: not an object");
@@ -126,6 +127,15 @@ public final class PluginIndex {
             }
         }
         return new PluginIndex(version, repo, base, proxy, items, warnings);
+    }
+
+    /** 保留 parse 的逐条诊断能力，只有可生效的清单允许替换上次缓存。 */
+    public static PluginIndex parseForCache(String json) throws MiniJson.ParseException {
+        PluginIndex index = parse(json);
+        if (index.items.isEmpty() && !index.warnings.isEmpty()) {
+            throw new MiniJson.ParseException("no valid plugins: " + index.warnings.get(0));
+        }
+        return index;
     }
 
     private static Item parseItem(Map<String, Object> row, String repo, String base, String proxy)

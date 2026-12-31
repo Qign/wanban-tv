@@ -160,9 +160,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         int code = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_HEADSETHOOK) {
-                MusicHub.toggle(this);
+                if (event.getRepeatCount() == 0) MusicHub.toggle(this);
                 return true;
             }
+            if (code == KeyEvent.KEYCODE_MEDIA_PLAY) { MusicHub.play(this); return true; }
+            if (code == KeyEvent.KEYCODE_MEDIA_PAUSE) { MusicHub.pause(this); return true; }
             if (code == KeyEvent.KEYCODE_MEDIA_NEXT) { MusicHub.next(this); return true; }
             if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) { MusicHub.prev(this); return true; }
             if (code == KeyEvent.KEYCODE_MEDIA_STOP) { MusicHub.stop(this); return true; }

@@ -49,14 +49,14 @@ public final class MusicService extends Service {
             if (change == AudioManager.AUDIOFOCUS_LOSS
                     || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
                     || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                MusicHub.onAudioFocusLost(MusicService.this);
+                if (focusHeld) MusicHub.onAudioFocusLost(MusicService.this);
             }
         }
     };
 
     private final MediaSession.Callback sessionCallback = new MediaSession.Callback() {
-        @Override public void onPlay() { MusicHub.toggle(MusicService.this); }
-        @Override public void onPause() { MusicHub.toggle(MusicService.this); }
+        @Override public void onPlay() { MusicHub.play(MusicService.this); }
+        @Override public void onPause() { MusicHub.pause(MusicService.this); }
         @Override public void onSkipToNext() { MusicHub.next(MusicService.this); }
         @Override public void onSkipToPrevious() { MusicHub.prev(MusicService.this); }
         @Override public void onStop() { MusicHub.stop(MusicService.this); }
@@ -88,10 +88,18 @@ public final class MusicService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         /* 停止后立刻再播放：系统可能把新的 start 投给尚未销毁的旧实例，这里复位停止标记并重新挂上。 */
+        boolean restarting = stopping;
         stopping = false;
+        if (restarting && session != null) session.setActive(true);
         MusicHub.attach(this);
         /* startForegroundService 要求 5 秒内 startForeground，先无条件挂上前台通知，再同步状态。 */
-        postForeground(MusicHub.snapshot(this));
+        MusicQueue.MusicSnapshot snapshot = MusicHub.snapshot(this);
+        postForeground(snapshot);
+        if (snapshot.state == MusicQueue.State.STOPPED || snapshot.state == MusicQueue.State.IDLE) {
+            stopPlayback();
+            return START_NOT_STICKY;
+        }
+        if (restarting && snapshot.state == MusicQueue.State.RESOLVING) MusicHub.startCurrent(this);
         notifyState();
         return START_NOT_STICKY;
     }
@@ -101,10 +109,7 @@ public final class MusicService extends Service {
     @Override public void onDestroy() {
         main.removeCallbacksAndMessages(null);
         releasePlayer();
-        if (focusHeld && audioManager != null) {
-            try { audioManager.abandonAudioFocus(focusListener); } catch (Exception ignored) { }
-            focusHeld = false;
-        }
+        abandonFocus();
         if (session != null) {
             try { session.setActive(false); session.release(); } catch (Exception ignored) { }
             session = null;
@@ -120,9 +125,17 @@ public final class MusicService extends Service {
             MusicHub.onError(this, "播放地址为空");
             return;
         }
-        if (audioManager != null && !focusHeld) {
-            int res = audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-            focusHeld = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        try {
+            if (!focusHeld && audioManager != null) {
+                focusHeld = audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            }
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "audio focus denied", failure);
+        }
+        if (!focusHeld) {
+            MusicHub.onAudioFocusLost(this);
+            return;
         }
         try {
             final int seq = ++openSeq;
@@ -131,7 +144,7 @@ public final class MusicService extends Service {
             player.setAudioAttributes(new AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .setUsage(AudioAttributes.USAGE_MEDIA).build());
-            if (Build.VERSION.SDK_INT >= 23 && !source.headers.isEmpty()) {
+            if (!source.headers.isEmpty()) {
                 player.setDataSource(this, android.net.Uri.parse(source.url), parseHeaders(source.headers));
             } else {
                 player.setDataSource(source.url);
@@ -190,7 +203,7 @@ public final class MusicService extends Service {
 
     void startPlayer() {
         try {
-            if (player != null && !player.isPlaying()) player.start();
+            if (focusHeld && prepared && player != null && !player.isPlaying()) player.start();
         } catch (Exception error) {
             Log.w(TAG, "start failed: " + error);
             MusicHub.onError(this, "播放启动失败");
@@ -198,9 +211,16 @@ public final class MusicService extends Service {
         notifyState();
     }
 
+    private void abandonFocus() {
+        if (!focusHeld) return;
+        focusHeld = false;
+        try { audioManager.abandonAudioFocus(focusListener); } catch (Exception ignored) { }
+    }
+
     void pausePlayer() {
-        try { if (player != null && player.isPlaying()) player.pause(); } catch (Exception ignored) { }
-        notifyState();
+        // 继续播放本来就会重新解析当前流，直接作废准备回调和超时任务。
+        releasePlayer();
+        abandonFocus();
     }
 
     void setMusicVolume(float value) {
@@ -211,6 +231,7 @@ public final class MusicService extends Service {
     void stopPlayback() {
         stopping = true;
         releasePlayer();
+        abandonFocus();
         try { stopForeground(true); } catch (Exception ignored) { }
         if (session != null) session.setActive(false);
         stopSelf();
@@ -219,11 +240,11 @@ public final class MusicService extends Service {
     /** stopPlayback 已调用（实例待销毁）。 */
     boolean isStopping() { return stopping; }
 
-    private void releasePlayer() {
+    void releasePlayer() {
         openSeq++;
         prepared = false;
         if (player != null) {
-            try { player.reset(); player.release(); } catch (Exception ignored) { }
+            try { player.release(); } catch (Exception ignored) { }
             player = null;
         }
     }

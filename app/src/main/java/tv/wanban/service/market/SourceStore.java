@@ -440,6 +440,11 @@ public final class SourceStore {
 
     /** 市场源变更后刷新市场源注册表缓存并让 AppLibrary 改用新的默认源。 */
     private void changed() {
+        // 手机端变更只在主线程通知市场库，避免跨线程改动注册表。
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(this::changed);
+            return;
+        }
         MarketSources.invalidate();
         try {
             AppLibrary library = AppLibrary.get();

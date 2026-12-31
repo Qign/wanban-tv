@@ -8,7 +8,6 @@ import android.view.View;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -82,7 +81,6 @@ public final class WebAppLibrary {
             @Override public void run() {
                 final String text = httpGetText(MANIFEST_URL);
                 if (text == null || text.equals(lastText)) return;
-                writeText(cacheFile, text);
                 main.post(new Runnable() {
                     @Override public void run() { install(text, false); }
                 });
@@ -99,7 +97,12 @@ public final class WebAppLibrary {
             int installed = WebAppConfig.install(text, warnings);
             for (String warning : warnings) Log.w(TAG, "webapps: " + warning);
             lastText = text;
-            if (!fromCache) lastRemoteText = text;
+            if (!fromCache) {
+                lastRemoteText = text;
+                pool.execute(() -> {
+                    if (!tv.wanban.service.market.AtomicText.write(cacheFile, text)) Log.w(TAG, "webapps cache write failed");
+                });
+            }
             dataVersion.incrementAndGet();
             Log.i(TAG, "webapps installed: " + installed);
             View view = target;
@@ -153,27 +156,6 @@ public final class WebAppLibrary {
             return null;
         } finally {
             if (in != null) try { in.close(); } catch (IOException ignored) { }
-        }
-    }
-
-    private static void writeText(File file, String text) {
-        if (file == null) return;
-        try {
-            File parent = file.getParentFile();
-            if (parent != null && !parent.exists()) parent.mkdirs();
-            File tmp = new File(file.getAbsolutePath() + ".tmp");
-            FileOutputStream out = new FileOutputStream(tmp);
-            try {
-                out.write(text.getBytes(StandardCharsets.UTF_8));
-                out.flush();
-            } finally {
-                out.close();
-            }
-            if (file.exists()) //noinspection ResultOfMethodCallIgnored
-                file.delete();
-            if (!tmp.renameTo(file)) Log.w(TAG, "cache rename failed");
-        } catch (IOException error) {
-            Log.w(TAG, "cache write failed: " + error);
         }
     }
 }

@@ -39,6 +39,18 @@ public final class MusicHub {
     private static boolean playlistLoading;
     /** 解析代次：切源 / 切歌单后丢弃过期回调。 */
     private static int openSeq;
+    private static int trackSeq;
+    private static java.lang.ref.WeakReference<android.view.View> target = new java.lang.ref.WeakReference<>(null);
+
+    public static void setTarget(android.view.View view) {
+        target = new java.lang.ref.WeakReference<>(view);
+    }
+
+    private static void cancelPending() {
+        openSeq++;
+        trackSeq++;
+        playlistLoading = false;
+    }
 
     private MusicHub() { }
 
@@ -77,7 +89,7 @@ public final class MusicHub {
         if (replaced && q != null && q.state() == MusicQueue.State.RESOLVING) {
             final Context ctx = s.getApplicationContext();
             MAIN.post(new Runnable() {
-                @Override public void run() { startCurrent(ctx); }
+                @Override public void run() { if (service() == s && !s.isStopping()) startCurrent(ctx); }
             });
         }
     }
@@ -137,11 +149,6 @@ public final class MusicHub {
      */
     public static void playSource(final Context context, final String url, final String sourceId, final String name) {
         if (context == null || url == null || url.trim().isEmpty()) return;
-        MAIN.post(new Runnable() {
-            @Override public void run() {
-                ensureService(context);
-            }
-        });
         final int seq = ++openSeq;
         playlistLoading = true;
         notifyChanged();
@@ -184,6 +191,10 @@ public final class MusicHub {
         final MusicQueue q = queue(context);
         boolean same = index == playlistIndex && q != null && q.size() > 0;
         if (same) {
+            if (playlistLoading) {
+                cancelPending();
+                notifyChanged();
+            }
             /* 点的就是当前歌单：已停止 / 暂停 / 出错时相当于继续播放，正在播就不重载。 */
             MusicQueue.State st = q.state();
             if (st == MusicQueue.State.STOPPED || st == MusicQueue.State.PAUSED || st == MusicQueue.State.ERROR) {
@@ -192,7 +203,6 @@ public final class MusicHub {
             return;
         }
         final int seq = ++openSeq;
-        playlistIndex = index;
         playlistLoading = true;
         notifyChanged();
         IO.execute(new Runnable() {
@@ -207,6 +217,7 @@ public final class MusicHub {
                             notifyChanged();
                             return;
                         }
+                        playlistIndex = index;
                         playTracks(context, tracks, 0);
                     }
                 });
@@ -217,17 +228,24 @@ public final class MusicHub {
     public static void playTracks(Context context, List<MusicTrack> tracks, int index) {
         MusicQueue q = queue(context);
         if (q == null || !q.playQueue(tracks, index)) return;
+        if (!q.musicOn()) {
+            persist(context);
+            notifyChanged();
+            return;
+        }
         ensureService(context);
         persist(context);
         startCurrent(context);
     }
 
-    private static void startCurrent(final Context context) {
+    static void startCurrent(final Context context) {
         final MusicQueue q = queue(context);
         if (q == null) return;
         final MusicTrack track = q.current();
-        if (track == null) return;
-        q.markResolving();
+        if (track == null || q.state() != MusicQueue.State.RESOLVING) return;
+        final int seq = ++trackSeq;
+        MusicService active = service();
+        if (active != null) active.releasePlayer();
         notifyChanged();
         IO.execute(new Runnable() {
             @Override public void run() {
@@ -235,9 +253,10 @@ public final class MusicHub {
                 MAIN.post(new Runnable() {
                     @Override public void run() {
                         MusicQueue cur = queue(context);
-                        if (cur == null || cur.current() == null || !cur.current().key().equals(track.key())) return;
+                        if (seq != trackSeq || cur == null || cur.state() != MusicQueue.State.RESOLVING
+                                || cur.current() != track) return;
                         MusicService s = service();
-                        if (s != null) s.open(ps);
+                        if (s != null && !s.isStopping()) s.open(ps);
                     }
                 });
             }
@@ -247,25 +266,35 @@ public final class MusicHub {
     public static void toggle(Context context) {
         MusicQueue q = queue(context);
         if (q == null) return;
-        MusicQueue.State st = q.state();
-        if (st == MusicQueue.State.PAUSED || st == MusicQueue.State.STOPPED || st == MusicQueue.State.ERROR) {
-            if (q.resume()) {
-                ensureService(context);
-                persist(context);
-                startCurrent(context);
-                return;
-            }
-        } else if (q.toggle()) {
-            MusicService s = service();
-            if (s != null) s.pausePlayer();
-        }
+        MusicQueue.State state = q.state();
+        if (state == MusicQueue.State.PLAYING || state == MusicQueue.State.RESOLVING
+                || state == MusicQueue.State.BUFFERING || playlistLoading) pause(context);
+        else play(context);
+    }
+
+    public static void play(Context context) {
+        MusicQueue q = queue(context);
+        if (q == null || playlistLoading || !q.resume()) return;
+        ensureService(context);
+        persist(context);
+        startCurrent(context);
+    }
+
+    public static void pause(Context context) {
+        MusicQueue q = queue(context);
+        boolean loading = playlistLoading;
+        cancelPending();
+        if (q == null || (!q.pause() && !loading)) return;
+        MusicService s = service();
+        if (s != null) s.pausePlayer();
         persist(context);
         notifyChanged();
     }
 
     public static void next(Context context) {
         MusicQueue q = queue(context);
-        if (q == null || !q.next()) return;
+        if (q == null || !q.musicOn() || !q.next()) return;
+        cancelPending();
         ensureService(context);
         persist(context);
         startCurrent(context);
@@ -273,7 +302,8 @@ public final class MusicHub {
 
     public static void prev(Context context) {
         MusicQueue q = queue(context);
-        if (q == null || !q.prev()) return;
+        if (q == null || !q.musicOn() || !q.prev()) return;
+        cancelPending();
         ensureService(context);
         persist(context);
         startCurrent(context);
@@ -291,6 +321,7 @@ public final class MusicHub {
      * 主页顶栏音乐条仍在（显示「已停止」），再按播放从当前曲目重新开始。
      */
     public static void stop(Context context) {
+        cancelPending();
         MusicQueue q = queue(context);
         if (q != null) q.stop();
         stopService();
@@ -302,8 +333,7 @@ public final class MusicHub {
     public static void clear(Context context) {
         MusicQueue q = queue(context);
         if (q != null) q.clear();
-        openSeq++;
-        playlistLoading = false;
+        cancelPending();
         playlists.clear();
         playlistIndex = -1;
         librarySourceId = "";
@@ -323,6 +353,7 @@ public final class MusicHub {
         if (q == null) return;
         q.setMusicOn(on);
         if (!on) {
+            cancelPending();
             MusicService s = service();
             if (s != null) s.pausePlayer();
         }
@@ -379,14 +410,14 @@ public final class MusicHub {
         MusicQueue q = queue(context);
         if (q != null) q.fail(reason);
         stopService();
-        /* 不再 notifyChanged：stopPlayback 会撤掉前台通知并 stopSelf，
-         * 避免 stopSelf 之后又 startForeground 的竞态。UI 每帧直接读快照。 */
+        notifyChanged();
         persist(context);
     }
 
     static void onAudioFocusLost(Context context) {
         MusicQueue q = queue(context);
         if (q == null) return;
+        cancelPending();
         q.onAudioFocusLost();
         MusicService s = service();
         if (s != null) { s.pausePlayer(); s.updateSession(); }
@@ -395,6 +426,8 @@ public final class MusicHub {
     }
 
     private static void notifyChanged() {
+        android.view.View view = target.get();
+        if (view != null) view.postInvalidate();
         MusicService s = service();
         if (s != null && !s.isStopping()) s.notifyState();
     }

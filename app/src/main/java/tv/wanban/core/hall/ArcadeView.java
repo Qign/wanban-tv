@@ -458,6 +458,7 @@ public final class ArcadeView extends View {
         /* 阶段 2：wanban-apps 渠道小应用（DEX）与 FC 源共用同一套市场/卡片/下载状态机。 */
         appLibrary = AppLibrary.load(context);
         appLibrary.setTarget(this);
+        MusicHub.setTarget(this);
         /* 在线网页应用清单 webapps.json：从 wanban-apps 仓库在线拉取，宿主不内置在线站点。 */
         webAppLibrary = WebAppLibrary.load(context);
         webAppLibrary.setTarget(this);
@@ -596,6 +597,7 @@ public final class ArcadeView extends View {
     @Override protected void onDetachedFromWindow() {
         if (phonePadServer != null) phonePadServer.requestStop();
         phonePadDialog.close();
+        removeCallbacks(redraw);
         super.onDetachedFromWindow();
     }
 
@@ -658,14 +660,16 @@ public final class ArcadeView extends View {
         }
         else if (dexRuntime.isApp(screen)) {
             /* v0.4.0.8：暂停面板打开时不再整帧重画 DEX 小游戏，避免 31fps 空转。
-             * 面板自身动画由末尾的 postInvalidateDelayed(32) 继续驱动。 */
+             * 暂停时由面板交互与音乐状态变化触发刷新。 */
             if (!paused) dexRuntime.draw(raw, screen, now);
         }
         else {
             drawMenu(raw);
             /* v0.5.5.5：面板每帧同步播放快照与歌单库（切歌单 / 停止 / 载入中都会即时反映）。 */
-            musicPanel.update(MusicHub.snapshot(getContext()), MusicHub.libraryState());
-            if (musicPanel.visible()) musicPanel.draw(raw);
+            if (musicPanel.visible()) {
+                musicPanel.update(MusicHub.snapshot(getContext()), MusicHub.libraryState());
+                musicPanel.draw(raw);
+            }
             if (intro.visible()) drawIntroCard(raw);
             /* v0.2.5.2: 大厅卡片详情的覆盖层，画在介绍卡之后。 */
             if (cardMenu.visible()) drawCardMenu(raw);
@@ -688,7 +692,7 @@ public final class ArcadeView extends View {
             phonePadPauseHeld = false;
             if (phonePadServer != null) phonePadServer.sendControl("pause_closed");
         }
-        pauseDialog.setMusic(MusicHub.snapshot(getContext()));
+        if (pauseDialog.visible()) pauseDialog.setMusic(MusicHub.snapshot(getContext()));
         pauseDialog.draw(raw);
         hallExit.draw(raw);
         /* v0.3.0.2：手机手柄浮层此前只改 visible 却没有绘制，导致"点了没反应、界面像卡死"。
@@ -705,14 +709,35 @@ public final class ArcadeView extends View {
         }
         tickDownloadWatch();
         drawWeakToasts(raw);
-        /* v0.4.0.8 帧调度：DEX 小应用运行态跟随 VSync（约 60fps），
-           大厅/菜单/暂停面板保持原 32ms 节奏（暂停面板动画依赖该分支）。
-           paused 由 openPause / closePause / pauseForBackground 维护。 */
-        if (dexRuntime.isApp(screen) && !paused) {
-            postInvalidateOnAnimation();
-        } else {
-            postInvalidateDelayed(32);
-        }
+        scheduleFrame(now);
+    }
+
+    private final Runnable redraw = this::invalidate;
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        removeCallbacks(redraw);
+        if (focused) invalidate();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (redraw != null) removeCallbacks(redraw);
+        if (visibility == VISIBLE) invalidate();
+    }
+
+    private void scheduleFrame(long now) {
+        removeCallbacks(redraw);
+        long event = weakToasts.nextExpiryDelay(now);
+        if (cardHoldArmed && !cardHoldFired) event = Math.min(event, cardHoldAt + 500L - now);
+        if (startDownAt != 0 && !startPauseFired) event = Math.min(event, startDownAt + 500L - now);
+        if (menuTapAt != 0) event = Math.min(event, menuTapAt + MENU_TAP_MS - now);
+        long delay = FrameSchedule.delay(hasWindowFocus() && getWindowVisibility() == VISIBLE,
+                !paused && dexRuntime.isApp(screen), !paused && NesGameModule.isNes(screen),
+                !downloadWatch.isEmpty() || appLibrary.downloading() || library.downloading(),
+                phonePadDialog.visible(), event, System.currentTimeMillis());
+        if (delay == FrameSchedule.VSYNC) postInvalidateOnAnimation();
+        else if (delay != FrameSchedule.STOP) postDelayed(redraw, delay);
     }
 
     private void drawMenu(Canvas c) {
@@ -1500,7 +1525,7 @@ public final class ArcadeView extends View {
     private void drawUnifiedCardAt(Canvas c, String gameId, float x, float y, boolean focus) {
         GameMetadata meta = metaOf(gameId);
         if (meta == null) return;
-        String name = meta.name == null ? "" : meta.name;
+        String name = entryDisplayName(gameId);
         float w = GameCatalog.PLATE_W, h = GameCatalog.PLATE_H, r = GameCatalog.PLATE_RADIUS;
         /* 0.5.4.1：小应用网格卡默认用底部封面；文字 icon 不再画方形底块与描边，
          * 无封面时直接落到封面同款底部色块上，透明图标（带 alpha）叠在封面/色块上也支持。
@@ -1867,8 +1892,12 @@ public final class ArcadeView extends View {
         searchScopeText = "范围：已安装 " + installedTotal + " 个 · 市场 " + countMarketSources() + " 个源";
     }
 
-    /** 条目展示名：优先注册表名称，小应用回退清单 name，FC 回退 RomEntry.name。 */
+    /** 市场优先展示渠道名称，「我的」和运行时保留本机名称。 */
     private String entryDisplayName(String id) {
+        if (hall.tab() == HallModel.TAB_MARKET && appLibrary != null) {
+            SourceIndex.Item market = appLibrary.item(id);
+            if (market != null) return market.name;
+        }
         GameMetadata meta = metaOf(id);
         if (meta != null && meta.name != null && !meta.name.isEmpty()) return meta.name;
         if (appLibrary != null) {
@@ -3405,6 +3434,7 @@ public final class ArcadeView extends View {
         cardHoldArmed = true;
         cardHoldFired = false;
         cardHoldTouch = touch;
+        invalidate();
     }
 
     private void clearCardHold() {

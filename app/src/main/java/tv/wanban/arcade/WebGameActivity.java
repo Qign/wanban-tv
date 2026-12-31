@@ -175,7 +175,7 @@ public class WebGameActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (request == null) return false;
                 /* 服务器 302 不算用户点击，放行，否则入口重定向会被拦成刷新死循环。 */
-                if (request.isRedirect()) return false;
+                if (android.os.Build.VERSION.SDK_INT >= 24 && request.isRedirect()) return false;
                 Uri target = request.getUrl();
                 return handleNavigation(target == null ? null : target.toString());
             }

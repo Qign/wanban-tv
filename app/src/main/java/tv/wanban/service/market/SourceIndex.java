@@ -151,7 +151,7 @@ public final class SourceIndex {
     public static SourceIndex parseSource(String json, String sourceId) throws MiniJson.ParseException {
         Map<String, Object> root = MiniJson.parseObject(json);
         int version = MiniJson.integer(root, "version", 0);
-        if (version != VERSION_APPS) {
+        if (!(root.get("version") instanceof Number) || ((Number) root.get("version")).doubleValue() != VERSION_APPS) {
             throw new MiniJson.ParseException("source version must be " + VERSION_APPS + ", got " + version);
         }
         String repo = MiniJson.str(root, "repo", "");
@@ -160,16 +160,18 @@ public final class SourceIndex {
         List<String> warnings = new ArrayList<String>();
         List<Item> items = new ArrayList<Item>();
         List<Object> rows = MiniJson.list(root, "items");
-        if (rows != null) {
-            for (Object raw : rows) {
-                if (!(raw instanceof Map)) { warnings.add("item skipped: not an object"); continue; }
-                @SuppressWarnings("unchecked") Map<String, Object> row = (Map<String, Object>) raw;
-                try {
-                    items.add(parseItem(row, sourceId, repo, base, proxy, true, warnings));
-                } catch (MiniJson.ParseException bad) {
-                    warnings.add("item skipped: " + bad.getMessage());
-                }
+        if (rows == null) throw new MiniJson.ParseException("source items must be an array");
+        for (Object raw : rows) {
+            if (!(raw instanceof Map)) { warnings.add("item skipped: not an object"); continue; }
+            @SuppressWarnings("unchecked") Map<String, Object> row = (Map<String, Object>) raw;
+            try {
+                items.add(parseItem(row, sourceId, repo, base, proxy, true, warnings));
+            } catch (MiniJson.ParseException bad) {
+                warnings.add("item skipped: " + bad.getMessage());
             }
+        }
+        if (!rows.isEmpty() && items.isEmpty()) {
+            throw new MiniJson.ParseException("no valid items: " + warnings.get(0));
         }
         return new SourceIndex(version, sourceId, repo, base, proxy, items, warnings);
     }
@@ -178,7 +180,7 @@ public final class SourceIndex {
     public static Item parsePackageItem(String json) throws MiniJson.ParseException {
         Map<String, Object> root = MiniJson.parseObject(json);
         int version = MiniJson.integer(root, "version", 0);
-        if (version != VERSION_APPS) {
+        if (!(root.get("version") instanceof Number) || ((Number) root.get("version")).doubleValue() != VERSION_APPS) {
             throw new MiniJson.ParseException("package manifest version must be " + VERSION_APPS);
         }
         List<Object> rows = MiniJson.list(root, "items");
