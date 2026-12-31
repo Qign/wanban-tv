@@ -29,6 +29,10 @@ public final class HallFocusModel implements FocusModel {
         void activateCard(int cardIndex);
         boolean scrollBy(float dy);
         void changed();
+        default boolean discoveryEnabled() { return false; }
+        default boolean discoveryAt(float x, float y) { return false; }
+        default void activateDiscovery() { }
+
     }
 
     /** 顶栏固定项：3 个 Tab + 音乐条（v0.5.5.3）+ 搜索按钮。 */
@@ -39,6 +43,19 @@ public final class HallFocusModel implements FocusModel {
 
     private final HallModel hall;
     private final Host host;
+    private boolean discoveryFocused;
+    private boolean hasDiscovery() { return host.discoveryEnabled() && hasHeadButton(); }
+    private int discoveryIndex() { return cardBase() + hall.cardCount(); }
+    public boolean discoveryFocused() { return discoveryFocused && hasDiscovery(); }
+    public void focusDiscovery() {
+        if (!hasDiscovery()) return;
+        hall.setTabFocused(false);
+        hall.setSourceButtonFocused(false);
+        hall.setLiveButtonFocused(false);
+        hall.setSourceTabFocused(false);
+        discoveryFocused = true;
+    }
+
 
     public HallFocusModel(HallModel hall, Host host) {
         this.hall = hall;
@@ -55,10 +72,11 @@ public final class HallFocusModel implements FocusModel {
     private int cardBase() { return sourceTabBase() + host.sourceTabCount(); }
 
     @Override public int count() {
-        return cardBase() + hall.cardCount();
+        return cardBase() + hall.cardCount() + (hasDiscovery() ? 1 : 0);
     }
 
     @Override public int focus() {
+        if (discoveryFocused()) return discoveryIndex();
         if (hall.tabFocused()) {
             if (hall.musicFocused()) return MUSIC_INDEX;
             if (hall.searchFocused()) return SEARCH_INDEX;
@@ -76,6 +94,10 @@ public final class HallFocusModel implements FocusModel {
     @Override public void focus(int index) {
         if (index < 0 || index >= count()) return;
         int before = focus();
+        discoveryFocused = false;
+        if (hasDiscovery() && index == discoveryIndex()) {
+            focusDiscovery(); host.changed(); return;
+        }
         if (index < HallModel.TAB_COUNT || index == SEARCH_INDEX) {
             hall.focusTop(index); /* 只切焦点，不切页面 */
         } else if (index == MUSIC_INDEX) {
@@ -98,6 +120,19 @@ public final class HallFocusModel implements FocusModel {
 
     @Override public boolean move(int dx, int dy) {
         int before = focus();
+        if (discoveryFocused()) {
+            if (dx < 0) return false;
+            discoveryFocused = false;
+            if (dy < 0) hall.focusTop(hall.tab());
+            else if (dy > 0 && hall.cardCount() > 0) { hall.setTabFocused(false); hall.setCardIndex(0); }
+            else if (hall.tab() == HallModel.TAB_MINE) hall.setLiveButtonFocused(true);
+            else hall.setSourceButtonFocused(true);
+            host.changed(); return true;
+        }
+        if (hasDiscovery() && dx < 0 && (hall.sourceButtonFocused() || hall.liveButtonFocused())) {
+            focusDiscovery(); host.changed(); return true;
+        }
+        discoveryFocused = false;
         if (dx < 0) hall.moveLeft();
         else if (dx > 0) hall.moveRight();
         else if (dy < 0) hall.moveUp();
@@ -109,6 +144,10 @@ public final class HallFocusModel implements FocusModel {
 
     @Override public boolean activate(int index) {
         if (index < 0 || index >= count()) return false;
+        if (hasDiscovery() && index == discoveryIndex()) {
+            focusDiscovery(); host.activateDiscovery(); return true;
+        }
+        discoveryFocused = false;
         if (index < HallModel.TAB_COUNT) {
             hall.focusTop(index);
             host.activateTab(index);
@@ -149,6 +188,7 @@ public final class HallFocusModel implements FocusModel {
     }
 
     @Override public int hit(float x, float y) {
+        if (hasDiscovery() && host.discoveryAt(x, y)) return discoveryIndex();
         int tab = host.tabAt(x, y);
         if (tab >= 0) return tab;
         if (hall.musicSlotAvailable() && host.musicAt(x, y)) return MUSIC_INDEX;

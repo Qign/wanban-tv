@@ -117,7 +117,7 @@ public class V030ChangesTest {
 
     @Test public void hallModelExposesTwoSections() throws Exception {
         Class<?> c = Class.forName("tv.wanban.core.hall.HallModel");
-        assertEquals(2, readStaticInt(c, "SECTION_COUNT"));
+        assertEquals(3, readStaticInt(c, "SECTION_COUNT"));
         assertEquals(0, readStaticInt(c, "SECTION_FAVORITE"));
         assertEquals(1, readStaticInt(c, "SECTION_ALL"));
         Field titles = c.getDeclaredField("SECTION_TITLES");

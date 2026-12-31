@@ -16,7 +16,7 @@ import tv.wanban.service.web.WebGameModule;
  * 方向键在「顶栏 Tab 行 + 分区网格」之间怎么走都由这里决定，
  * {@code ArcadeView} 只负责把结果画出来。
  *
- * <p>v2 完整稿（规范 §14）：统一图标卡、6 列栅格；页面可以有多节（我的 = 收藏 / 全部，
+ * <p>v2 完整稿（规范 §14）：统一图标卡、6 列栅格；页面可以有多节（我的 = 最近游玩 / 收藏 / 全部，
  * 市场 = 应用 / 游戏、单源按分类、自定义源按页签），每节独立从整行起排、各自带标题位置；
  * 几何全部按画板 px 写在 {@link GameCatalog}，本类只算「第几节、第几行、第几列」。
  */
@@ -35,10 +35,10 @@ public final class HallModel {
     private static final String[] RAIL_TITLES = {"我的", "市场", "设置"};
 
     /*
-     * 「我的」页分区：收藏 → 全部（同一套 6 列栅格，收藏置顶，不显示数量）。
+     * 「我的」页分区：最近游玩（至多一行） → 收藏 → 全部（同一套 6 列栅格，收藏置顶，不显示数量）。
      */
-    static final int SECTION_FAVORITE = 0, SECTION_ALL = 1, SECTION_COUNT = 2;
-    static final String[] SECTION_TITLES = {"收藏", "全部"};
+    static final int SECTION_FAVORITE = 0, SECTION_ALL = 1, SECTION_RECENT = 2, SECTION_COUNT = 3;
+    static final String[] SECTION_TITLES = {"收藏", "全部", "最近游玩"};
 
     /** 画板 px：第一节标题顶边 272、第一行 336（= 272 + 64）。 */
     static final float SECTION_Y_0 = 272f * UiTokens.BOARD_TO_DESIGN;
@@ -115,6 +115,16 @@ public final class HallModel {
     private boolean sourceTabFocused;
     private int card;
     private String[] mineIds = new String[0];
+    private String[] baseMineIds = new String[0], recentIds = new String[0];
+    private boolean managing;
+
+    public void setRecentIds(String[] ids) {
+        recentIds = ids == null ? new String[0] : ids.clone();
+        rebuildMineSections();
+    }
+
+    public void setManaging(boolean value) { managing = value; rebuildMineSections(); }
+
     private String[] marketIds = new String[0];
     private String[] readyIds = new String[0];
     private List<Section> mineSections = Collections.emptyList();
@@ -330,7 +340,7 @@ public final class HallModel {
     public void setCardIndex(int index) { card = Math.max(0, index); }
 
     public void setMineIds(String[] ids) {
-        mineIds = ids == null ? new String[0] : ids;
+        baseMineIds = ids == null ? new String[0] : ids;
         rebuildMineSections();
     }
 
@@ -430,20 +440,23 @@ public final class HallModel {
     }
 
     private void rebuildMineSections() {
-        int total = mineIds.length;
-        if (total == 0) {
-            mineSections = Collections.emptyList();
-            return;
+        List<String> recent = new ArrayList<>();
+        if (!managing) {
+            List<String> available = java.util.Arrays.asList(baseMineIds);
+            for (String id : recentIds) {
+                if (available.contains(id) && !recent.contains(id)) recent.add(id);
+                if (recent.size() == RecentPlays.VISIBLE_LIMIT) break;
+            }
         }
-        int fav = favoriteCountOf(mineIds);
-        if (fav > 0 && fav < total) {
-            mineSections = buildSections(total,
-                    new String[]{"收藏", "全部"}, new int[]{fav, total - fav}, SECTION_Y_0);
-        } else if (fav >= total) {
-            mineSections = buildSections(total, new String[]{"收藏"}, new int[]{total}, SECTION_Y_0);
-        } else {
-            mineSections = buildSections(total, new String[]{"全部"}, new int[]{total}, SECTION_Y_0);
-        }
+        List<String> combined = new ArrayList<>(recent);
+        Collections.addAll(combined, baseMineIds);
+        mineIds = combined.toArray(new String[0]);
+        int fav = favoriteCountOf(baseMineIds);
+        mineSections = managing
+                ? buildSections(mineIds.length, new String[]{"已安装"}, new int[]{mineIds.length}, SECTION_Y_0)
+                : buildSections(mineIds.length, new String[]{"最近游玩", "收藏", "全部"},
+                        new int[]{recent.size(), fav, baseMineIds.length - fav}, SECTION_Y_0);
+        clampCard();
     }
 
     /**
@@ -469,22 +482,23 @@ public final class HallModel {
     /* ---------------- 分区查询（兼容「我的」页两区口径） ---------------- */
 
     /** 某分区在 ids() 里的起始下标（我的：0=收藏、1=全部）。 */
+    private int recentCount() { return managing ? 0 : mineIds.length - baseMineIds.length; }
+
     int sectionStart(int section) {
-        ensureFavoriteBoundary();
-        return section == SECTION_ALL ? favoriteCount() : 0;
+        if (tab != TAB_MINE || managing) return 0;
+        if (section == SECTION_RECENT) return 0;
+        return recentCount() + (section == SECTION_ALL ? favoriteCount() : 0);
     }
 
-    /** 某分区的卡片数量；收藏区可能为 0（此时整区不画）。 */
     int sectionCount(int section) {
-        int total = ids().length;
-        if (tab != TAB_MINE) return section == SECTION_ALL ? total : 0;
-        int fav = favoriteCount();
-        return section == SECTION_ALL ? total - fav : fav;
+        if (tab != TAB_MINE || managing) return section == SECTION_ALL ? ids().length : 0;
+        if (section == SECTION_RECENT) return recentCount();
+        return section == SECTION_ALL ? baseMineIds.length - favoriteCount() : favoriteCount();
     }
 
     /** 收藏数量（= 全部区起点）；只有「我的」页有收藏分区，其他 Tab 恒为 0。 */
     int favoriteCount() {
-        return tab == TAB_MINE ? favoriteCountOf(mineIds) : 0;
+        return tab == TAB_MINE && !managing ? favoriteCountOf(baseMineIds) : 0;
     }
 
     private int favoriteCountOf(String[] ids) {
@@ -502,18 +516,20 @@ public final class HallModel {
 
     /** 某张卡片属于哪个分区（市场/设置页恒为 SECTION_ALL）。 */
     int sectionOf(int index) {
-        if (tab != TAB_MINE) return SECTION_ALL;
-        return index < favoriteCount() ? SECTION_FAVORITE : SECTION_ALL;
+        if (tab != TAB_MINE || managing) return SECTION_ALL;
+        if (index < recentCount()) return SECTION_RECENT;
+        return index < recentCount() + favoriteCount() ? SECTION_FAVORITE : SECTION_ALL;
     }
 
     static String sectionTitle(int section) {
-        return SECTION_TITLES[Math.max(0, Math.min(1, section))];
+        return SECTION_TITLES[Math.max(0, Math.min(SECTION_TITLES.length - 1, section))];
     }
 
     private Section mineSection(int section) {
         List<Section> list = sections();
         if (list.isEmpty()) return null;
-        return list.get(Math.max(0, Math.min(list.size() - 1, section)));
+        for (Section item : list) if (item.title.equals(sectionTitle(section))) return item;
+        return list.get(0);
     }
 
     /** 分区标题顶边（Canvas 单位）。 */
@@ -752,7 +768,7 @@ public final class HallModel {
             else tabFocused = true;
             return;
         }
-        if (cardCount() <= 0) return;
+        if (cardCount() <= 0) { focusTop(tab); return; }
         Section s = sectionOfIndex(card);
         if (s == null) return;
         int row = rowInSection(card), col = displayColumn(card);

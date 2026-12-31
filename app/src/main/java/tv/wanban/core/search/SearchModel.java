@@ -103,18 +103,35 @@ public final class SearchModel {
      * 例：tkdz、tk 都能命中「坦克大战」，tank 命中名称或 id。
      */
     public static boolean matches(String name, String id, String rawQuery) {
+        return score(name, id, rawQuery) >= 0;
+    }
+
+    /** Lower scores rank first. Public package namespaces never match a short query. */
+    public static int score(String name, String id, String rawQuery) {
         String q = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty()) return false;
-        String safeName = name == null ? "" : name;
-        String haystack = (safeName + "\n" + (id == null ? "" : id)).toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) return -1;
+        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        String fullId = id == null ? "" : id.toLowerCase(Locale.ROOT);
+        String leaf = fullId.substring(fullId.lastIndexOf('.') + 1);
+        if (leaf.startsWith("fc_")) leaf = leaf.substring(3);
         String initials = null;
+        int rank = 0;
         for (String token : q.split("\\s+")) {
-            if (token.isEmpty()) continue;
-            if (haystack.contains(token)) continue;
-            if (initials == null) initials = pinyinInitials(safeName);
-            if (!initials.contains(token)) return false;
+            int match;
+            if (n.equals(token)) match = 0;
+            else if (n.startsWith(token)) match = 1;
+            else if (n.contains(token)) match = 2;
+            else {
+                if (initials == null) initials = pinyinInitials(n);
+                if (initials.equals(token)) match = 1;
+                else if (initials.startsWith(token)) match = 2;
+                else if (initials.contains(token)) match = 3;
+                else if (leaf.contains(token) || (token.indexOf('.') >= 0 && fullId.equals(token))) match = 4;
+                else return -1;
+            }
+            rank += match;
         }
-        return true;
+        return n.equals(q) ? 0 : rank + 1;
     }
 
     /** 中文名称 → 小写拼音首字母串（非一级汉字处插空格分隔，避免跨字误拼）。 */

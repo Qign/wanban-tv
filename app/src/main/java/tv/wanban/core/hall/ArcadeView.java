@@ -37,6 +37,7 @@ import tv.wanban.core.input.VirtualPadInput;
 import tv.wanban.core.input.KeyDiagnostics;
 import tv.wanban.core.input.TvPadPolicy;
 import tv.wanban.core.search.SearchModel;
+import tv.wanban.core.search.SearchResults;
 import tv.wanban.core.ui.Theme;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.core.ui.GameViewport;
@@ -208,6 +209,8 @@ public final class ArcadeView extends View {
                     /* v0.3.0.6：手机一连上就把二维码浮层收掉，不挡电视画面；
                      * 只收浮层，服务、token、连接全部保持。 */
                     if (linked && phonePadDialog.visible()) hidePhonePad();
+                    hallDirty = true;
+                    invalidate();
                     /* 设置页的扫码弹窗（添加源·扫码 / 通用手机入口）跟随连接状态刷新 */
                     if (hubQrWanted) pushHubQr();
                 }
@@ -353,6 +356,15 @@ public final class ArcadeView extends View {
     private final DexRuntime dexRuntime;
     /* v0.2.5.1: 大厅三 Tab 的纯逻辑（Tab/焦点/收藏/命中），绘制与按键只做转发。 */
     private final HallModel hall;
+    private final RecentPlays recentPlays;
+    private int discoveryFilter;
+    private boolean managingApps, updatesOnly;
+    private final DiscoveryPanel discovery = new DiscoveryPanel(new DiscoveryPanel.Host() {
+        @Override public void choose(int item) { applyDiscoveryChoice(item); }
+        @Override public void dismiss() { closeDiscovery(); }
+        @Override public void changed() { invalidate(); }
+    });
+
 
     /* v2 市场页（§14.1 / §14.10 / §14.12）：默认「全部」= 应用 / 游戏两节；也可切到单一市场源，由 MarketLayout 分节。 */
     private MarketSources marketSources;
@@ -374,6 +386,10 @@ public final class ArcadeView extends View {
     private final java.util.List<String> searchInstalledMatches = new java.util.ArrayList<String>();
     private final java.util.List<String> searchMarketMatches = new java.util.ArrayList<String>();
     private String searchScopeText = "";
+    private float searchResultsScroll, searchTouchY;
+    private int searchPressed = -1;
+    private boolean searchDragged, detailFromSearch;
+
     /* v2 全屏应用详情页（§14.10 / DS-04）：九宫格三态（已安装 / 未安装 / 可更新）。 */
     private boolean detailOpen;
     private String detailGameId;
@@ -490,6 +506,8 @@ public final class ArcadeView extends View {
             }
         });
         hall = new HallModel(prefs.getString("fav_ids", null));
+        recentPlays = RecentPlays.fromStored(prefs.getString("recent_plays_v1", ""));
+        discoveryFilter = DiscoveryFilter.normalize(prefs.getInt("discovery_filter", DiscoveryFilter.ALL));
         /* v2 市场源：注册表来自 assets/market/sources.json；当前选中源落盘在 market_source（默认全部）。 */
         marketSources = MarketSources.load(context);
         String savedMarketSource = prefs.getString("market_source", MarketLayout.ALL);
@@ -499,6 +517,9 @@ public final class ArcadeView extends View {
             @Override public int tabAt(float x, float y) { return hallTabAt(x, y); }
             @Override public boolean searchAt(float x, float y) { return hallSearchAt(x, y); }
             @Override public boolean musicAt(float x, float y) { return hallMusicAt(x, y); }
+            @Override public boolean discoveryEnabled() { return true; }
+            @Override public boolean discoveryAt(float x, float y) { return discoveryButtonAt(x, y); }
+            @Override public void activateDiscovery() { openDiscovery(); }
             @Override public void activateMusic() { openMusicPanel(); }
             @Override public boolean sourceButtonAt(float x, float y) {
                 if (hall.tab() == HallModel.TAB_MARKET) return marketSourceButtonAt(x, y);
@@ -548,7 +569,6 @@ public final class ArcadeView extends View {
             }
         });
         nes.setSound(soundOn);
-        hallRefresh();
         virtualPad.setEnabled(VirtualPadInput.shouldActivate(context));
         television = !VirtualPadInput.shouldActivate(context);
         gamepadPresent = hasPhysicalGamepad();
@@ -572,6 +592,7 @@ public final class ArcadeView extends View {
          */
         phonePadServiceOn = prefs.getBoolean("phone_pad_service_on", false);
         if (phonePadServiceOn) phonePadServer.requestStart();
+        hallRefresh();
         setFocusable(true);
         setClickable(true);
     }
@@ -675,6 +696,7 @@ public final class ArcadeView extends View {
             if (cardMenu.visible()) drawCardMenu(raw);
             /* v2 市场源切换弹层：画在卡片层之上、行内弹层同一层。 */
             if (marketPickerOpen) drawMarketPicker(raw);
+            if (discovery.visible()) discovery.draw(raw);
         }
         if (!inMenu() && GameCatalog.mouse(screen)) drawMouseButtons(raw);
         if (!screen.equals(padScreen)) {
@@ -1113,12 +1135,17 @@ public final class ArcadeView extends View {
     /** 页面标题 + 页头分割线（v2 §14.3：标题顶边 132、分割线 244）。 */
     private void drawPageHead(Canvas c) {
         int tab = hall.tab();
-        text(c, HallModel.title(tab), CONTENT_LEFT, PAGE_TITLE_TYPE.baseline(PAGE_TITLE_TOP),
+        String title = tab == HallModel.TAB_MINE && managingApps ? (updatesOnly ? "可更新" : "应用管理") : HallModel.title(tab);
+        text(c, title, CONTENT_LEFT, PAGE_TITLE_TYPE.baseline(PAGE_TITLE_TOP),
                 PAGE_TITLE_TYPE, Colors.TEXT_PRIMARY, 700);
         /* 0.5.2.8 反馈 4：市场源下方的小提示（共 N 款内容）去掉，不再留。 */
         if (tab == HallModel.TAB_MARKET) drawMarketHeadButtons(c);
         /* v0.5.3.2：「我的」页头右侧直接放「▶ 直播」入口，不再走 adb 调试拉起。 */
         if (tab == HallModel.TAB_MINE) drawLiveHeadButton(c);
+        if (tab != HallModel.TAB_SETTINGS) {
+            drawHeadButton(c, discoveryButtonLeft(), DISCOVERY_BTN_W,
+                    DiscoveryFilter.LABELS[discoveryFilter] + " · 管理", hallFocus.discoveryFocused());
+        }
         p.setStyle(Paint.Style.FILL);
         p.setColor(Colors.BORDER_OUTLINE);
         c.drawRect(CONTENT_LEFT, PAGE_LINE_Y, CONTENT_RIGHT, PAGE_LINE_Y + PAGE_LINE_H, p);
@@ -1189,6 +1216,109 @@ public final class ArcadeView extends View {
     private void drawLiveHeadButton(Canvas c) {
         drawHeadButton(c, HEAD_BTN_SRC_RIGHT - LIVE_BTN_W, LIVE_BTN_W,
                 LIVE_BTN_LABEL, hall.liveButtonFocused());
+    }
+
+    private static final float DISCOVERY_BTN_W = 380f * BOARD_TO_DESIGN;
+    private float discoveryButtonLeft() {
+        float rightWidth = hall.tab() == HallModel.TAB_MARKET ? marketSourceBtnWidth() : LIVE_BTN_W;
+        return HEAD_BTN_SRC_RIGHT - rightWidth - 24f * BOARD_TO_DESIGN - DISCOVERY_BTN_W;
+    }
+    private boolean discoveryButtonAt(float x, float y) {
+        float yy = y + menuScroll, left = discoveryButtonLeft();
+        return hall.tab() != HallModel.TAB_SETTINGS && x >= left && x <= left + DISCOVERY_BTN_W
+                && yy >= HEAD_BTN_Y && yy <= HEAD_BTN_Y + HEAD_BTN_H;
+    }
+    private void openDiscovery() {
+        clearCardHold(); inputRouter.reset();
+        String[] installed = hallMineIds();
+        int updates = 0;
+        for (String id : installed) if (isUpdatableEntry(id)) updates++;
+        discovery.open(discoveryFilter, managingApps && hall.tab() == HallModel.TAB_MINE,
+                installed.length, updates, currentDevicesText());
+        invalidate();
+    }
+    private void closeDiscovery() {
+        discovery.close(); inputRouter.reset(); hallFocus.focusDiscovery(); invalidate();
+    }
+    private void applyDiscoveryChoice(int item) {
+        closeDiscovery();
+        if (item < DiscoveryFilter.LABELS.length) {
+            discoveryFilter = DiscoveryFilter.normalize(item);
+            prefs.edit().putInt("discovery_filter", discoveryFilter).apply();
+        } else if (item == DiscoveryPanel.CONNECT) {
+            if (phonePadServiceOn) openPhonePad(); else setPhonePadService(true);
+            return;
+        } else {
+            boolean leave = item == DiscoveryPanel.MANAGE && managingApps && hall.tab() == HallModel.TAB_MINE;
+            managingApps = !leave;
+            updatesOnly = item == DiscoveryPanel.UPDATES;
+            // Management must reveal every installed item, including those hidden by an input filter.
+            discoveryFilter = DiscoveryFilter.ALL;
+            prefs.edit().putInt("discovery_filter", discoveryFilter).apply();
+            hall.setTab(HallModel.TAB_MINE);
+        }
+        hall.setCardIndex(0); menuScroll = 0f;
+        hallRefresh(); hallFocus.focusDiscovery(); invalidate();
+    }
+    private boolean handleDiscoveryKey(int keyCode, KeyEvent event) {
+        String token = Keymap.tokenFor(InputSpec.of(InputSpec.HALL), keyCode,
+                event != null && GamepadInput.isControllerKeyEvent(event));
+        if (token != null && (event == null || event.getRepeatCount() == 0 || InputActions.isMove(token))) {
+            inputRouter.route(InputEvent.key(token, InputEvent.DOWN, DeviceProfile.REMOTE, SystemClock.uptimeMillis()), discovery);
+        }
+        return true;
+    }
+    private void handleDiscoveryTouch(MotionEvent event, float x, float y) {
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) { inputRouter.reset(); return; }
+        boolean down = event.getActionMasked() == MotionEvent.ACTION_DOWN;
+        if (!down && event.getActionMasked() != MotionEvent.ACTION_UP) return;
+        InputEvent input = InputEvent.pointer(down ? InputActions.POINTER_DOWN : InputActions.POINTER_UP,
+                down ? InputEvent.DOWN : InputEvent.UP, DeviceProfile.TOUCH, x, y, SystemClock.uptimeMillis());
+        inputRouter.route(input, discovery);
+    }
+    private int currentDeviceBits() {
+        int bits = television ? GameMetadata.DEV_REMOTE : 0;
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || device.isVirtual()) continue;
+            int sources = device.getSources();
+            if ((sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                    || (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) bits |= GameMetadata.DEV_GAMEPAD;
+            if (device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) bits |= GameMetadata.DEV_KEYBOARD;
+            if ((sources & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
+                    || (!television && (sources & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN)) bits |= GameMetadata.DEV_MOUSE;
+            if ((sources & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD) bits |= GameMetadata.DEV_REMOTE;
+        }
+        return bits;
+    }
+    private boolean currentPhonePad() {
+        return (!television && phonePadOn) || (phonePadServer != null && phonePadServer.link().connected());
+    }
+    private String currentDevicesText() {
+        int bits = currentDeviceBits();
+        StringBuilder out = new StringBuilder("当前：");
+        if ((bits & GameMetadata.DEV_REMOTE) != 0) out.append("遥控器 ");
+        if ((bits & GameMetadata.DEV_GAMEPAD) != 0) out.append("手柄 ");
+        if ((bits & GameMetadata.DEV_KEYBOARD) != 0) out.append("键盘 ");
+        if ((bits & GameMetadata.DEV_MOUSE) != 0) out.append(television ? "鼠标 " : "触屏/鼠标 ");
+        if (currentPhonePad()) out.append("手机手柄");
+        if (out.length() == 3) out.append("未识别到输入设备");
+        return out.toString().trim();
+    }
+    private boolean discoveryMatches(String id, boolean market, int available, boolean phone) {
+        InputSpec spec = InputSpec.of(id);
+        if (market && appLibrary != null) {
+            SourceIndex.Item item = appLibrary.item(id);
+            if (item != null) spec = item.input;
+        }
+        RomEntry rom = RomLibrary.entry(id);
+        if (rom != null) spec = rom.input;
+        return DiscoveryFilter.matches(discoveryFilter, available, phone, metaOf(id), spec);
+    }
+    private void recordSuccessfulLaunch(String id) {
+        recentPlays.record(id, System.currentTimeMillis());
+        prefs.edit().putString("recent_plays_v1", recentPlays.persist()).apply();
+        hallDirty = true;
     }
 
     private boolean liveButtonAt(float x, float y) {
@@ -1423,12 +1553,14 @@ public final class ArcadeView extends View {
 
     /** 「我的」页（v2 §14.1）：收藏 → 全部两区，同一套 6 列统一图标卡栅格；标题不显示数量。 */
     private void drawSections(Canvas c) {
-        drawHallSections(c, "这一栏还是空的：到「市场」下载内容");
+        drawHallSections(c, updatesOnly && managingApps ? "没有可更新的小应用" : discoveryFilter != DiscoveryFilter.ALL
+                ? "没有符合设备条件的内容，可在「筛选与管理」切换设备或连接手机手柄" : "这一栏还是空的：到「市场」下载内容");
     }
 
     /** 市场页（v2 §14.1 / §14.10 / §14.12）：多节（应用 / 游戏、单源分类、自定义源页签）共用同一绘制。 */
     private void drawMarketGrid(Canvas c) {
-        drawHallSections(c, "市场还没有可下载的内容");
+        drawHallSections(c, discoveryFilter == DiscoveryFilter.ALL ? "市场还没有可下载的内容"
+                : "没有符合设备条件的内容，可切换设备筛选或连接手机手柄");
     }
 
     private void drawHallSections(Canvas c, String emptyHint) {
@@ -1477,7 +1609,7 @@ public final class ArcadeView extends View {
     private void drawUnifiedCard(Canvas c, int index, String gameId) {
         boolean focus = !hall.tabFocused() && !hall.sourceTabFocused()
                 && !hall.sourceButtonFocused() && !hall.liveButtonFocused()
-                && hall.cardIndex() == index;
+                && !hallFocus.discoveryFocused() && hall.cardIndex() == index;
         float x = hall.cardX(index);
         float y = hall.cardY(index) - (focus ? FOCUS_LIFT : 0f);
         drawUnifiedCardAt(c, gameId, x, y, focus);
@@ -1838,6 +1970,7 @@ public final class ArcadeView extends View {
             searchModel = SearchModel.fromStored(prefs.getString("search_recent", ""));
         }
         searchModel.clear();
+        searchResultsScroll = 0f;
         searchInstalledMatches.clear();
         searchMarketMatches.clear();
         searchOpen = true;
@@ -1867,29 +2000,51 @@ public final class ArcadeView extends View {
 
     /** 计算命中结果：已安装（「我的」可玩清单）在前、市场（全部源且未安装）在后。 */
     private void searchRefreshMatches() {
+        String focusedId = searchResultsMode ? searchResultId(searchFocus) : null;
         searchInstalledMatches.clear();
         searchMarketMatches.clear();
-        int installedTotal = hallMineIds().length;
+        String[] installedIds = hallMineIds();
+        int installedTotal = installedIds.length;
         if (searchModel != null && searchModel.hasQuery()) {
-            java.util.LinkedHashSet<String> installedSet = new java.util.LinkedHashSet<String>();
-            for (String id : hallMineIds()) {
-                String name = entryDisplayName(id);
-                if (SearchModel.matches(name, id, searchModel.query())) {
-                    installedSet.add(id);
-                    if (searchInstalledMatches.size() < 6) searchInstalledMatches.add(id);
-                }
+            java.util.Set<String> installedSet = new java.util.HashSet<>(java.util.Arrays.asList(installedIds));
+            int available = currentDeviceBits(); boolean phone = currentPhonePad();
+            for (String id : installedIds) {
+                if (discoveryMatches(id, false, available, phone)
+                        && SearchModel.matches(searchDisplayName(id, false), id, searchModel.query())) searchInstalledMatches.add(id);
             }
-            java.util.LinkedHashSet<String> marketSet = new java.util.LinkedHashSet<String>();
-            for (MarketLayout.Entry e : marketEntries()) {
-                if (installedSet.contains(e.id) || marketSet.contains(e.id)) continue;
-                String name = entryDisplayName(e.id);
-                if (SearchModel.matches(name, e.id, searchModel.query())) {
-                    marketSet.add(e.id);
-                    if (searchMarketMatches.size() < 6) searchMarketMatches.add(e.id);
-                }
+            java.util.Set<String> marketSet = new java.util.HashSet<>();
+            for (MarketLayout.Entry entry : marketEntries()) {
+                String id = entry.id;
+                if (installedSet.contains(id) || !marketSet.add(id)) continue;
+                if (discoveryMatches(id, true, available, phone)
+                        && SearchModel.matches(searchDisplayName(id, true), id, searchModel.query())) searchMarketMatches.add(id);
             }
+            sortSearchMatches(searchInstalledMatches, false);
+            sortSearchMatches(searchMarketMatches, true);
         }
-        searchScopeText = "范围：已安装 " + installedTotal + " 个 · 市场 " + countMarketSources() + " 个源";
+        if (searchResultsMode) {
+            searchFocus = Math.max(0, Math.min(Math.max(0, searchTotalResults() - 1), searchFocus));
+            if (focusedId != null) for (int i = 0; i < searchTotalResults(); i++) {
+                if (focusedId.equals(searchResultId(i))) { searchFocus = i; break; }
+            }
+            searchResultsScroll = Math.max(0f, Math.min(searchLayout().scrollLimit(), searchResultsScroll));
+        }
+        searchScopeText = "已安装 " + installedTotal + " 个 · 市场 " + countMarketSources() + " 个源 · " + DiscoveryFilter.LABELS[discoveryFilter];
+    }
+
+    private void sortSearchMatches(java.util.List<String> ids, boolean market) {
+        java.util.Map<String, Integer> ranks = new java.util.HashMap<>();
+        for (String id : ids) ranks.put(id, SearchModel.score(searchDisplayName(id, market), id, searchModel.query()));
+        java.util.Collections.sort(ids, (a, b) -> Integer.compare(ranks.get(a), ranks.get(b)));
+    }
+
+    private String searchDisplayName(String id, boolean market) {
+        if (market && appLibrary != null) {
+            SourceIndex.Item item = appLibrary.item(id);
+            if (item != null) return item.name;
+        }
+        GameMetadata meta = metaOf(id);
+        return meta == null ? entryDisplayName(id) : meta.name;
     }
 
     /** 市场优先展示渠道名称，「我的」和运行时保留本机名称。 */
@@ -1921,7 +2076,7 @@ public final class ArcadeView extends View {
     /** 结果区可见的卡片 id（已安装在前、市场在后）。 */
     private String searchResultId(int index) {
         int n1 = searchInstalledMatches.size();
-        if (index < n1) return searchInstalledMatches.get(index);
+        if (index >= 0 && index < n1) return searchInstalledMatches.get(index);
         int j = index - n1;
         if (j >= 0 && j < searchMarketMatches.size()) return searchMarketMatches.get(j);
         return null;
@@ -1932,7 +2087,7 @@ public final class ArcadeView extends View {
     private boolean handleSearchKeyDown(int keyCode, KeyEvent event) {
         if (searchModel == null) return true;
         boolean repeat = event != null && event.getRepeatCount() > 0;
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
             if (!repeat) searchBack();
             return true;
         }
@@ -1974,6 +2129,8 @@ public final class ArcadeView extends View {
     /** 改词后：仍在输入态时只刷新命中数；物理键盘在结果态打字则回到输入态继续输入。 */
     private void searchAfterQueryEdit() {
         searchResultsMode = false;
+        searchResultsScroll = 0f;
+        searchFocus = searchChipCount() + searchLastKey;
         searchRefreshMatches();
         invalidate();
     }
@@ -2048,60 +2205,18 @@ public final class ArcadeView extends View {
         }
     }
 
+    private SearchResults searchLayout() { return new SearchResults(searchInstalledMatches.size(), searchMarketMatches.size()); }
+
     private void searchMoveResult(int dx, int dy) {
-        int total = searchTotalResults();
-        if (total <= 0) return;
-        int index = Math.max(0, Math.min(total - 1, searchFocus));
-        int n1 = searchInstalledMatches.size(), n2 = searchMarketMatches.size();
-        int row = 0, col = 0;
-        boolean inInstalled;
-        if (index < n1) {
-            inInstalled = true;
-            row = index / 6;
-            col = index % 6;
-        } else {
-            inInstalled = false;
-            row = (index - n1) / 6;
-            col = (index - n1) % 6;
-        }
-        int rows1 = n1 <= 0 ? 0 : (n1 + 5) / 6;
-        int rows2 = n2 <= 0 ? 0 : (n2 + 5) / 6;
-        int next = index;
-        if (dx != 0) {
-            int c = col + dx;
-            if (inInstalled) {
-                int base = row * 6;
-                if (c >= 0 && base + c < n1) next = base + c;
-            } else {
-                int base = n1 + row * 6;
-                if (c >= 0 && row * 6 + c < n2) next = base + c;
-            }
-        } else if (dy != 0) {
-            if (inInstalled && rows1 > 0) {
-                int r = row + dy;
-                if (r >= 0 && r < rows1) {
-                    int target = r * 6 + col;
-                    if (target < n1) next = target;
-                } else if (r == rows1 && rows2 > 0) {
-                    int target = col < n2 ? n1 + col : n1;
-                    next = target;
-                }
-            } else if (rows2 > 0) {
-                int r = row + dy;
-                if (r >= 0 && r < rows2) {
-                    int target = n1 + r * 6 + col;
-                    if (row * 6 + r * 6 + col < n1 + n2 && (r * 6 + col) < n2) next = target;
-                } else if (r < 0 && rows1 > 0) {
-                    int target = (rows1 - 1) * 6 + col;
-                    while (target >= n1) target -= 6;
-                    if (target >= 0) next = target;
-                }
-            }
-        }
-        if (next != searchFocus) {
-            searchFocus = next;
-            invalidate();
-        }
+        if (searchTotalResults() == 0) return;
+        searchFocus = searchLayout().move(searchFocus, dx, dy);
+        searchResultsScroll = searchLayout().reveal(searchFocus, searchResultsScroll);
+        invalidate();
+    }
+
+    private void scrollSearch(float dy) {
+        searchResultsScroll = Math.max(0f, Math.min(searchLayout().scrollLimit(), searchResultsScroll + dy));
+        invalidate();
     }
 
     private void searchActivate() {
@@ -2113,8 +2228,8 @@ public final class ArcadeView extends View {
                 searchModel.addRecent(searchModel.query());
                 prefs.edit().putString("search_recent", searchModel.persist()).apply();
             }
+            detailFromSearch = true;
             searchOpen = false;
-            searchResultsMode = false;
             openDetailPage(id);
             return;
         }
@@ -2122,6 +2237,7 @@ public final class ArcadeView extends View {
         if (searchFocus < chips) {
             searchModel.setQuery(searchModel.recent().get(searchFocus));
             searchResultsMode = true;
+            searchResultsScroll = 0f;
             searchFocus = 0;
             searchRefreshMatches();
             invalidate();
@@ -2141,6 +2257,7 @@ public final class ArcadeView extends View {
             if (searchModel.hasQuery()) {
                 searchLastKey = key;
                 searchResultsMode = true;
+                searchResultsScroll = 0f;
                 searchFocus = 0;
                 searchRefreshMatches();
                 invalidate();
@@ -2189,34 +2306,36 @@ public final class ArcadeView extends View {
         return -1;
     }
 
+    private int searchHit(float x, float y) {
+        if (searchResultsMode) return searchLayout().hit(x, y, searchResultsScroll);
+        int chip = searchChipAt(x, y);
+        if (chip >= 0) return chip;
+        int key = searchKeyAt(x, y);
+        return key >= 0 ? searchChipCount() + key : -1;
+    }
+
     private boolean handleSearchTouch(MotionEvent event, float x, float y) {
-        if (event.getActionMasked() != MotionEvent.ACTION_UP) return true;
-        if (!searchResultsMode) {
-            int chips = searchChipCount();
-            int chip = searchChipAt(x, y);
-            if (chip >= 0) {
-                searchFocus = chip;
-                searchActivate();
-                return true;
-            }
-            int key = searchKeyAt(x, y);
-            if (key >= 0) {
-                searchFocus = chips + key;
-                searchLastKey = key;
-                searchActivate();
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            searchTouchY = y; searchDragged = false; searchPressed = searchHit(x, y);
+            return true;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) { searchPressed = -1; return true; }
+        if (action == MotionEvent.ACTION_MOVE) {
+            float delta = searchTouchY - y;
+            if (searchResultsMode && (searchDragged || Math.abs(delta) > 8f)) {
+                searchDragged = true; searchTouchY = y; scrollSearch(delta);
             }
             return true;
         }
-        int total = searchTotalResults();
-        for (int i = 0; i < total; i++) {
-            float left = searchCardX(i), top = searchCardY(i);
-            if (x >= left && x <= left + GameCatalog.CARD_W
-                    && y >= top && y <= top + GameCatalog.CARD_H) {
-                searchFocus = i;
-                searchActivate();
-                return true;
-            }
+        if (action != MotionEvent.ACTION_UP) return true;
+        int hit = searchHit(x, y);
+        if (!searchDragged && hit >= 0 && hit == searchPressed) {
+            performClick(); searchFocus = hit;
+            if (!searchResultsMode && hit >= searchChipCount()) searchLastKey = hit - searchChipCount();
+            searchActivate();
         }
+        searchPressed = -1;
         return true;
     }
 
@@ -2378,62 +2497,43 @@ public final class ArcadeView extends View {
         }
     }
 
-    private float searchCardX(int index) {
-        int col = index % 6;
-        return CONTENT_LEFT + GameCatalog.PLATE_INSET + col * GameCatalog.PITCH_X;
-    }
+    private float searchCardX(int index) { return searchLayout().x(index); }
 
-    private float searchCardY(int index) {
-        int n1 = searchInstalledMatches.size();
-        boolean installed = index < n1;
-        int local = installed ? index : index - n1;
-        int section = (installed ? 0 : 1);
-        boolean hasBoth = n1 > 0 && !searchMarketMatches.isEmpty();
-        float base;
-        if (!hasBoth) base = 412f * BOARD_TO_DESIGN;
-        else base = section == 0 ? 412f * BOARD_TO_DESIGN : 724f * BOARD_TO_DESIGN;
-        return base + (local / 6) * GameCatalog.ROW_H;
-    }
+    private float searchCardY(int index) { return searchLayout().y(index) - searchResultsScroll; }
 
     private void drawSearchResults(Canvas c) {
         UiTokens.TypeToken scopeType = UiTokens.Type.TV_BODY_S;
-        p.setTextSize(scopeType.size());
-        p.setTypeface(scopeType.typeface());
-        float sw = p.measureText(searchScopeText);
-        text(c, searchScopeText, CONTENT_RIGHT - sw, scopeType.baseline(354f * BOARD_TO_DESIGN),
+        text(c, searchScopeText, CONTENT_LEFT, scopeType.baseline(348f * BOARD_TO_DESIGN),
                 scopeType, Colors.TEXT_MUTED, 400);
-        int n1 = searchInstalledMatches.size(), n2 = searchMarketMatches.size();
-        UiTokens.TypeToken secType = UiTokens.Type.TV_TITLE_M.withWeight(700);
-        boolean hasBoth = n1 > 0 && n2 > 0;
-        float firstTitle = 348f * BOARD_TO_DESIGN;
-        float secondTitle = 660f * BOARD_TO_DESIGN;
-        float installedTitleY = n2 > 0 ? firstTitle : firstTitle;
-        float marketTitleY = n2 > 0 ? (hasBoth ? secondTitle : firstTitle) : secondTitle;
-        float installedRowBase = 412f * BOARD_TO_DESIGN;
-        float marketRowBase = hasBoth ? 724f * BOARD_TO_DESIGN : 412f * BOARD_TO_DESIGN;
-        if (n1 > 0) {
-            text(c, "已安装 · " + n1, CONTENT_LEFT, secType.baseline(installedTitleY),
-                    secType, Colors.TEXT_PRIMARY, 700);
-            for (int i = 0; i < n1; i++) {
-                boolean focus = searchResultsMode && searchFocus == i;
-                float y = installedRowBase + (i / 6) * GameCatalog.ROW_H - (focus ? FOCUS_LIFT : 0f);
-                drawUnifiedCardAt(c, searchInstalledMatches.get(i), searchCardX(i), y, focus);
-            }
+        SearchResults layout = searchLayout();
+        int saved = c.save();
+        c.clipRect(CONTENT_LEFT - FOCUS_STROKE, SearchResults.VIEW_TOP,
+                CONTENT_RIGHT + FOCUS_STROKE, SearchResults.VIEW_BOTTOM);
+        c.translate(0f, -searchResultsScroll);
+        UiTokens.TypeToken sectionType = UiTokens.Type.TV_TITLE_M.withWeight(700);
+        if (!searchInstalledMatches.isEmpty()) {
+            text(c, "已安装 · " + searchInstalledMatches.size(), CONTENT_LEFT, sectionType.baseline(layout.titleY(false)),
+                    sectionType, Colors.TEXT_PRIMARY, 700);
         }
-        if (n2 > 0) {
-            text(c, "市场 · " + n2, CONTENT_LEFT, secType.baseline(marketTitleY),
-                    secType, Colors.TEXT_PRIMARY, 700);
-            for (int i = 0; i < n2; i++) {
-                int index = n1 + i;
-                boolean focus = searchResultsMode && searchFocus == index;
-                float y = marketRowBase + (i / 6) * GameCatalog.ROW_H - (focus ? FOCUS_LIFT : 0f);
-                drawUnifiedCardAt(c, searchMarketMatches.get(i), searchCardX(index), y, focus);
-            }
+        if (!searchMarketMatches.isEmpty()) {
+            text(c, "市场 · " + searchMarketMatches.size(), CONTENT_LEFT, sectionType.baseline(layout.titleY(true)),
+                    sectionType, Colors.TEXT_PRIMARY, 700);
         }
+        for (int i = 0; i < searchTotalResults(); i++) {
+            float top = layout.y(i);
+            if (top + GameCatalog.ROW_H < SearchResults.VIEW_TOP + searchResultsScroll) continue;
+            if (top > SearchResults.VIEW_BOTTOM + searchResultsScroll) break;
+            boolean focused = searchFocus == i;
+            drawUnifiedCardAt(c, searchResultId(i), layout.x(i), top - (focused ? FOCUS_LIFT : 0f), focused);
+        }
+        c.restoreToCount(saved);
         UiTokens.TypeToken hintType = UiTokens.Type.TV_BODY_S;
-        textCenteredAt(c, "方向键 移动焦点 · Enter 打开详情 · Back 返回搜索", W / 2f,
-                hintType.baseline(806f * BOARD_TO_DESIGN), hintType, Colors.TEXT_MUTED, 400);
+        String position = (searchFocus + 1) + "/" + searchTotalResults();
+        textCenteredAt(c, position + " · 方向键/滚轮 浏览全部结果 · 确认查看详情 · 返回修改搜索", W / 2f,
+                hintType.baseline(990f * BOARD_TO_DESIGN), hintType, Colors.TEXT_MUTED, 400);
     }
+
+
 
     private void drawSearchEmpty(Canvas c) {
         float cx = W / 2f;
@@ -2477,6 +2577,9 @@ public final class ArcadeView extends View {
     /** restoreScroll=false 用于卸载后：保留 removeGame 已对齐到前一个应用的画面位置。 */
     private void closeDetailPage(boolean restoreScroll) {
         detailOpen = false;
+        if (detailFromSearch) {
+            searchOpen = true; searchResultsMode = true; detailFromSearch = false;
+        }
         detailGameId = null;
         detailRemoveConfirm = false;
         hallRefresh();
@@ -2720,7 +2823,7 @@ public final class ArcadeView extends View {
 
     private boolean handleDetailKeyDown(int keyCode, KeyEvent event) {
         boolean repeat = event != null && event.getRepeatCount() > 0;
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
             if (!repeat) closeDetailPage();
             return true;
         }
@@ -3403,6 +3506,7 @@ public final class ArcadeView extends View {
 
     /** ④: 手柄插拔后立刻重算显隐，暂停面板里的开关文案同步刷新。 */
     public void onGamepadChanged() {
+        hallDirty = true;
         gamepadPresent = hasPhysicalGamepad();
         syncPadState();
         invalidate();
@@ -3484,6 +3588,10 @@ public final class ArcadeView extends View {
             invalidate();
             return true;
         }
+        if (managingApps && hall.tab() == HallModel.TAB_MINE) {
+            managingApps = false; updatesOnly = false;
+            hallRefresh(); menuScroll = 0f; hallFocus.focusDiscovery(); invalidate(); return true;
+        }
         hallExit.open();
         invalidate();
         return true;
@@ -3552,6 +3660,7 @@ public final class ArcadeView extends View {
      * 单测可覆盖；本方法只按判定结果分派，每个分支都 invalidate() 并 return true。
      */
     public boolean handleBack() {
+        if (discovery.visible()) { closeDiscovery(); return true; }
         /* v0.3.0.1：扫码浮层是最高一层，返回键先收它，不与游戏内其他弹窗抢焦点。
          * v0.3.0.4：只隐藏浮层，服务与手机连接保持不变，手机继续当手柄。
          * v0.3.0.5：手机来源的返回键不归浮层管——它是通用手柄的 BACK，照常打游戏出暂停面板。 */
@@ -3633,6 +3742,7 @@ public final class ArcadeView extends View {
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(keyCode,event);
         if(hallExit.isVisible()){handleHallExitKey(keyCode,event);return true;}
         if(cardMenu.visible()){handleCardMenuKey(keyCode,event);return true;}
+        if(discovery.visible())return handleDiscoveryKey(keyCode,event);
         if(marketPickerOpen)return handleMarketPickerKey(keyCode,event);
         if(searchOpen)return handleSearchKeyDown(keyCode,event);
         if(detailOpen)return handleDetailKeyDown(keyCode,event);
@@ -3824,6 +3934,8 @@ public final class ArcadeView extends View {
     }
 
     private boolean dispatchAction(int action,long now) {
+        if (inMenu() && searchOpen) return handleSearchKeyDown(action, null);
+        if (inMenu() && detailOpen) return handleDetailKeyDown(action, null);
         /* v0.3.0.5：手机来源直通——暂停面板不许把手机按键吞成面板操作。 */
         if(pauseDialog.visible()&&!phonePadDispatching)return handlePauseAction(action,now);
         if(action==KeyEvent.KEYCODE_BACK)return handleBack();
@@ -3861,6 +3973,7 @@ public final class ArcadeView extends View {
     /** 当前最上层可交互模型：扫码浮层 → 退出/卡片/介绍卡 → 暂停面板 → 大厅/设置。 */
     private FocusModel activeFocusModel() {
         if (phonePadDialog.visible()) return phonePadFocus;
+        if (discovery.visible()) return discovery;
         if (hallExit.isVisible()) return hallExitFocus;
         if (cardMenu.visible()) return cardMenuFocus;
         if (pauseDialog.visible()) return pauseFocus;
@@ -4057,7 +4170,11 @@ public final class ArcadeView extends View {
 
     /** 把当前源的布局写进 HallModel，并同步「可玩清单」（§14.1 / §14.10 / §14.12）。 */
     private String[] applyMarketPlan() {
-        java.util.List<MarketLayout.Entry> all = marketEntries();
+        java.util.List<MarketLayout.Entry> all = new java.util.ArrayList<>();
+        int available = currentDeviceBits(); boolean phone = currentPhonePad();
+        for (MarketLayout.Entry entry : marketEntries()) {
+            if (discoveryMatches(entry.id, true, available, phone)) all.add(entry);
+        }
         MarketLayout.Plan plan;
         MarketLayout.Tab[] tabs = currentSourceTabs();
         if (marketSourceId == null || MarketLayout.ALL.equals(marketSourceId)) {
@@ -4113,8 +4230,24 @@ public final class ArcadeView extends View {
         ensureSourcesFresh();
         /* v0.5.5.3：顶栏音乐条槽位随播放队列有无同步（无队列时焦点跳过该槽位）。 */
         hall.setMusicSlot(MusicHub.snapshot(getContext()).hasQueue);
-        hall.setMineIds(hallMineIds());
+        String selectedId = hall.selectedId();
+        String[] installed = hallMineIds();
+        java.util.List<String> visible = new java.util.ArrayList<>();
+        int available = currentDeviceBits(); boolean phone = currentPhonePad();
+        for (String id : installed) {
+            if (updatesOnly && managingApps && !isUpdatableEntry(id)) continue;
+            if (discoveryMatches(id, false, available, phone)) visible.add(id);
+        }
+        if (managingApps) java.util.Collections.sort(visible, (a, b) -> Boolean.compare(isUpdatableEntry(b), isUpdatableEntry(a)));
+        hall.setManaging(managingApps);
+        hall.setRecentIds(recentPlays.visible(visible));
+        hall.setMineIds(visible.toArray(new String[0]));
         applyMarketPlan();
+        if (selectedId != null && !selectedId.equals(hall.selectedId())) {
+            String[] shown = hall.ids();
+            for (int i = 0; i < shown.length; i++) if (selectedId.equals(shown[i])) { hall.setCardIndex(i); break; }
+        }
+        if (searchOpen) searchRefreshMatches();
         int count=hall.cardCount();
         if(count==0)hall.setCardIndex(0);
         else if(hall.cardIndex()>=count)hall.setCardIndex(count-1);
@@ -4140,6 +4273,8 @@ public final class ArcadeView extends View {
     }
 
     private void startSelected() {
+        if (discovery.visible()) { discovery.activate(discovery.focus()); return; }
+        if (hallFocus.discoveryFocused()) { openDiscovery(); return; }
         if(searchOpen || detailOpen)return;
         if(marketPickerOpen){applyMarketSource(marketSourceIds().get(marketPickerIndex));return;}
         if(intro.visible()){handleIntroAction();return;}
@@ -4169,7 +4304,8 @@ public final class ArcadeView extends View {
         if(id==null||id.isEmpty())return;
         /* FR-62 应用详情入口：只作用于已下载应用；未安装统一走小应用详情卡（反馈 4）。 */
         if(isInstalledEntry(id)){
-            if(DetailPage.opensDetailForInstalled(detailAppEntryMode(), isUpdatableEntry(id))){
+            if((managingApps && hall.tab() == HallModel.TAB_MINE)
+                    || DetailPage.opensDetailForInstalled(detailAppEntryMode(), isUpdatableEntry(id))){
                 openDetailPage(id);
             }else{
                 startGame(id);
@@ -4187,6 +4323,7 @@ public final class ArcadeView extends View {
     }
 
     private void startGame(String id) {
+        searchOpen = false; detailFromSearch = false;
         resetController();screen=id;
         if(!WebGameModule.isWeb(screen)&&NesGameModule.isNes(screen)){
             /* A5.2: 只有文件落盘且体积与索引一致才启动；否则先下载，卡片自己显示进度。 */
@@ -4197,7 +4334,7 @@ public final class ArcadeView extends View {
                 hallWarning=nes.message();
                 screen=MENU;menuScroll=0f;
                 invalidate();
-            }
+            } else recordSuccessfulLaunch(id);
         }
         else if(WebGameModule.isWeb(screen)){
             /* v0.4.0.3: 4 款网页应用 —— 小恐龙 / GamesOnTV / Surf / 节奏接物·TV（内置离线 H5，页面在 assets 内）。
@@ -4206,7 +4343,7 @@ public final class ArcadeView extends View {
             if(!WebGameModule.openEmbedded(getContext(),screen)
                     &&!WebGameModule.openExternal(getContext(),screen)){
                 hallWarning=WebGameModule.title(screen)+"启动失败，请重试";
-            }
+            } else recordSuccessfulLaunch(id);
             screen=MENU;
         }
         else if(dexRuntime.isApp(screen)){
@@ -4218,6 +4355,7 @@ public final class ArcadeView extends View {
                 screen=MENU;menuScroll=0f;hall.setTabFocused(false);
             }else{
                 /* 新版首次加载失败会自动回滚到上一版并继续启动，这里把回滚结果提示出来。 */
+                recordSuccessfulLaunch(id);
                 String notice=dexRuntime.takeNotice(screen);
                 if(!notice.isEmpty())hallWarning=notice;
             }
@@ -4313,7 +4451,7 @@ public final class ArcadeView extends View {
          * 否则焦点在 tab 上、画面还停在下面几栏，看不见自己选到哪儿。
          */
         if(hall.tabFocused() || hall.sourceButtonFocused()){ menuScroll=0f; return; }
-        if(hall.liveButtonFocused()){ menuScroll=0f; return; }
+        if(hall.liveButtonFocused() || hallFocus.discoveryFocused()){ menuScroll=0f; return; }
         /* v0.4.2：设置模块是固定 1080p 设计稿布局，整页不滚动。 */
         if(hall.tab()==HallModel.TAB_SETTINGS){ menuScroll=0f; return; }
         float top=hall.cardY(hall.cardIndex());
@@ -4336,7 +4474,7 @@ public final class ArcadeView extends View {
         if(hallExit.isVisible())return true;
         if(musicPanel.visible())return true;
         if(cardMenu.visible())return true;
-        if(marketPickerOpen)return true;
+        if(discovery.visible() || marketPickerOpen)return true;
         if(searchOpen || detailOpen)return true;
         /* v0.2.5.4: 手柄 A 抬起 —— 没触发长按才算"单击进入游戏"，长按已经弹过卡片详情。 */
         if(inMenu()&&key==KeyEvent.KEYCODE_BUTTON_A&&cardHoldArmed&&!cardHoldTouch){
@@ -4384,6 +4522,7 @@ public final class ArcadeView extends View {
             if(action==MotionEvent.ACTION_SCROLL){
                 if(inMenu()){
                     float dy=-event.getAxisValue(MotionEvent.AXIS_VSCROLL)*70f;
+                    if (searchOpen) { if (searchResultsMode) scrollSearch(dy); return true; }
                     FocusModel model=activeFocusModel();
                     if(model!=null)inputRouter.route(
                             InputEvent.scroll(dy,DeviceProfile.MOUSE,SystemClock.uptimeMillis()),model);
@@ -4452,6 +4591,16 @@ public final class ArcadeView extends View {
                 DeviceProfile.MOUSE,x,y,now);
         /* v0.3.0.1：扫码浮层只做展示，悬停不穿透到下面。 */
         if(phonePadDialog.visible()){updatePointerIcon(false);return true;}
+        if (searchOpen) {
+            int hit = searchHit(x, y);
+            if (hit >= 0) { searchFocus = hit; invalidate(); }
+            updatePointerIcon(hit >= 0); return true;
+        }
+        if (discovery.visible()) {
+            int hit = discovery.hit(x, y);
+            if (hit >= 0) discovery.focus(hit);
+            updatePointerIcon(hit >= 0); return true;
+        }
         if(marketPickerOpen)return handleMarketPickerHover(x,y);
         if(hallExit.isVisible()){
             int hit=hallExitFocus.hit(x,y);
@@ -4501,6 +4650,7 @@ public final class ArcadeView extends View {
         if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
         if(musicPanel.visible()){handleMusicPanelTouch(event,x,y);return true;}
         if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
+        if(discovery.visible()){handleDiscoveryTouch(event,x,y);return true;}
         if(searchOpen)return handleSearchTouch(event,x,y);
         if(detailOpen)return handleDetailTouch(event,x,y);
         if(pauseDialog.visible()){handlePauseTouch(event,x,y);return true;}
@@ -4693,7 +4843,7 @@ public final class ArcadeView extends View {
     private void openCardMenu() {
         if (intro.visible() || hallExit.isVisible() || searchOpen || detailOpen || pauseDialog.visible()) return;
         if (hall.tab() == HallModel.TAB_SETTINGS) return;
-        if (hall.tabFocused() || hall.sourceButtonFocused() || hall.liveButtonFocused()) return;
+        if (hall.tabFocused() || hall.sourceButtonFocused() || hall.liveButtonFocused() || hallFocus.discoveryFocused()) return;
         String id = hall.selectedId();
         if (id == null || id.isEmpty()) return;
         openDetailPage(id);
@@ -4777,6 +4927,10 @@ public final class ArcadeView extends View {
             removed = true;
         } else {
             hallWarning = "移除失败 " + name + "：本机 ROM 没有删掉";
+        }
+        if (removed) {
+            recentPlays.remove(id);
+            prefs.edit().putString("recent_plays_v1", recentPlays.persist()).apply();
         }
         hallRefresh();
         /* 0.5.2.8 反馈 1：卸载后「我的」列表少一项，焦点与画面都对准被卸载项的前一个应用，
@@ -4964,6 +5118,9 @@ public final class ArcadeView extends View {
      * 其他屏走通用手柄链路；全程不做"浮层先吃键"这类自定义处理。
      */
     private boolean handlePhonePadKeyDown(int keyCode, KeyEvent event) {
+        if (inMenu() && searchOpen) return handleSearchKeyDown(keyCode, event);
+        if (inMenu() && detailOpen) return handleDetailKeyDown(keyCode, event);
+        if (discovery.visible()) return handleDiscoveryKey(keyCode, event);
         phonePadDispatching = true;
         try {
             if (NesGameModule.isNes(screen)) return nesKeyDown(keyCode, event);
@@ -4975,6 +5132,7 @@ public final class ArcadeView extends View {
 
     /** v0.3.0.5：手机按键抬起——与按下同一套语义，同样不被浮层 / 弹窗拦截。 */
     private boolean handlePhonePadKeyUp(int keyCode, KeyEvent event) {
+        if (inMenu() && (searchOpen || detailOpen || discovery.visible())) return true;
         phonePadDispatching = true;
         try {
             if (NesGameModule.isNes(screen)) return nesKeyUp(keyCode, event);

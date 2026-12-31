@@ -97,6 +97,43 @@ public final class Keymap {
         return r.remote.get(keyCode);
     }
 
+    /** Discovery uses the same resolved bindings as runtime, including key conflicts and reserved keys. */
+    public static boolean supportsActions(InputSpec spec, String device) {
+        if (spec == null) return false;
+        Resolved bindings = resolved(spec);
+        Map<Integer, String> keys = DeviceProfile.GAMEPAD.equals(device) ? bindings.gamepad
+                : DeviceProfile.KEYBOARD.equals(device) ? bindings.keyboard : bindings.remote;
+        return coversActions(spec, keys.values());
+    }
+
+    /** A phone/virtual pad can expose only its declared buttons, even when more physical bindings exist. */
+    public static boolean supportsPadActions(InputSpec spec) {
+        if (spec == null || !spec.padAuto() || spec.buttons().isEmpty()) return false;
+        java.util.Set<String> reachable = new java.util.HashSet<>();
+        for (String button : spec.buttons()) {
+            if ("dpad".equals(button)) {
+                for (String direction : new String[]{"dpad_up", "dpad_down", "dpad_left", "dpad_right"}) {
+                    reachable.add(tokenFor(spec, keyCode(direction), true));
+                }
+            } else {
+                String name = "back".equals(button) ? "back" : "button_" + button;
+                reachable.add(tokenFor(spec, keyCode(name), true));
+            }
+        }
+        return coversActions(spec, reachable);
+    }
+
+    private static boolean coversActions(InputSpec spec, java.util.Collection<String> reachable) {
+        boolean buttonPath = false;
+        for (String action : spec.actions()) {
+            if (InputActions.isPointer(action)) continue;
+            if (InputActions.CANCEL.equals(action) || InputActions.PAUSE.equals(action) || InputActions.MENU.equals(action)) continue;
+            if (!reachable.contains(action)) return false;
+            buttonPath = true;
+        }
+        return buttonPath;
+    }
+
     /** 把语义 token 翻回旧 {@code GameModule} 能识别的代表键码（兼容适配器）。 */
     public static int legacyCode(InputSpec spec, String token) {
         if (token == null) return ArcadeInput.NONE;
