@@ -38,6 +38,8 @@ import tv.wanban.service.market.IndexRequests;
 import tv.wanban.service.market.MarketSources;
 import tv.wanban.service.market.MiniJson;
 import tv.wanban.service.market.SourceIndex;
+import tv.wanban.service.market.ContentTasks;
+import tv.wanban.service.market.MarketRefresh;
 
 /**
  * C-01 §五 / E-07 §4: the mini-app market source.
@@ -78,6 +80,12 @@ public final class AppLibrary {
     private final tv.wanban.service.market.AppArtwork artwork;
     private final File marketDir;
     private final IndexRequests requests = new IndexRequests();
+    private final Map<String, IndexRequests> sourceRequests = new LinkedHashMap<>();
+    private final Map<String, SourceIndex> sourceIndexes = new LinkedHashMap<>();
+    private final Map<String, String> sourceTexts = new HashMap<>();
+    private final Set<String> remoteSources = new HashSet<>(), pendingChecks = new HashSet<>();
+    private final Map<String, String> checkErrors = new LinkedHashMap<>();
+    private java.util.List<MarketSources.Source> appSources = new ArrayList<>();
     private final File checkFile;
     private volatile MarketSources.Source source;
     private final Handler main;
@@ -108,6 +116,7 @@ public final class AppLibrary {
         volatile long lastPost;
         /** true = 已装旧版后的更新（失败不能动 active 目录）；false = 首次安装。 */
         volatile boolean updating;
+        volatile boolean verifying;
         SourceIndex.Item packaged;
     }
 
@@ -115,6 +124,8 @@ public final class AppLibrary {
         Context app = context.getApplicationContext();
         this.context = app == null ? context : app;
         this.filesDir = this.context.getFilesDir();
+        ContentTasks.shared.init(filesDir);
+        MarketRefresh.shared.init(filesDir);
         this.artwork = new tv.wanban.service.market.AppArtwork(this.context);
         this.marketDir = new File(filesDir, "market");
         this.checkFile = new File(marketDir, "check-result.json");
@@ -133,9 +144,17 @@ public final class AppLibrary {
             main.post(this::syncDefaultSource);
             return;
         }
-        MarketSources.Source next = MarketSources.load(context).appSource();
-        if (source == next || (source != null && next != null && source.id.equals(next.id)
-                && source.manifest.equals(next.manifest))) return;
+        MarketSources registry = MarketSources.load(context);
+        java.util.List<MarketSources.Source> enabled = new ArrayList<>();
+        for (MarketSources.Source s : registry.all()) if (s.enabled && !s.devOnly && s.isAppSource()) enabled.add(s);
+        boolean same = enabled.size() == appSources.size();
+        for (int i=0; same && i<enabled.size(); i++) same = enabled.get(i).id.equals(appSources.get(i).id)
+                && enabled.get(i).manifest.equals(appSources.get(i).manifest);
+        if (same) return;
+        MarketSources.Source next = registry.appSource();
+        for (IndexRequests gate : sourceRequests.values()) gate.cancel();
+        sourceRequests.clear(); sourceIndexes.clear(); sourceTexts.clear(); remoteSources.clear();
+        pendingChecks.clear(); checkErrors.clear(); appSources = enabled;
         requests.cancel();
         source = next;
         checking = false;
@@ -148,7 +167,7 @@ public final class AppLibrary {
         entries.clear();
         GameCatalog.invalidate();
         refresh();
-        if (next != null) loadIndex(next, false);
+        for (MarketSources.Source s : appSources) loadIndex(s, false);
     }
 
     private void removeStaleEntries(Set<String> keep) {
@@ -160,31 +179,41 @@ public final class AppLibrary {
     }
 
     private void loadIndex(MarketSources.Source src, boolean manual) {
-        IndexRequests.Request request = requests.begin(src.id, src.manifest, new File(marketDir, src.id + ".json"));
+        IndexRequests gate = sourceGate(src.id);
+        IndexRequests.Request request = gate.begin(src.id, src.manifest, new File(marketDir, src.id + ".json"));
         pool.execute(() -> {
             String cached = src.isRemote() ? readText(request.cache) : null;
-            if (cached != null && lastIndexText.isEmpty()) {
+            if (cached != null) {
                 SourceIndex index = parseIndex(cached, request.id);
                 if (index != null) main.post(() -> {
-                    if (requests.accepts(request)) applyIndex(index, cached, true);
+                    if (gate.accepts(request)) applySource(src, index, cached, true);
                 });
             }
-            if (!requests.accepts(request)) return;
+            if (!gate.accepts(request)) return;
             String text = src.isAsset() ? readAsset(src.assetPath()) : httpGetText(request.manifest);
             SourceIndex index = parseIndex(text, request.id);
             String error = text == null ? "网络不可用" : index == null ? "市场清单无效" : "";
             if (index != null && src.isRemote() && !text.equals(cached)) {
                 try {
-                    if (!requests.save(request, text)) error = "市场缓存保存失败";
+                    if (!gate.save(request, text)) error = "市场缓存保存失败";
                 } catch (IOException failure) {
                     error = "市场缓存保存失败";
                 }
             }
             final String result = error;
             main.post(() -> {
-                if (!requests.accepts(request)) return;
-                if (index != null) applyIndex(index, text, false);
-                if (manual) completeCheck(result);
+                if (!gate.accepts(request)) return;
+                if (index != null) applySource(src, index, text, false);
+                MarketRefresh.shared.complete(src.id, src.name, result, index == null ? java.util.Collections.emptyList() : indexIds(index));
+                if (manual) {
+                    pendingChecks.remove(src.id); checkErrors.put(src.id, result);
+                    if (pendingChecks.isEmpty()) {
+                        String failure = "";
+                        for (Map.Entry<String,String> e : checkErrors.entrySet()) if (!e.getValue().isEmpty()) failure += e.getKey()+"："+e.getValue()+" ";
+                        completeCheck(failure.trim());
+                    }
+                }
+                refresh();
                 if (!result.isEmpty() && (manual || text != null)) {
                     android.widget.Toast.makeText(context, "市场刷新失败：" + result,
                             android.widget.Toast.LENGTH_SHORT).show();
@@ -194,6 +223,10 @@ public final class AppLibrary {
     }
 
     public void setTarget(View view) { this.target = view; }
+    private IndexRequests sourceGate(String id) {
+        IndexRequests gate=sourceRequests.get(id);
+        if(gate==null){gate=new IndexRequests();sourceRequests.put(id,gate);}return gate;
+    }
 
     /** 大厅与 AppLibrary 共用同一个图片缓存实例，避免双份内存缓存与重复下载。 */
     public tv.wanban.service.market.AppArtwork artwork() { return artwork; }
@@ -205,6 +238,15 @@ public final class AppLibrary {
     }
 
     public SourceIndex.Item item(String id) { return id == null ? null : entries.get(id); }
+
+    public String[] sourcesOf(String id) {
+        java.util.List<String> out = new ArrayList<>();
+        for (MarketSources.Source s : appSources) {
+            SourceIndex index = sourceIndexes.get(s.id);
+            if (index != null) for (SourceIndex.Item it : index.items) if (id.equals(it.id)) { out.add(s.id); break; }
+        }
+        return out.toArray(new String[0]);
+    }
 
     /** 本机已安装包内 manifest 对应的条目；未安装或解析失败为 null。 */
     public SourceIndex.Item localItem(String id) { return id == null ? null : localItems.get(id); }
@@ -309,10 +351,11 @@ public final class AppLibrary {
     }
 
     private void startInstall(final SourceIndex.Item item) {
+        if (!ContentTasks.shared.acquire(item.id, item.sourceId, item.version)) return;
         errors.remove(item.id);
         final Job job = new Job();
         job.updating = installedVersion(item.id) != null;
-        jobs.put(item.id, job);
+        if (jobs.putIfAbsent(item.id, job) != null) return;
         pool.execute(new Runnable() {
             @Override public void run() { runInstall(item.id, item, job); }
         });
@@ -321,7 +364,7 @@ public final class AppLibrary {
 
     public boolean cancel(String id) {
         Job job = jobs.get(id);
-        if (job == null) return false;
+        if (job == null || job.verifying) return false;
         job.cancelled = true;
         refresh();
         return true;
@@ -331,7 +374,7 @@ public final class AppLibrary {
     public boolean remove(String id) {
         if (id == null) return false;
         Job job = jobs.get(id);
-        if (job != null) job.cancelled = true;
+        if (job != null) return false;
         errors.remove(id);
         records.remove(id);
         localItems.remove(id);
@@ -340,6 +383,7 @@ public final class AppLibrary {
         GameCatalog.invalidate();
         boolean deleted = DexInstaller.deleteApp(filesDir, id);
         AppDataStore.clear(context, id);
+        ContentTasks.shared.forget(id);
         refresh();
         return deleted;
     }
@@ -351,15 +395,25 @@ public final class AppLibrary {
      * 返回 false 表示正在检查或没有可用源。
      */
     public boolean checkForUpdates() {
-        if (checking || source == null) return false;
+        if (checking || appSources.isEmpty()) return false;
         if (Looper.myLooper() != Looper.getMainLooper()) {
             return main.post(this::checkForUpdates);
         }
         checking = true;
         lastCheckError = "";
         refresh();
-        loadIndex(source, true);
+        pendingChecks.clear(); checkErrors.clear();
+        for (MarketSources.Source s : appSources) pendingChecks.add(s.id);
+        for (MarketSources.Source s : appSources) loadIndex(s, true);
         return true;
+    }
+
+    public boolean retrySource(String id) {
+        if (checking) return false;
+        for (MarketSources.Source s : appSources) if (s.id.equals(id)) {
+            checking=true; pendingChecks.add(id); checkErrors.clear(); loadIndex(s,true); return true;
+        }
+        return false;
     }
 
     private void completeCheck(String error) {
@@ -515,6 +569,9 @@ public final class AppLibrary {
             } else if (!ok) {
                 error = last == null || last.getMessage() == null ? "下载失败" : last.getMessage();
             } else {
+                job.verifying = true;
+                ContentTasks.shared.update(item.id, ContentTasks.VERIFYING, 100, "");
+                refresh();
                 DexInstaller.install(part, item, filesDir);
                 installed = true;
                 job.packaged = DexInstaller.installedItem(filesDir, item.id, item.version);
@@ -543,6 +600,10 @@ public final class AppLibrary {
                     GameRegistry.get().remove(slot);
                     GameCatalog.invalidate();
                 }
+                boolean ready = done && !job.cancelled && item.version.equals(installedVersion(slot))
+                        && DexInstaller.isInstalled(filesDir,slot,item.version);
+                ContentTasks.shared.update(slot, job.cancelled ? ContentTasks.CANCELLED : ready ? ContentTasks.READY : ContentTasks.FAILED,
+                        ready ? 100 : 0, error(slot));
                 refresh();
             }
         });
@@ -609,6 +670,7 @@ public final class AppLibrary {
                     int shown = (int) Math.min(99L, done * 100L / total);
                     if (shown != job.percent) {
                         job.percent = shown;
+                        ContentTasks.shared.update(jobId(job), ContentTasks.DOWNLOADING, shown, "");
                         long now = SystemClock.uptimeMillis();
                         if (now - job.lastPost >= 200) {
                             job.lastPost = now;
@@ -646,6 +708,31 @@ public final class AppLibrary {
 
     /* ---------------- index refresh ---------------- */
 
+    private String jobId(Job job) {
+        for (Map.Entry<String,Job> e : jobs.entrySet()) if (e.getValue()==job) return e.getKey();
+        return "";
+    }
+
+    private static java.util.List<String> indexIds(SourceIndex index) {
+        java.util.List<String> ids=new ArrayList<>();
+        for(SourceIndex.Item it:index.items) if(it.apiVersion<=SourceIndex.HOST_SDK_VERSION)ids.add(it.id);
+        return ids;
+    }
+
+    private void applySource(MarketSources.Source src, SourceIndex index, String text, boolean cache) {
+        if (cache && remoteSources.contains(src.id)) return;
+        if (cache) MarketRefresh.shared.baseline(src.id,indexIds(index));
+        if (!cache) remoteSources.add(src.id);
+        if (text.equals(sourceTexts.get(src.id))) return;
+        sourceIndexes.put(src.id,index); sourceTexts.put(src.id,text);
+        java.util.List<SourceIndex.Item> merged = new ArrayList<>(); Set<String> seen=new HashSet<>();
+        for(MarketSources.Source s:appSources) {
+            SourceIndex part=sourceIndexes.get(s.id);
+            if(part!=null)for(SourceIndex.Item it:part.items)if(seen.add(it.id))merged.add(it);
+        }
+        applyItems(merged);
+    }
+
     /** 后台线程：只解析 JSON，不碰大厅注册表与界面状态。 */
     private SourceIndex parseIndex(String text, String sourceId) {
         if (text == null || text.trim().isEmpty()) return null;
@@ -669,8 +756,12 @@ public final class AppLibrary {
         for (String warning : index.warnings) Log.w(TAG, "index: " + warning);
         lastIndexText = text;
         if (!fromCache) lastRemoteText = text;
+        applyItems(index.items);
+    }
+
+    private void applyItems(java.util.List<SourceIndex.Item> items) {
         Map<String, SourceIndex.Item> next = new LinkedHashMap<String, SourceIndex.Item>();
-        for (SourceIndex.Item item : index.items) {
+        for (SourceIndex.Item item : items) {
             if (item.apiVersion > SourceIndex.HOST_SDK_VERSION) continue;
             SourceIndex.Item old = entries.get(item.id);
             if (old != null && compareVersion(old.version, item.version) > 0) {

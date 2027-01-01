@@ -168,7 +168,21 @@ public final class NesGameModule implements GameModule {
      * Binds this module to a hall card. Built-in ids keep using the asset ROM;
      * whitelist ids point at the downloaded file under files/nes/rom/dl.
      */
+    private String sessionId;
+    private boolean sessionSaved;
+    private File sessionRomFile;
+    private long sessionRomLength, sessionRomModified;
+    public boolean hasSavedSession(String id) {
+        return sessionSaved && savedSessionValid(id, sessionId, stateFile, sessionRomFile, sessionRomLength, sessionRomModified);
+    }
+    public static boolean savedSessionValid(String id, String sessionId, File state, File rom, long length, long modified) {
+        return id != null && id.equals(sessionId) && state != null && state.isFile() && state.length() > 0
+                && (rom == null || rom.isFile() && rom.length() == length && rom.lastModified() == modified);
+    }
+
     public void setRom(String screen) {
+        sessionSaved = false;
+        sessionId = screen;
         /* 核心侧连发键来自分发声明 input.turbo.core（按按键名映射到 NES 位），宿主不识别游戏类型。 */
         autofireBits = 0;
         tv.wanban.sdk.GameMetadata meta = tv.wanban.sdk.GameRegistry.get().find(screen);
@@ -562,7 +576,12 @@ public final class NesGameModule implements GameModule {
     /**
      * v0.2.5.1: 暂停面板「返回大厅·重新」用 —— 先丢弃存档再退出，下次进游戏从标题画面开始。
      */
+    public void discardSavedSession(String id) {
+        if (id != null && id.equals(sessionId)) discardState();
+    }
+
     public void discardState() {
+        sessionSaved = false;
         clearState();
         stateFile = null;
     }
@@ -588,6 +607,10 @@ public final class NesGameModule implements GameModule {
             FileOutputStream out = new FileOutputStream(stateFile);
             out.write(buffer, 0, written);
             out.close();
+            sessionSaved = true;
+            sessionRomFile = external;
+            sessionRomLength = external == null ? 0 : external.length();
+            sessionRomModified = external == null ? 0 : external.lastModified();
         } catch (Throwable ignored) { }
     }
 

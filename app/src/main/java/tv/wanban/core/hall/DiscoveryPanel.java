@@ -22,7 +22,7 @@ public final class DiscoveryPanel implements FocusModel {
     public void open(int filter, boolean managing, int installed, int updates, String devices) {
         this.filter = DiscoveryFilter.normalize(filter); this.managing = managing;
         this.installed = installed; this.updates = updates; this.devices = devices;
-        selected = this.filter; visible = true;
+        selected = Math.min(5,this.filter); visible = true;
     }
     public void close() { visible = false; }
     @Override public int count() { return 9; }
@@ -49,7 +49,7 @@ public final class DiscoveryPanel implements FocusModel {
         return row < count() ? row : -1;
     }
     public String label(int index) {
-        if (index < DiscoveryFilter.LABELS.length) return (index == filter ? "●  " : "    ") + DiscoveryFilter.LABELS[index];
+        if (index < 6) return (index == filter ? "●  " : "    ") + DiscoveryFilter.LABELS[index];
         if (index == MANAGE) return managing ? "返回我的应用" : "管理已安装 · " + installed;
         if (index == UPDATES) return "查看可更新 · " + updates;
         return "连接手机手柄";

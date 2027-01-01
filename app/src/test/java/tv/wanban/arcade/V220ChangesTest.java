@@ -79,23 +79,24 @@ public class V220ChangesTest {
         return new MarketLayout.Entry(id, "src", type, app);
     }
 
-    @Test public void allSourceSplitsIntoAppsAndGames() {
+    @Test public void allSourceSplitsAppsThenGameCategories() {
         List<MarketLayout.Entry> entries = new ArrayList<MarketLayout.Entry>();
         entries.add(e("app1", "app", true));
         entries.add(e("app2", "app", true));
         entries.add(e("game1", "game", false));
         entries.add(e("fc.contra", "ACT", false));
         MarketLayout.Plan plan = MarketLayout.buildAll(entries);
-        assertEquals("应用:2,游戏:2", MarketLayout.describe(plan));
+        assertEquals("应用:2,动作:1,未分类:1", MarketLayout.describe(plan));
         assertEquals("app1", plan.ids[0]);
-        assertEquals("game1", plan.ids[2]);
+        assertEquals("fc.contra", plan.ids[2]);
+        assertEquals("game1", plan.ids[3]);
     }
 
     @Test public void allSourceOmitsEmptySections() {
         List<MarketLayout.Entry> entries = new ArrayList<MarketLayout.Entry>();
         entries.add(e("game1", "game", false));
         MarketLayout.Plan plan = MarketLayout.buildAll(entries);
-        assertEquals("游戏:1", MarketLayout.describe(plan));
+        assertEquals("未分类:1", MarketLayout.describe(plan));
     }
 
     @Test public void singleFcSourceGroupsByChineseCategoryInFixedOrder() {

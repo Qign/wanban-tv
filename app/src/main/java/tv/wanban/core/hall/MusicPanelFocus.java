@@ -24,6 +24,7 @@ public final class MusicPanelFocus implements FocusModel {
         void changed();
 
         default void activateSource(int index) { }
+        default void activateTrack(int index) { }
         default void manageMusicSources() { }
     }
 
@@ -55,7 +56,8 @@ public final class MusicPanelFocus implements FocusModel {
     }
 
     @Override public boolean activate(int index) {
-        if (!panel.visible() || index < 0 || index >= panel.count()) return false;
+        if(!panel.visible()||index<0||index>panel.count())return false;
+        if(index==panel.count())return back();
         if (index == panel.sourceButtonIndex()) { panel.showSources(); host.changed(); return true; }
         if (index == panel.manageButtonIndex()) { host.manageMusicSources(); return true; }
         int playlistCount = panel.rowCount();
@@ -64,6 +66,7 @@ public final class MusicPanelFocus implements FocusModel {
             int target = panel.activatePlaylist();
             if (target < 0) return false;
             if (panel.sourcesVisible()) host.activateSource(target);
+            else if(panel.tracksVisible())host.activateTrack(target);
             else host.activatePlaylist(target);
             host.changed();
             return true;
@@ -89,6 +92,8 @@ public final class MusicPanelFocus implements FocusModel {
         int action = panel.buttonAt(x, y);
         return action >= 0 ? panel.rowCount() + action : -1;
     }
+
+    @Override public boolean scroll(float dy){boolean changed=panel.scroll(dy);if(changed)host.changed();return changed;}
 
     @Override public boolean back() {
         if (!panel.visible()) return false;

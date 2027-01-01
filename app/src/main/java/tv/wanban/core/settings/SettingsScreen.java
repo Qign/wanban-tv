@@ -157,6 +157,18 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private String seenLayoutResult = "", seenLayoutError = "";
 
     /* 源管理页（v2 源管理）状态 */
+    private final tv.wanban.core.ui.CompanionSurface companion=new tv.wanban.core.ui.CompanionSurface();
+    private boolean adaptiveSurface,companionTv,companionFocus=true;
+    private float companionW=1280,companionH=720;
+    private boolean sourceDeleteOpen;
+    private int sourceDeleteFocus;
+    private SourceStore.Entry sourceDeleteEntry;
+    private int companionHeaderFocus=-1, selectedSourceIndex;
+    private static final int FORM_TAB=100020;
+    public void configureSurface(float w,float h,boolean television,boolean showFocus) {
+        adaptiveSurface=true;companionW=w;companionH=h;companionTv=television;companionFocus=showFocus;
+    }
+    public void surfacePointer(float x,float y){companion.pointer(x,y);}
     private int srcTab = 0; // 0 市场源 / 1 直播源 / 2 音乐源
     private List<SourceStore.Entry> srcEntries = new ArrayList<SourceStore.Entry>();
     private List<SourceStore.Entry> cachedSources = new ArrayList<SourceStore.Entry>();
@@ -215,6 +227,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public void enterHome() {
+        companionHeaderFocus=-1;
         screen = SettingsPage.SCREEN_HOME;
         category = SettingsPage.CATEGORY_GENERAL;
         focus = SettingsPage.CATEGORY_GENERAL;
@@ -246,6 +259,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private void closeAllPopups() {
+        sourceDeleteOpen=false;sourceDeleteEntry=null;
         appEntryPopupOpen = false;
         storagePopupOpen = false;
         if (themePopupOpen) {
@@ -262,12 +276,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private boolean anyPopupOpen() {
-        return appEntryPopupOpen || storagePopupOpen || themePopupOpen || notesPopupOpen || pluginPopupRow >= 0
+        return sourceDeleteOpen || appEntryPopupOpen || storagePopupOpen || themePopupOpen || notesPopupOpen || pluginPopupRow >= 0
                 || srcAddOpen || srcQrOpen || phoneHubOpen;
     }
 
     /** 返回键：先收弹窗 → 详情页回设置主页 → 主页交回大厅。 */
     public boolean handleBack() {
+        if(sourceDeleteOpen){sourceDeleteOpen=false;sourceDeleteEntry=null;view.invalidate();return true;}
         if (phoneHubOpen) {
             closePhoneHub();
             return true;
@@ -327,10 +342,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- FocusModel 桥接（弹窗打开时映射到弹窗项） ---------------- */
 
     public int itemCount() {
+        if(sourceDeleteOpen)return 2;
         if (phoneHubOpen) return 2;
         if (srcQrOpen) return 2;
         if (srcAddOpen) return srcAddKeyOpen ? SettingsPage.keyCount(srcAddKeyUrl) : SRC_ADD_ITEM_COUNT;
-        if (themePopupOpen) return Theme.ALL.length;
+        if (themePopupOpen) return Theme.ALL.length + 1;
         if (appEntryPopupOpen) return DetailPage.ENTRY_COUNT;
         if (storagePopupOpen) return 2;
         if (notesPopupOpen) return 1;
@@ -340,9 +356,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public int itemFocus() {
+        if(companionHeaderFocus>=0&&!anyPopupOpen()&&screen==SettingsPage.SCREEN_HOME)
+            return tv.wanban.core.ui.CompanionSurface.HEADER+companionHeaderFocus;
+        if(sourceDeleteOpen)return sourceDeleteFocus;
         if (phoneHubOpen) return phoneHubFocus;
         if (srcQrOpen) return srcQrFocus;
-        if (srcAddOpen) return srcAddKeyOpen ? srcAddKeyFocus : srcAddFocus;
+        if (srcAddOpen) return srcAddKeyOpen ? srcAddKeyFocus
+                :adaptiveSurface&&companionTv&&srcAddFocus==SRC_ADD_FOCUS_TABS?FORM_TAB+srcTab:srcAddFocus;
         if (themePopupOpen) return themePopupFocus;
         if (appEntryPopupOpen) return appEntryPopupFocus;
         if (storagePopupOpen) return storagePopupFocus;
@@ -352,6 +372,16 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean focusItem(int index) {
+        if(srcAddOpen&&!srcAddKeyOpen&&index>=FORM_TAB&&index<FORM_TAB+3){
+            srcTab=index-FORM_TAB;srcAddFocus=SRC_ADD_FOCUS_TABS;refreshSourceList();validateSrcAdd();view.invalidate();return true;
+        }
+        if(index>=tv.wanban.core.ui.CompanionSurface.HEADER&&index<tv.wanban.core.ui.CompanionSurface.HEADER+5
+                &&adaptiveSurface&&companionTv&&!anyPopupOpen()&&screen==SettingsPage.SCREEN_HOME){
+            companionHeaderFocus=index-tv.wanban.core.ui.CompanionSurface.HEADER;view.invalidate();return true;
+        }
+        companionHeaderFocus=-1;
+        if(index==tv.wanban.core.ui.CompanionSurface.BACK)return false;
+        if(sourceDeleteOpen){if(index<0||index>1)return false;sourceDeleteFocus=index;view.invalidate();return true;}
         if (phoneHubOpen) {
             if (index < 0 || index >= 2 || phoneHubFocus == index) return false;
             phoneHubFocus = index;
@@ -376,9 +406,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return true;
         }
         if (themePopupOpen) {
-            if (index < 0 || index >= Theme.ALL.length || themePopupFocus == index) return false;
+            if (index < 0 || index > Theme.ALL.length || themePopupFocus == index) return false;
             themePopupFocus = index;
-            Theme.ALL[index].apply();
+            if (index < Theme.ALL.length) Theme.ALL[index].apply();
+            else Theme.byId(themePopupOriginal).apply();
             view.invalidate();
             return true;
         }
@@ -425,6 +456,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean moveItem(int dx, int dy) {
+        if(companionHeaderFocus>=0&&!anyPopupOpen()&&screen==SettingsPage.SCREEN_HOME){
+            if(dy>0){companionHeaderFocus=-1;focus=category;}
+            else if(dx!=0)companionHeaderFocus=Math.max(0,Math.min(4,companionHeaderFocus+dx));
+            view.invalidate();return true;
+        }
+        if(sourceDeleteOpen){return focusItem(Math.max(0,Math.min(1,sourceDeleteFocus+(dx!=0?dx:dy))));}
+        if(adaptiveSurface&&notesPopupOpen){companion.scroll(dy*(companionTv?60:44));view.invalidate();return true;}
         if (phoneHubOpen) {
             if (dx != 0) focusItem(phoneHubFocus == 0 ? 1 : 0);
             return true;
@@ -437,7 +475,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (themePopupOpen) {
             if (dx == 0 && dy == 0) return true;
             int step = dx != 0 ? dx : dy;
-            int next = Math.max(0, Math.min(Theme.ALL.length - 1, themePopupFocus + step));
+            int next = Math.max(0, Math.min(Theme.ALL.length, themePopupFocus + step));
             return focusItem(next);
         }
         if (appEntryPopupOpen) {
@@ -488,6 +526,23 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean activateItem(int index) {
+        if(srcAddOpen&&!srcAddKeyOpen&&index>=FORM_TAB&&index<FORM_TAB+3){focusItem(index);return true;}
+        if(index>=tv.wanban.core.ui.CompanionSurface.HEADER&&index<tv.wanban.core.ui.CompanionSurface.HEADER+5
+                &&!anyPopupOpen()&&screen==SettingsPage.SCREEN_HOME){
+            companionHeaderFocus=-1;view.settingsNavigate(index-tv.wanban.core.ui.CompanionSurface.HEADER);return true;
+        }
+        if(index==tv.wanban.core.ui.CompanionSurface.BACK){if(!handleBack())view.settingsReturnHome();return true;}
+        if(sourceDeleteOpen){
+            sourceDeleteOpen=false;
+            if(index==1&&sourceDeleteEntry!=null){
+                SourceStore store=SourceStore.get(context);
+                SourceStore.Result result=store.remove(currentSourceType(),sourceDeleteEntry.id);
+                if(srcTab==2&&result.ok)MusicHub.removeSource(context,sourceDeleteEntry.id);
+                toast(result.message);refreshSourceList();
+                focus=SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
+            }
+            sourceDeleteEntry=null;view.invalidate();return true;
+        }
         if (phoneHubOpen) {
             if (index >= 0) phoneHubFocus = index;
             activatePhoneHub();
@@ -509,6 +564,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return true;
         }
         if (themePopupOpen) {
+            if (index == Theme.ALL.length) { view.toggleLightweightHall(); return true; }
             if (index >= 0 && index < Theme.ALL.length) themePopupFocus = index;
             commitThemePopup();
             return true;
@@ -543,9 +599,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public int hitItem(float x, float y) {
+        if(adaptiveSurface)return companion.hit(x,y);
         if (phoneHubOpen || srcQrOpen || srcAddOpen) return hitSrcPopup(x, y);
         if (themePopupOpen) {
-            for (int i = 0; i < Theme.ALL.length; i++) {
+            for (int i = 0; i <= Theme.ALL.length; i++) {
                 if (inBox(x, y, px(528f), px(360f + i * 100f), px(864f), px(88f))) return i;
             }
             return -1;
@@ -851,6 +908,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
     private boolean moveHome(int dy, int dx) {
         if (SettingsPage.isCategoryFocus(focus)) {
+            if(adaptiveSurface&&companionTv&&dy<0&&category==0){
+                companionHeaderFocus=2;view.invalidate();return true;
+            }
             /* 左栏按右键直接进入右侧第一行（修复 dy == 0 提前返回挡住右键的问题）。 */
             if (dx > 0) {
                 category = focus;
@@ -1093,6 +1153,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 }
             } else if (dy > 0) {
                 focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_ADD);
+            } else if(dy<0&&adaptiveSurface&&companionTv){
+                companionHeaderFocus=2;
             }
             view.invalidate();
             return true;
@@ -1100,7 +1162,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if (row == SettingsPage.SRC_ROW_ADD) {
             if (dx < 0) focus = category;
             else if (dx > 0) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
-            else if (dy > 0) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);
+            else if (dy > 0 && !srcEntries.isEmpty()) focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE);
             else if (dy < 0) focus = SettingsPage.focusOfRow(activeTabRow());
             view.invalidate();
             return true;
@@ -1173,14 +1235,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         }
         int delIdx = srcEntryIndexForDeleteRow(row);
         if (delIdx >= 0) {
-            SourceStore.Entry e = srcEntries.get(delIdx);
-            SourceStore.Result r = store.remove(currentSourceType(), e.id);
-            /* 删的若是当前歌单库所属音乐源：清空队列与歌单库；其它源不影响正在播放的内容。 */
-            if (srcTab == 2 && r.ok) MusicHub.removeSource(context, e.id);
-            toast(r.message);
-            refreshSourceList();
-            view.invalidate();
-            return;
+            sourceDeleteEntry=srcEntries.get(delIdx);sourceDeleteOpen=true;sourceDeleteFocus=0;
+            view.invalidate();return;
         }
         int idx = row - SettingsPage.SRC_ROW_SOURCE_BASE;
         if (idx < 0 || idx >= srcEntries.size()) return;
@@ -1191,7 +1247,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 return;
             }
             toast("正在载入「" + e.name + "」…");
-            MusicHub.playSource(context, e.url, e.id, e.name);
+            MusicHub.browseSource(context, e.url, e.id, e.name);
             return;
         }
         SourceStore.Result r = store.activateRow(currentSourceType(), e.id);
@@ -1203,7 +1259,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private void refreshSources() {
         if (srcTab == 2) {
             MusicHub.stop(context);
-            toast("已停止音乐播放");
+            toast("已停止播放");
             view.invalidate();
             return;
         }
@@ -1369,7 +1425,6 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
     private void openSrcQr() {
         srcAddKeyOpen = false;
-        srcAddOpen = false;
         srcQrOpen = true;
         srcQrFocus = 0;
         srcQrName = "";
@@ -1576,6 +1631,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
      * 2026-12-29：全部不画滚动条，超界只靠焦点跟随 + 底部自然露头提示。
      */
     public boolean scrollBy(float dy) {
+        if(adaptiveSurface){companion.scroll(dy);view.invalidate();return true;}
         if (screen == SettingsPage.SCREEN_HOME && !anyPopupOpen()) {
             if (category == SettingsPage.CATEGORY_SOURCES) {
                 ensureSrcRowVisible();
@@ -1667,6 +1723,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- 绘制 ---------------- */
 
     public void draw(Canvas c) {
+        if(adaptiveSurface){drawCompanion(c);return;}
         c.drawColor(UiTokens.Colors.BG_BASE);
         refreshSourceList();
         if (screen == SettingsPage.SCREEN_HOME) drawHome(c);
@@ -2206,6 +2263,64 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         }
     }
 
+    private String[] companionSettingRow(int row) {
+        String title, desc, value;
+        int valueColor = UiTokens.Colors.TEXT_SECONDARY;
+
+        if (category == SettingsPage.CATEGORY_PLUGINS) {
+            title = SettingsPage.pluginRowTitle(row);
+            desc = SettingsPage.pluginRowDesc(row);
+            PluginCenter pc = plugins;
+            if (row == SettingsPage.PLUGIN_ROW_PAD) {
+                String v = pc == null ? SettingsPage.PLUGIN_PAD_BUILTIN : SettingsPage.pluginPadValue(
+                        pc.isChecking(), pc.isDownloading(), pc.percent(), pc.currentVersion(),
+                        pc.latestVersion(), pc.lastError());
+                value = v.startsWith("插件 ") ? "手柄页 " + v.substring(3) : v;
+            } else if (row == SettingsPage.PLUGIN_ROW_LAYOUT) {
+                String v = pc == null ? SettingsPage.PLUGIN_PAD_BUILTIN : SettingsPage.pluginLayoutValue(
+                        pc.layoutIsChecking(), pc.layoutIsDownloading(), pc.layoutPercent(),
+                        pc.layoutVersion(), pc.layoutLatestVersion(), pc.layoutError());
+                value = v.startsWith("插件 ") ? "布局包 " + v.substring(3) : v;
+            } else {
+                value = SettingsPage.PLUGIN_SOON;
+                valueColor = UiTokens.Colors.TEXT_MUTED;
+            }
+        } else if (category == SettingsPage.CATEGORY_UPDATE) {
+            if (row == SettingsPage.UPDATE_ROW_VERSION) {
+                title = "版本更新";
+                desc = "当前版本 · 检测结果 · 更新通道";
+                value = BuildConfig.VERSION_NAME;
+            } else if (row == SettingsPage.UPDATE_ROW_AUTO) {
+                title = SettingsPage.TEXT_AUTO_TITLE;
+                desc = SettingsPage.TEXT_AUTO_HINT;
+                boolean on = center.autoCheck();
+                value = on ? "开启" : "关闭";
+                valueColor = on ? UiTokens.Colors.STATUS_SUCCESS : UiTokens.Colors.TEXT_SECONDARY;
+            } else {
+                title = SettingsPage.TEXT_PROXY_TITLE;
+                desc = SettingsPage.TEXT_PROXY_HINT;
+                value = view.settingsAcceleratorOptionText();
+            }
+        } else {
+            title = SettingsPage.title(row);
+            desc = SettingsPage.desc(row);
+            value = SettingsPage.homeValue(row, view.settingsSoundOn(), view.settingsKeyDebugOn(),
+                    view.settingsPadStick(), view.settingsPhonePadOn(), view.settingsPhonePadStatus(),
+                    view.settingsAppEntryMode(), Theme.byId(view.settingsThemeId()).label);
+            if ((row == SettingsPage.HOME_ROW_SOUND && view.settingsSoundOn())
+                    || (row == SettingsPage.HOME_ROW_KEY_DEBUG && view.settingsKeyDebugOn())) {
+                valueColor = UiTokens.Colors.STATUS_SUCCESS;
+            }
+            if (row == SettingsPage.HOME_ROW_STORAGE) {
+                long[] sizes = StorageCache.summary(context.getFilesDir());
+                storageSizes = sizes;
+                value = StorageCache.format(StorageCache.total(sizes));
+            }
+        }
+
+        return new String[]{title,desc,value};
+    }
+
     private void drawSettingRow(Canvas c, int row) {
         boolean focused = focus == SettingsPage.focusOfRow(row) && screen == SettingsPage.SCREEN_HOME && !anyPopupOpen();
         float top = rowTop(row) - homeScroll, h = currentRowHeight();
@@ -2541,7 +2656,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
     private void drawThemePopup(Canvas c) {
         drawOverlay(c);
-        float x = 480f, y = 220f, w = 960f, h = 640f;
+        float x = 480f, y = 220f, w = 960f, h = 740f;
         rect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BG_SURFACE, UiTokens.Shape.SHEET);
         strokeRect(c, px(x), px(y), px(x + w), px(y + h), UiTokens.Colors.BORDER_OUTLINE,
                 UiTokens.Shape.SHEET, px(1f));
@@ -2587,6 +2702,12 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                     px(528f + cw - 32f), px(cy + 28f), px(32f), px(TEXT_BODY),
                     UiTokens.Colors.TEXT_SECONDARY, false);
         }
+        boolean liteFocus = themePopupFocus == Theme.ALL.length;
+        rect(c, px(528), px(760), px(1392), px(848), UiTokens.Colors.BG_SURFACE_ALT, UiTokens.Shape.CARD);
+        if (liteFocus) strokeRect(c, px(528), px(760), px(1392), px(848), UiTokens.Colors.TEXT_PRIMARY,
+                UiTokens.Shape.CARD, px(3));
+        textInBox(c, "轻量模式    " + (view.lightweightHall() ? "已开启" : "已关闭"),
+                px(568), px(782), px(40), px(TEXT_ITEM), UiTokens.Colors.TEXT_PRIMARY, true);
         textInBox(c, SettingsPage.THEME_CONFIRM_HINT, px(528f), px(y + h - 62f), px(32f),
                 px(TEXT_BODY), UiTokens.Colors.TEXT_MUTED, false);
     }
@@ -2837,6 +2958,144 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         String latest = row == SettingsPage.PLUGIN_ROW_PAD ? plugins.latestVersion() : plugins.layoutLatestVersion();
         if (latest != null && !latest.isEmpty()) return "线上最新：v" + latest;
         return "尚未拉取线上版本，点击「检查更新」获取最新状态";
+    }
+
+
+    private void companionRow(int id,String title,String detail,String value,boolean enabled,boolean selected){
+        companion.row(id,title,detail,value,enabled,selected);
+    }
+    private String companionKey(){
+        if(sourceDeleteOpen)return "delete-source";
+        if(phoneHubOpen)return "phone-hub";
+        if(srcQrOpen)return "source-qr";
+        if(srcAddOpen)return srcAddKeyOpen?"keyboard-"+srcAddKeyUrl:"add-source";
+        if(themePopupOpen)return "themes";
+        if(appEntryPopupOpen)return "entry";
+        if(storagePopupOpen)return "storage";
+        if(notesPopupOpen)return "notes-"+notesIsNewVersion;
+        if(pluginPopupRow>=0)return "plugin-"+pluginPopupRow;
+        return "settings-"+screen+"-"+category+"-"+srcTab;
+    }
+    private void drawCompanion(Canvas c){
+        refreshSourceList();maybePluginToast();
+        if(companionTv&&srcAddOpen&&!srcAddKeyOpen&&!srcQrOpen){drawCompanionSourceForm(c);return;}
+        boolean popup=anyPopupOpen(),qr=phoneHubOpen||srcQrOpen;
+        boolean navigation=screen==SettingsPage.SCREEN_HOME&&!popup;
+        companion.begin(companionKey(),companionW,companionH,companionTv,navigation||qr);
+        String title="设置",subtitle=navigation?SettingsPage.categoryTitle(category):"";
+        if(navigation){
+            for(int i=0;i<SettingsPage.CATEGORY_COUNT;i++)companion.nav.add(new tv.wanban.core.ui.CompanionSurface.Row(i,SettingsPage.categoryTitle(i),"","",true,category==i));
+            if(category==SettingsPage.CATEGORY_SOURCES){
+                String summary=srcTab==1?"仅默认直播源生效，其他为备选":srcTab==2?"已配置的音乐源":"已启用源合并展示，选择源可切换启用与默认状态";
+                subtitle="源管理 · "+(srcTab==0?"市场源":srcTab==1?"直播源":"音乐源");
+                boolean removable=false;for(SourceStore.Entry entry:srcEntries)if(entry.deletable)removable=true;
+                companion.sourcePage(summary,removable);
+                for(int i=0;i<3;i++)companion.place(SettingsPage.focusOfRow(i),i==0?"市场源":i==1?"直播源":"音乐源",srcTab==i,companion.sourceTab(i));
+                companion.place(SettingsPage.focusOfRow(SettingsPage.SRC_ROW_ADD),"添加源",false,companion.sourceAction(0));
+                companion.place(SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH),srcTab==2?"停止播放":"刷新全部",false,companion.sourceAction(1));
+                int row=SettingsPage.rowOfFocus(focus),deleteIndex=srcEntryIndexForDeleteRow(row);
+                if(deleteIndex>=0)selectedSourceIndex=deleteIndex;
+                else if(row>=SettingsPage.SRC_ROW_SOURCE_BASE&&row<SettingsPage.SRC_ROW_SOURCE_BASE+srcEntries.size())selectedSourceIndex=row-SettingsPage.SRC_ROW_SOURCE_BASE;
+                selectedSourceIndex=Math.max(0,Math.min(Math.max(0,srcEntries.size()-1),selectedSourceIndex));
+                for(int i=0;i<srcEntries.size();i++){
+                    SourceStore.Entry e=srcEntries.get(i);
+                    String meta=tv.wanban.service.music.MusicPresets.isPreset(e.url)?"内置电台 · 分类歌单"
+                            :e.builtin?e.closable?"内置源 · 可关闭":"内置集成 · 随应用提供":e.url;
+                    String status=srcTab==2?SettingsPage.musicSourceStatus(e.enabled):srcTab==1?SettingsPage.liveSourceStatus(e.closable,e.enabled,e.isDefault)
+                            :SettingsPage.sourceStatus(e.builtin,e.closable,e.enabled,e.isDefault);
+                    if(!e.closable)status="已启用 · 固定";
+                    companionRow(SettingsPage.focusOfRow(SettingsPage.SRC_ROW_SOURCE_BASE+i),e.name,meta,status,true,deleteIndex==i);
+                    if(e.deletable&&i==selectedSourceIndex)companion.place(SettingsPage.focusOfRow(srcDeleteRow(i)),"删除此源",false,companion.sourceDelete());
+                }
+                if(srcEntries.isEmpty())companionRow(-1,"没有可用源","添加源后刷新即可浏览","",false,false);
+
+            }else for(int i=0;i<rowCount();i++){
+                String[] data=companionSettingRow(i);
+                companionRow(SettingsPage.focusOfRow(i),data[0],data[1],data[2],true,false);
+            }
+        }else if(sourceDeleteOpen){
+            title="移除源？";subtitle=sourceDeleteEntry==null?"":sourceDeleteEntry.name;
+            companion.row(0,"取消","");companion.row(1,"确认移除", "");
+        }else if(qr){
+            title=srcQrOpen?"手机添加源":"连接手机";subtitle=hubStatus.isEmpty()?"正在准备连接…":hubStatus;
+            companion.row(0,srcQrOpen?"返回添加源":"关闭","");
+            companion.row(1,srcQrOpen?"完成":"进入手机手柄",hubConnected?"已连接":"等待连接");
+            companionRow(-1,"手机与电视连接同一局域网","扫描左侧动态二维码","",false,false);
+            if(srcQrOpen&&!srcQrMessage.isEmpty())companionRow(-1,srcQrMessage,srcQrName,"",false,false);
+        }else if(srcAddOpen){
+            title=srcAddKeyOpen?(srcAddKeyUrl?"输入源地址":"输入源名称"):"添加源";
+            subtitle=srcAddKeyOpen?(srcAddKeyUrl?srcAddUrl:srcAddName):srcAddMessage;
+            if(!srcAddKeyOpen){
+                companion.row(SRC_ADD_FOCUS_TABS,"源类型",srcTab==0?"市场":srcTab==1?"直播":"音乐");
+                companion.row(SRC_ADD_FOCUS_NAME,"名称",srcAddName.isEmpty()?"点击输入":srcAddName);
+                companion.row(SRC_ADD_FOCUS_URL,"地址",srcAddUrl.isEmpty()?"点击输入":srcAddUrl);
+                companion.row(SRC_ADD_FOCUS_QR,"手机扫码添加", "›");
+                companion.row(SRC_ADD_FOCUS_CANCEL,"取消", "");
+                companion.row(SRC_ADD_FOCUS_CONFIRM,srcAddValid?"校验通过 · 添加":"校验并添加", "");
+            }
+        }else if(themePopupOpen){
+            title="主题";subtitle="方向键预览 · 确认保存 · 返回取消";
+            for(int i=0;i<Theme.ALL.length;i++)companionRow(i,Theme.ALL[i].label,"","",true,Theme.ALL[i].id.equals(view.settingsThemeId()));
+            companion.row(Theme.ALL.length,"轻量模式",view.lightweightHall()?"开启":"关闭");
+        }else if(appEntryPopupOpen){
+            title=SettingsPage.APP_ENTRY_TITLE;
+            for(int i=0;i<DetailPage.ENTRY_COUNT;i++)companionRow(i,DetailPage.ENTRY_LABELS[i],DetailPage.ENTRY_DESCS[i],"",true,i==view.settingsAppEntryMode());
+        }else if(storagePopupOpen){
+            title=SettingsPage.STORAGE_TITLE;subtitle=SettingsPage.STORAGE_POPUP_DESC;
+            companion.row(0,"清理缓存",StorageCache.format(StorageCache.total(storageSizes)));companion.row(1,"关闭","");
+            for(int i=0;i<StorageCache.COUNT;i++)companionRow(-1,StorageCache.LABELS[i],StorageCache.DESCS[i],StorageCache.format(storageSizes[i]),false,false);
+        }else if(notesPopupOpen){
+            title="玩伴 · 宿主更新说明";ReleaseInfo info=notesRelease();subtitle=info==null?"":info.versionLabel();
+            companion.row(0,"关闭说明", "");
+            if(info!=null){
+                if(!info.noteLines.isEmpty())for(ReleaseInfo.NoteLine line:info.noteLines)companion.paragraph(line.text);
+                else for(String note:info.notes)companion.paragraph(note);
+            }
+        }else if(pluginPopupRow>=0){
+            title=SettingsPage.pluginRowTitle(pluginPopupRow);subtitle=pluginStatusLine(pluginPopupRow);
+            companionRow(-1,pluginDetailLine(pluginPopupRow),SettingsPage.pluginRowDesc(pluginPopupRow),"",false,false);
+            boolean core=pluginPopupRow==SettingsPage.PLUGIN_ROW_CORE,layout=pluginPopupRow==SettingsPage.PLUGIN_ROW_LAYOUT;
+            boolean update=plugins!=null&&(layout?PluginIndex.newer(plugins.layoutLatestVersion(),plugins.layoutVersion()):PluginIndex.newer(plugins.latestVersion(),plugins.currentVersion()));
+            companionRow(0,core?"暂未开放":update?"下载更新":"检查更新","","",!core,false);
+            if(!core)companion.row(1,layout?"恢复内置布局":"恢复内置手柄页", "");
+        }else{
+            title="玩伴 · 版本与更新";UpdateState state=center.state();subtitle="当前宿主 v"+BuildConfig.VERSION_NAME+" · "+SettingsPage.statusLine(state,center.lastCheckText());
+            if(!SettingsPage.focusable(updateFocus,state,hasCurrentNotes()))updateFocus=SettingsPage.DETAIL_FOCUS_CHECK;
+            companionRow(SettingsPage.DETAIL_FOCUS_CHECK,state.phase==UpdatePhase.CHECKING?"检查中…":"检查更新",state.detail,"",state.phase!=UpdatePhase.CHECKING,false);
+            if(SettingsPage.focusable(SettingsPage.DETAIL_FOCUS_ACTION,state,hasCurrentNotes())){
+                String label=SettingsPage.detailActionLabel(state);
+                if(state.phase==UpdatePhase.READY&&UpdateInstaller.needsPermission(context))label="允许安装更新";
+                companion.row(SettingsPage.DETAIL_FOCUS_ACTION,label,state.phase==UpdatePhase.DOWNLOADING?state.percent()+"%":state.versionLabel());
+            }
+            if(SettingsPage.focusable(SettingsPage.DETAIL_FOCUS_NOTES,state,hasCurrentNotes()))companion.row(SettingsPage.DETAIL_FOCUS_NOTES,"宿主更新说明", "›");
+            companion.row(SettingsPage.DETAIL_FOCUS_CHANNEL,"更新通道",center.channel().label());
+            if(state.phase==UpdatePhase.DOWNLOADING)companionRow(-1,state.progressText(),state.remainingText(),"",false,false);
+        }
+        companion.draw(c,title,subtitle,itemFocus(),companionFocus);
+        if(srcAddOpen&&srcAddKeyOpen)companion.keyboard(c,SettingsPage.keyRows(srcAddKeyUrl),srcAddKeyFocus,companionFocus);
+        if(qr){
+            tv.wanban.core.ui.CompanionLayout l=companion.layout;
+            float size=Math.min(l.leftWidth,Math.min(l.bottom-l.top,companionTv?230:180));
+            companion.qr(c,hubQrCode,"正在准备…",l.margin,l.top,size);
+        }
+    }
+
+    private void drawCompanionSourceForm(Canvas c){
+        companion.begin("source-form-"+srcTab,companionW,companionH,true,false);
+        tv.wanban.core.ui.SourceFormLayout f=new tv.wanban.core.ui.SourceFormLayout(companionW,companionH);
+        companion.modal(f.panel);
+        String[] labels={"市场源","直播源","音乐源"};
+        for(int i=0;i<3;i++)companion.place(FORM_TAB+i,labels[i],srcTab==i,f.tabs[i]);
+        companion.place(SRC_ADD_FOCUS_NAME,srcAddName.isEmpty()?"点击输入源名称":srcAddName,false,f.name);
+        companion.place(SRC_ADD_FOCUS_URL,srcAddUrl.isEmpty()?"点击输入源地址":srcAddUrl,false,f.url);
+        companion.place(SRC_ADD_FOCUS_QR,"扫码输入",false,f.qr);
+        companion.place(SRC_ADD_FOCUS_CANCEL,"取消",false,f.cancel);
+        companion.place(SRC_ADD_FOCUS_CONFIRM,"确认添加",false,f.confirm);
+        companion.draw(c,"添加源","",itemFocus(),companionFocus);
+        companion.text(c,"源名称",f.name.x,f.name.y-12,18,UiTokens.Colors.TEXT_SECONDARY,f.name.w,false);
+        companion.text(c,"源地址",f.url.x,f.url.y-12,18,UiTokens.Colors.TEXT_SECONDARY,f.url.w,false);
+        companion.text(c,srcAddMessage,f.url.x,f.url.y+f.url.h+34,17,
+                srcAddValid?UiTokens.Colors.STATUS_SUCCESS:UiTokens.Colors.TEXT_SECONDARY,f.url.w,false);
     }
 
     /* ---------------- 基础绘制工具 ---------------- */

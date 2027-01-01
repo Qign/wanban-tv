@@ -254,9 +254,9 @@ public class V05551MusicDirectTest {
         assertTrue(SettingsPage.sourceMeta("music", false, true, "cmu-1", false).contains("点行选歌单"));
         assertTrue(SettingsPage.sourceMeta("music", false, true, MusicPresets.ID_SHELVES, false).contains("歌单"));
         String screen = read("app/src/main/java/tv/wanban/core/settings/SettingsScreen.java");
-        assertTrue("音乐源点行进入歌单（解析源→歌单→歌曲）", screen.contains("MusicHub.playSource(context, e.url, e.id, e.name)"));
-        assertTrue("音乐源停止入口", screen.contains("MusicHub.stop(context)"));
-        assertTrue("删除当前音乐源清空歌单库与队列", screen.contains("MusicHub.removeSource(context, e.id)"));
+        assertTrue("音乐源点行进入歌单（解析源→歌单→歌曲）", screen.contains("MusicHub.browseSource(context, e.url, e.id, e.name)"));
+        assertTrue("音乐源页按设计提供停止播放", screen.contains("MusicHub.stop(context)"));
+        assertTrue("删除当前音乐源清空歌单库与队列", screen.contains("MusicHub.removeSource(context,sourceDeleteEntry.id)"));
         assertTrue("添加源弹窗 3 个 tab 全启用", screen.contains("String[] tabLabels = {SettingsPage.SRC_TAB_MARKET, SettingsPage.SRC_TAB_LIVE, SettingsPage.SRC_TAB_MUSIC}"));
     }
 

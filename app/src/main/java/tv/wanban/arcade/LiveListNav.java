@@ -98,6 +98,18 @@ final class LiveListNav {
         return channelIndex(group, row);
     }
 
+    boolean pickGroup(int target) {
+        if(target<0||target>=groupNames.size())return false;
+        pane=PANE_LEFT;group=target;
+        int current=indexOf(groupMembers.get(group),playing);row=current>=0?current:0;
+        return true;
+    }
+
+    int pickChannel(int target) {
+        if(target<0||target>=size(group))return -1;
+        pane=PANE_RIGHT;row=target;return currentChannelIndex();
+    }
+
     /** 上键：左栏切上一分组，右栏选上一频道。 */
     void up() {
         vertical(-1);

@@ -30,7 +30,44 @@ public final class MusicPanel {
         public final String id, name, url;
         public Source(String id, String name, String url) { this.id = id; this.name = name; this.url = url; }
     }
+    private MusicPanelLayout adaptive;
+    private final MusicPanelRenderer renderer=new MusicPanelRenderer();
+    private tv.wanban.service.music.MusicBrowse browse=tv.wanban.service.music.MusicBrowse.empty();
+    private boolean tracksMode,sourceReturnTracks,focusVisible=true;
+    private String browsedId="",playingKey="";
+    private int trackSelected,trackFirst;
     private final MusicBar bar = new MusicBar();
+    public void configureSurface(float w,float h,boolean tv){adaptive=new MusicPanelLayout(w,h,tv);bar.setEmptyPlayEntry(true);}
+    public void showFocus(boolean value){focusVisible=value;}
+    public boolean tracksVisible(){return tracksMode&&!sourceMode;}
+    public String browsedId(){return browsedId;}
+    public void openTracks(MusicPlaylist playlist){
+        tracksMode=true;sourceMode=false;browsedId=playlist.id;trackSelected=trackFirst=0;
+        browse=tv.wanban.service.music.MusicBrowse.empty().open(playlist);zone=ZONE_PLAYLISTS;rightZone=ZONE_PLAYLISTS;
+    }
+    public void browseState(tv.wanban.service.music.MusicBrowse state,String currentKey){
+        playingKey=currentKey;
+        if(state!=null&&state.playlistId.equals(browsedId)){
+            boolean pending=browse.loading;browse=state;trackSelected=clamp(trackSelected,browse.tracks.size());
+            if(pending&&!browse.loading&&tracksVisible()&&rowCount()>0)zone=ZONE_PLAYLISTS;
+        }
+    }
+    public boolean scroll(float dy){
+        int first=firstVisibleRow(),next=Math.max(0,Math.min(Math.max(0,rowCount()-visibleRows()),first+(dy>0?1:-1)));
+        if(sourceMode)sourceFirst=next;else if(tracksMode)trackFirst=next;else playlistFirst=next;
+        return first!=next;
+    }
+    private int visibleRows(){return adaptive==null?VISIBLE_ROWS:adaptive.visibleRows;}
+    String rowTitle(int i){return sourceMode?sources.get(i).name:tracksMode?browse.tracks.get(i).displayTitle():playlists.get(i).title;}
+    boolean rowPlaying(int i){
+        if(sourceMode)return false;
+        return bar.state().hasQueue&&(tracksMode?browse.tracks.get(i).key().equals(playingKey):i==current);
+    }
+    String heading(){return sourceMode?"音乐源":tracksMode?"‹ 歌单 · "+browse.title:"歌单与电台";}
+    String sourceLabel(){return (sourceMode?"‹ 返回":"音乐源 · ")+(sourceName.isEmpty()?"选择来源":sourceName);}
+    String emptyMessage(){return tracksMode?browse.loading?"正在载入…":browse.message:loading?"正在载入…":message.isEmpty()?EMPTY_HINT:message;}
+    boolean rowFocused(int i){return zone==ZONE_PLAYLISTS&&rowSelected()==i;}
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final List<MusicPlaylist> playlists = new ArrayList<MusicPlaylist>();
@@ -54,11 +91,11 @@ public final class MusicPanel {
     public MusicQueue.MusicSnapshot snapshot() { return bar.state(); }
     public boolean sourcesVisible() { return sourceMode; }
     public Source source(int i) { return i >= 0 && i < sources.size() ? sources.get(i) : null; }
-    public int rowCount() { return sourceMode ? sources.size() : playlists.size(); }
+    public int rowCount() { return sourceMode ? sources.size() : tracksMode ? browse.tracks.size() : playlists.size(); }
     public int sourceButtonIndex() { return rowCount() + MusicBar.ACTION_COUNT; }
     public int manageButtonIndex() { return sourceButtonIndex() + 1; }
     public int count() { return manageButtonIndex() + 1; }
-    public int firstVisibleRow() { return sourceMode ? sourceFirst : playlistFirst; }
+    public int firstVisibleRow() { return sourceMode ? sourceFirst : tracksMode ? trackFirst : playlistFirst; }
     public boolean barActionEnabled(int action) { return bar.actionEnabled(action); }
     public boolean actionEnabled(int action) { return bar.actionEnabled(action); }
     public void setSources(List<Source> list) {
@@ -77,7 +114,7 @@ public final class MusicPanel {
     }
     public void open(MusicQueue.MusicSnapshot snap, MusicLibrary lib) {
         visible = true;
-        sourceMode = false;
+        sourceMode = false; tracksMode=false; browsedId="";
         apply(snap, lib);
         selected = MusicBar.ACTION_TOGGLE;
         if (snap.hasQueue && selectEnabledControl()) zone = ZONE_BAR;
@@ -101,7 +138,7 @@ public final class MusicPanel {
             if (!enabled) lib = MusicLibrary.empty();
         }
         String nextId = lib == null ? "" : lib.sourceId;
-        if (!sourceId.equals(nextId)) { playlistSelected = 0; playlistFirst = 0; }
+        if (!sourceId.equals(nextId)) { playlistSelected=0;playlistFirst=0;tracksMode=false;browsedId=""; }
         playlists.clear();
         if (lib != null) playlists.addAll(lib.playlists);
         current = lib == null ? -1 : lib.current;
@@ -110,17 +147,16 @@ public final class MusicPanel {
         sourceName = lib == null ? "" : lib.sourceName;
         message = lib == null ? "" : lib.message;
         playlistSelected = clamp(playlistSelected, playlists.size());
-        ensureVisible();
     }
     private static int clamp(int value, int count) { return Math.max(0, Math.min(value, Math.max(0, count - 1))); }
-    private int rowSelected() { return sourceMode ? sourceSelected : playlistSelected; }
-    private void setRow(int value) { if (sourceMode) sourceSelected = value; else playlistSelected = value; ensureVisible(); }
+    private int rowSelected() { return sourceMode?sourceSelected:tracksMode?trackSelected:playlistSelected; }
+    private void setRow(int value) { if(sourceMode)sourceSelected=value;else if(tracksMode)trackSelected=value;else playlistSelected=value;ensureVisible(); }
     private void ensureVisible() {
         int first = firstVisibleRow(), selectedRow = rowSelected(), n = rowCount();
         if (selectedRow < first) first = selectedRow;
-        if (selectedRow >= first + VISIBLE_ROWS) first = selectedRow - VISIBLE_ROWS + 1;
-        first = Math.max(0, Math.min(first, Math.max(0, n - VISIBLE_ROWS)));
-        if (sourceMode) sourceFirst = first; else playlistFirst = first;
+        if(selectedRow>=first+visibleRows())first=selectedRow-visibleRows()+1;
+        first=Math.max(0,Math.min(first,Math.max(0,n-visibleRows())));
+        if(sourceMode)sourceFirst=first;else if(tracksMode)trackFirst=first;else playlistFirst=first;
     }
     private boolean selectEnabledControl() {
         if (bar.actionEnabled(selected)) return true;
@@ -128,18 +164,32 @@ public final class MusicPanel {
         return false;
     }
     public void showSources() {
+        if(!sourceMode)sourceReturnTracks=tracksMode;
         sourceMode = !sourceMode;
         zone = rowCount() > 0 ? ZONE_PLAYLISTS : ZONE_MANAGE;
         rightZone = zone;
         ensureVisible();
     }
-    public void showPlaylists() { sourceMode = false; zone = playlists.isEmpty() ? ZONE_SOURCE : ZONE_PLAYLISTS; ensureVisible(); }
-    public boolean backToPlaylists() { if (!sourceMode) return false; showPlaylists(); return true; }
+    public void showPlaylists() { sourceMode=false;tracksMode=false;browsedId="";zone=playlists.isEmpty()?ZONE_SOURCE:ZONE_PLAYLISTS;ensureVisible(); }
+    public boolean backToPlaylists(){
+        if(sourceMode){sourceMode=false;tracksMode=sourceReturnTracks;zone=ZONE_SOURCE;ensureVisible();return true;}
+        if(tracksMode){showPlaylists();return true;}return false;
+    }
     public void close() { visible = false; }
     public boolean move(int dx, int dy) {
         if (!visible) return false;
         if (zone == ZONE_BAR) {
+            if(adaptive!=null&&!adaptive.tv){
+                if(dy<0){zone=ZONE_SOURCE;return true;}
+                if(dx!=0){int[] order=MusicPanelRenderer.PHONE_ORDER;int pos=0;
+                    while(pos<order.length&&order[pos]!=selected)pos++;
+                    for(int i=pos+dx;i>=0&&i<order.length;i+=dx)if(bar.actionEnabled(order[i])){selected=order[i];return true;}
+                    if(dx>0){zone=rowCount()>0?ZONE_PLAYLISTS:ZONE_MANAGE;return true;}
+                }
+                return false;
+            }
             if (dx > 0) { zone = rightZone; if (zone == ZONE_PLAYLISTS && rowCount() == 0) zone = ZONE_SOURCE; return true; }
+            if(dy<0&&selected==MusicBar.ACTION_TOGGLE){zone=ZONE_SOURCE;return true;}
             if (dy == 0) return false;
             int pos = 0;
             while (pos < CONTROL_ORDER.length && CONTROL_ORDER[pos] != selected) pos++;
@@ -148,10 +198,19 @@ public final class MusicPanel {
             }
             return false;
         }
+        if(zone==ZONE_MANAGE&&dx>0&&rowCount()>0){zone=ZONE_PLAYLISTS;return true;}
+        if(zone==ZONE_SOURCE&&dx>0){zone=ZONE_MANAGE;return true;}
+        if(zone==ZONE_MANAGE&&dx<0&&(!sources.isEmpty()||rowCount()>0)){zone=ZONE_SOURCE;return true;}
+        if(zone==ZONE_SOURCE&&dy>0){
+            if(bar.actionEnabled(MusicBar.ACTION_TOGGLE)){selected=MusicBar.ACTION_TOGGLE;zone=ZONE_BAR;}
+            else if(selectEnabledControl())zone=ZONE_BAR;
+            else zone=rowCount()>0?ZONE_PLAYLISTS:ZONE_MANAGE;
+            return true;
+        }
         if (dx < 0) { if (!selectEnabledControl()) return false; rightZone = zone; zone = ZONE_BAR; return true; }
         if (dy == 0) return false;
         if (zone == ZONE_SOURCE && dy > 0) { zone = rowCount() > 0 ? ZONE_PLAYLISTS : ZONE_MANAGE; return true; }
-        if (zone == ZONE_MANAGE && dy < 0) { zone = rowCount() > 0 ? ZONE_PLAYLISTS : ZONE_SOURCE; return true; }
+        if(zone==ZONE_MANAGE&&dy!=0){zone=dy<0?ZONE_SOURCE:rowCount()>0?ZONE_PLAYLISTS:ZONE_BAR;return true;}
         if (zone != ZONE_PLAYLISTS) return false;
         int next = rowSelected() + dy;
         if (next < 0) zone = ZONE_SOURCE;
@@ -174,7 +233,11 @@ public final class MusicPanel {
     }
     public int activate() { return visible && zone == ZONE_BAR && bar.actionEnabled(selected) ? selected : -1; }
     public int activatePlaylist() { return visible && zone == ZONE_PLAYLISTS && rowCount() > 0 ? rowSelected() : -1; }
-    public int playlistAt(float x, float y) {
+    public int playlistAt(float x,float y){
+        if(adaptive!=null){if(!visible)return -1;
+            for(int i=0;i<Math.min(visibleRows(),rowCount()-firstVisibleRow());i++)if(adaptive.row(i).hit(x,y))return firstVisibleRow()+i;
+            return -1;}
+
         if (!visible || x < px() + bp(RIGHT) || x > px() + bp(RIGHT + RIGHT_W)) return -1;
         for (int r = 0; r < Math.min(VISIBLE_ROWS, rowCount() - firstVisibleRow()); r++) {
             float top = py() + bp(LIST_Y + r * STEP);
@@ -182,7 +245,11 @@ public final class MusicPanel {
         }
         return -1;
     }
-    public int buttonAt(float x, float y) {
+    public int buttonAt(float x,float y){
+        if(adaptive!=null){if(!visible)return -1;
+            int[] order=adaptive.tv?CONTROL_ORDER:MusicPanelRenderer.PHONE_ORDER;
+            for(int i=0;i<5;i++)if(adaptive.controls[i].hit(x,y))return order[i];return -1;}
+
         if (!visible || x < px() + bp(LEFT) || x > px() + bp(LEFT + LEFT_W)) return -1;
         for (int i = 0; i < CONTROL_ORDER.length; i++) {
             float top = py() + bp(CONTROLS_Y + i * CONTROL_STEP);
@@ -190,7 +257,12 @@ public final class MusicPanel {
         }
         return -1;
     }
-    public int specialAt(float x, float y) {
+    public int specialAt(float x,float y){
+        if(adaptive!=null){if(!visible)return -1;
+            if(adaptive.back.hit(x,y))return count();
+            if(adaptive.source.hit(x,y))return sourceButtonIndex();
+            if(adaptive.manage.hit(x,y))return manageButtonIndex();return -1;}
+
         if (!visible || x < px() + bp(RIGHT) || x > px() + bp(RIGHT + RIGHT_W)) return -1;
         if (y >= py() + bp(SOURCE_Y) && y <= py() + bp(SOURCE_Y + ROW_H)) return sourceButtonIndex();
         if (y >= py() + bp(MANAGE_Y) && y <= py() + bp(MANAGE_Y + ROW_H)) return manageButtonIndex();
@@ -203,6 +275,7 @@ public final class MusicPanel {
 
     public void draw(Canvas canvas) {
         if (!visible) return;
+        if(adaptive!=null){renderer.draw(canvas,this,adaptive,focusVisible);return;}
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(UiTokens.alpha(UiTokens.Colors.OVERLAY_SCRIM, 60f));
         canvas.drawRect(0f, 0f, UiTokens.DESIGN_W, UiTokens.DESIGN_H, paint);

@@ -126,10 +126,19 @@ public final class UiTokens {
         };
     }
 
+    /** Low-strength theme color over an opaque panel, without a bright white focus fill. */
+    public static int tintSurface(int base, float strength) {
+        float amount = Math.max(0f, Math.min(1f, strength));
+        int tint = Colors.BRAND_PRIMARY;
+        int red = Math.round(((base >> 16) & 255) * (1f - amount) + ((tint >> 16) & 255) * amount);
+        int green = Math.round(((base >> 8) & 255) * (1f - amount) + ((tint >> 8) & 255) * amount);
+        int blue = Math.round((base & 255) * (1f - amount) + (tint & 255) * amount);
+        return 0xff000000 | (red << 16) | (green << 8) | blue;
+    }
+
     /**
      * 透明度叠层（§1.7）：{@code <token> @N%}，alpha = round(N% × 255)。
-     *
-     * @param color   基础 token 色
+     * @param color 基础 token 色
      * @param percent 百分比（0–100）
      */
     public static int alpha(int color, float percent) {

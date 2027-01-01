@@ -10,7 +10,7 @@ import java.util.Map;
  *
  * <p>三种口径：
  * <ul>
- *   <li><b>全部</b>（默认）：「应用 / 游戏」两节（应用 = type:app；游戏 = 其余，含 FC），同节内按源优先级；</li>
+ *   <li><b>全部</b>（默认）：应用在前，游戏按分类混排 FC 与小应用，同类内按源优先级；</li>
  *   <li><b>单一源</b>：条目自带分类（FC 的 type：ACT/STG/…）→ 中文映射分节，只渲染有内容的分类；
  *       未定义分类（wanban-apps 全为 type:game）→ 平铺，节标题用源显示名；</li>
  *   <li><b>自定义源页签</b>：源声明了 tabs 时，选中页签决定内容——
@@ -124,15 +124,15 @@ public final class MarketLayout {
         return null;
     }
 
-    /** 默认「全部」：应用 / 游戏两节，同节内保持传入顺序（源优先级由调用方排好）。 */
+    /** 全部来源：应用在前；游戏按分类混排，各分类保留源清单顺序。 */
     public static Plan buildAll(List<Entry> entries) {
         List<String> appIds = new ArrayList<String>();
-        List<String> gameIds = new ArrayList<String>();
+        List<Entry> games = new ArrayList<Entry>();
         if (entries != null) {
             for (Entry e : entries) {
                 if (e == null || e.id.isEmpty()) continue;
                 if (e.isApp()) appIds.add(e.id);
-                else gameIds.add(e.id);
+                else games.add(e);
             }
         }
         List<String> ids = new ArrayList<String>();
@@ -143,11 +143,10 @@ public final class MarketLayout {
             counts.add(appIds.size());
             ids.addAll(appIds);
         }
-        if (!gameIds.isEmpty()) {
-            titles.add(SECTION_GAME);
-            counts.add(gameIds.size());
-            ids.addAll(gameIds);
-        }
+        Plan grouped = groupByCategory(games);
+        java.util.Collections.addAll(ids, grouped.ids);
+        java.util.Collections.addAll(titles, grouped.titles);
+        for (int count : grouped.counts) counts.add(count);
         return new Plan(ids, titles, counts);
     }
 

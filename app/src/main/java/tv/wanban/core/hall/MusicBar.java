@@ -169,7 +169,7 @@ public final class MusicBar {
         return "♪  " + (state.playing() ? "" : state.statusLine() + " · ") + state.title;
     }
 
-    private void drawIcon(Canvas c, int action, float cx, float cy, float s, int color) {
+    void drawIcon(Canvas c, int action, float cx, float cy, float s, int color) {
         paint.setColor(color);
         paint.setStyle(Paint.Style.FILL);
         float r = s / 2f;

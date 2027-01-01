@@ -44,6 +44,23 @@ public final class PhonePadDialog {
     private boolean preparing;
     private String url = "";
     private QrCode code;
+    private final tv.wanban.core.ui.CompanionSurface companion=new tv.wanban.core.ui.CompanionSurface();
+    public boolean hitBack(float x,float y){return companion.layout!=null&&companion.layout.back.hit(x,y);}
+    public void drawAdaptive(Canvas c,PhonePadServer server,long now,float width,float height,boolean television){
+        if(!visible)return;
+        PhonePadLink link=server==null?null:server.link();
+        String error=server==null?"连接服务不可用":server.error();
+        boolean connected=link!=null&&link.connected();
+        companion.begin("phone-pad",width,height,television,true);
+        companion.row(-1,connected?"已连接 · 手机网页手柄":"手机与电视连接同一局域网","");
+        companion.row(-1,connected?"手机横屏后即可操作":"扫描左侧动态二维码","");
+        companion.row(-1,"返回可隐藏连接页","服务与已建立的连接保持");
+        if(!error.isEmpty())companion.row(-1,error,"可返回设置后重试");
+        companion.draw(c,"手机网页手柄",connected?link.shortStatus(now):error.isEmpty()?hasCode()?"等待连接":"正在准备二维码":error,-2,false);
+        tv.wanban.core.ui.CompanionLayout l=companion.layout;
+        float size=Math.min(l.leftWidth,Math.min(l.bottom-l.top,television?230:180));
+        companion.qr(c,connected?null:code,connected?"已连接":error.isEmpty()?"正在准备…":"连接不可用",l.margin,l.top,size);
+    }
 
     public boolean visible() { return visible; }
 

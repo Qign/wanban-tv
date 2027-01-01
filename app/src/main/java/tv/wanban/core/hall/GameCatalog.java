@@ -46,7 +46,12 @@ public final class GameCatalog {
     /* ---------------- hall layout（v2 统一图标卡 · 规范 §14.2 / §14.3） ---------------- */
 
     /** §14.3：6 列栅格。 */
+    /** Legacy market/search geometry. Adaptive pages supply their own grid. */
     public static final int COLUMNS = 6;
+    static int columns(HostLayout grid) { return grid == null ? COLUMNS : grid.columns; }
+    static float columnX(HostLayout grid, int column) {
+        return grid == null ? CARD_LEFT + PLATE_INSET + column * PITCH_X : grid.cardX(column);
+    }
 
     /** 列间距（画板 px）；6 列栅格沿用 24 槽距（§14.3 v2.3）。 */
     public static final float COL_GAP = 24f * UiTokens.BOARD_TO_DESIGN;
@@ -179,12 +184,12 @@ public final class GameCatalog {
 
     /** 槽位 0 所在列的块左边（供单测与旧接口用；网格排布以 {@code HallModel} 为准）。 */
     public static float cardX(int slot) {
-        return CARD_LEFT + PLATE_INSET + (slot % COLUMNS) * PITCH_X;
+        return columnX(null, slot % columns(null));
     }
 
     /** 槽位 0 所在行的块顶边。 */
     public static float cardY(int slot) {
-        return CARD_TOP + (slot / COLUMNS) * ROW_H;
+        return CARD_TOP + (slot / columns(null)) * ROW_H;
     }
 
     /** Total height of the card stack; the hall scrolls when it exceeds the viewport. */

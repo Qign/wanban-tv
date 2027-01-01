@@ -236,7 +236,7 @@ public class V0303PhonePadLiveStateTest {
                 key.contains("disconnectPhonePad") || key.contains("setDisconnectFocus"));
 
         String touch = methodBody(view, "private boolean handlePhonePadTouch(");
-        assertTrue("浮层触摸只拦一层，不提供操作入口", touch.trim().split("\\n").length <= 4);
+        assertTrue("触摸返回只隐藏浮层并保留服务", touch.contains("hitBack(x,y)") && touch.contains("hidePhonePad()"));
         assertFalse("浮层触摸不许命中断开区域", touch.contains("inDisconnectArea"));
 
         String dialog = read(PHONE_PAD_DIALOG);

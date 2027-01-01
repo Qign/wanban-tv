@@ -51,6 +51,11 @@ public final class Theme {
         UiTokens.applyTheme(primary, success, bgSelected, bgFocus);
     }
 
+    /** 无选择记录时采用新版默认，旧 ID 继续按原有规则解释。 */
+    public static Theme forHost(String storedId) {
+        return storedId == null ? NEUTRAL : byId(storedId);
+    }
+
     /** 按下标取预设（越界回落到默认主题）。 */
     public static Theme byIndex(int index) {
         if (index < 0 || index >= ALL.length) return DEFAULT;

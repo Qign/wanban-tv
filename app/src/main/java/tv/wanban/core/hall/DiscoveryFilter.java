@@ -7,12 +7,28 @@ import tv.wanban.sdk.InputSpec;
 
 /** Conservative input matching; explicit input declarations take priority over old device badges. */
 public final class DiscoveryFilter {
-    public static final int ALL = 0, CURRENT = 1, REMOTE = 2, GAMEPAD = 3, KEYBOARD = 4, MOUSE = 5;
-    public static final String[] LABELS = {"全部设备", "当前设备可玩", "遥控器可玩", "手柄可玩", "键盘可玩", "鼠标可玩"};
+    public static final int ALL = 0, CURRENT = 1, REMOTE = 2, GAMEPAD = 3, KEYBOARD = 4, MOUSE = 5, TOUCH = 6, VIRTUAL = 7;
+    public static final String[] LABELS = {"全部设备", "当前设备可玩", "遥控器可玩", "手柄可玩", "键盘可玩", "鼠标可玩", "直接触摸", "虚拟按键可玩"};
+    public static final class Selection {
+        public String type="", origin="", category="";
+        public int device, installed;
+        public Selection copy(){Selection s=new Selection();s.type=type;s.origin=origin;s.category=category;s.device=device;s.installed=installed;return s;}
+        public boolean empty(){return type.isEmpty()&&origin.isEmpty()&&category.isEmpty()&&device==0&&installed==0;}
+        public boolean matches(String contentType,String kind,String platform,String category,String[] sources,boolean local,boolean update){
+            if(!type.isEmpty()&&!type.equals(contentType))return false;
+            if(!this.category.isEmpty()&&!this.category.equals(category))return false;
+            if(installed==1&&!local||installed==2&&local||installed==3&&!update)return false;
+            if(origin.isEmpty())return true;
+            if(origin.startsWith("source:")){for(String id:sources)if(origin.substring(7).equals(id))return true;return false;}
+            return origin.equals(kind)||origin.equals(platform);
+        }
+    }
     public static int normalize(int filter) { return filter < 0 || filter >= LABELS.length ? ALL : filter; }
     public static boolean matches(int filter, int available, boolean phone, GameMetadata meta, InputSpec spec) {
         filter = normalize(filter);
         if (filter == ALL) return true;
+        if(filter==TOUCH)return spec!=null&&spec.pointer().needsPointer();
+        if(filter==VIRTUAL)return phone&&(isEmulator(meta)?meta.pad!=null&&!meta.pad.empty():spec!=null&&supports(GameMetadata.DEV_GAMEPAD,meta,spec)&&Keymap.supportsPadActions(spec));
         int wanted = filter == CURRENT ? available : filter == REMOTE ? GameMetadata.DEV_REMOTE
                 : filter == GAMEPAD ? GameMetadata.DEV_GAMEPAD : filter == KEYBOARD ? GameMetadata.DEV_KEYBOARD : GameMetadata.DEV_MOUSE;
         for (int device : new int[]{GameMetadata.DEV_REMOTE, GameMetadata.DEV_GAMEPAD, GameMetadata.DEV_KEYBOARD, GameMetadata.DEV_MOUSE}) {

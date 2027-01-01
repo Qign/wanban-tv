@@ -42,6 +42,58 @@ public final class MusicHub {
     /** 解析代次：切源 / 切歌单后丢弃过期回调。 */
     private static int openSeq;
     private static int trackSeq;
+    private static MusicBrowse browse=MusicBrowse.empty();
+    private static MusicTrackCache trackCache;
+    private static MusicTrackCache trackCache(Context context) {
+        if (trackCache == null && context != null) trackCache = new MusicTrackCache(context.getCacheDir());
+        return trackCache;
+    }
+    public static MusicBrowse browseState(){return browse;}
+    public static String currentTrackKey(Context context){
+        MusicQueue q=queue(context);return q==null||q.current()==null?"":q.current().key();
+    }
+    public static void browsePlaylist(Context context,int index){
+        if(index<0||index>=playlists.size())return;
+        final MusicPlaylist selected=playlists.get(index);
+        final String name=librarySourceName;
+        final MusicTrackCache cache=trackCache(context);
+        MusicTrackCache.Entry remembered=cache==null?null:cache.peek(selected);
+        browse=browse.open(selected,remembered==null?java.util.Collections.emptyList():remembered.tracks);
+        final long generation=browse.generation;
+        if(remembered!=null&&remembered.fresh(System.currentTimeMillis())){
+            browse=browse.complete(generation,remembered.tracks);notifyChanged();return;
+        }
+        notifyChanged();
+        IO.execute(() -> {
+            MusicTrackCache.Entry saved=cache==null?null:cache.read(selected);
+            if(saved!=null){
+                if(saved.fresh(System.currentTimeMillis())){
+                    MAIN.post(() -> {browse=browse.complete(generation,saved.tracks);notifyChanged();});return;
+                }
+                MAIN.post(() -> {browse=browse.cached(generation,saved.tracks);notifyChanged();});
+            }
+            List<MusicTrack> result;
+            try{result=PROVIDER.tracks(selected,name);}catch(RuntimeException error){result=java.util.Collections.emptyList();}
+            if(cache!=null)cache.put(selected,result,System.currentTimeMillis());
+            final List<MusicTrack> loaded=result;
+            MAIN.post(() -> {browse=browse.complete(generation,loaded);notifyChanged();});
+        });
+    }
+    public static void playBrowsedTrack(Context context,String playlistId,int index){
+        if(!browse.playlistId.equals(playlistId)||index<0||index>=browse.tracks.size())return;
+        playingPlaylistId=browse.playlistId;playingPlaylistTitle=browse.title;playlistIndex=-1;
+        for(int i=0;i<playlists.size();i++)if(playlists.get(i).id.equals(playingPlaylistId))playlistIndex=i;
+        playTracks(context,browse.tracks,index);
+    }
+    public static String suspendForLive(Context context){
+        MusicQueue.MusicSnapshot snap=snapshot(context);
+        if(!snap.playing()&&!snap.busy())return "";
+        String key=currentTrackKey(context);pause(context);return key;
+    }
+    public static void resumeAfterLive(Context context,String key){
+        MusicQueue.MusicSnapshot snap=snapshot(context);
+        if(key!=null&&!key.isEmpty()&&key.equals(currentTrackKey(context))&&snap.musicOn&&snap.state==MusicQueue.State.PAUSED)play(context);
+    }
     private static java.lang.ref.WeakReference<android.view.View> target = new java.lang.ref.WeakReference<>(null);
 
     public static void setTarget(android.view.View view) {
@@ -81,7 +133,8 @@ public final class MusicHub {
                 playlists.addAll(lib.playlists);
                 playlistIndex = lib.index;
                 librarySourceId = lib.sourceId;
-                librarySourceName = lib.sourceName;
+                librarySourceName = MusicPresets.ID_SHELVES.equals(lib.sourceId)
+                        && "中文电台书架".equals(lib.sourceName) ? MusicPresets.NAME_SHELVES : lib.sourceName;
                 playingPlaylistId = s.playingPlaylistId();
                 playingPlaylistTitle = s.playingPlaylistTitle();
                 if (queue.size() > 0 && playingPlaylistId.isEmpty() && lib.index >= 0 && lib.index < playlists.size()) {
@@ -178,6 +231,7 @@ public final class MusicHub {
         if (context == null || url == null || url.trim().isEmpty()) return;
         queue(context);
         final int seq = ++openSeq;
+        browse=browse.cancel();
         playlistLoading = true;
         browsingSource = !autoPlay;
         libraryMessage = "";
@@ -233,6 +287,7 @@ public final class MusicHub {
         if (index < 0 || index >= playlists.size()) return;
         final MusicPlaylist playlist = playlists.get(index);
         final String sourceName = librarySourceName;
+        final MusicTrackCache cache=trackCache(context);
         final MusicQueue q = queue(context);
         boolean same = playlist.id.equals(playingPlaylistId) && q != null && q.size() > 0;
         if (same) {
@@ -256,7 +311,12 @@ public final class MusicHub {
         notifyChanged();
         IO.execute(new Runnable() {
             @Override public void run() {
-                final List<MusicTrack> tracks = PROVIDER.tracks(playlist, sourceName);
+                MusicTrackCache.Entry saved=cache==null?null:cache.read(playlist);
+                boolean fresh=saved!=null&&saved.fresh(System.currentTimeMillis());
+                List<MusicTrack> loaded=fresh?saved.tracks:PROVIDER.tracks(playlist, sourceName);
+                if(loaded!=null&&!loaded.isEmpty()){if(cache!=null&&!fresh)cache.put(playlist,loaded,System.currentTimeMillis());}
+                else if(saved!=null)loaded=saved.tracks;
+                final List<MusicTrack> tracks=loaded;
                 MAIN.post(new Runnable() {
                     @Override public void run() {
                         if (seq != openSeq) return;
@@ -406,6 +466,7 @@ public final class MusicHub {
 
     /** 清空播放队列与歌单库（移除当前音乐源或重置时用）。 */
     public static void clear(Context context) {
+        browse=browse.cancel();
         MusicQueue q = queue(context);
         if (q != null) q.clear();
         cancelPending();
@@ -423,6 +484,7 @@ public final class MusicHub {
 
     /** 移除某个音乐源时调用：若正是当前歌单库所属源则清空，否则不动正在播放的内容。 */
     public static void removeSource(Context context, String sourceId) {
+        if(sourceId!=null&&sourceId.equals(librarySourceId))browse=browse.cancel();
         MusicQueue q = queue(context);
         boolean playing = q != null && q.current() != null && sourceId != null && sourceId.equals(q.current().sourceId);
         if (sourceId != null && sourceId.equals(librarySourceId)) {

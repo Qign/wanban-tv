@@ -120,6 +120,14 @@ public final class LiveProbeConfig {
                 || text.contains(GENRE_MARK) || text.contains("#genre#"));
     }
 
+    /** A direct HLS source is playable even when it has no channel guide. */
+    public static List<Channel> channelsForSource(String source,String text,List<String> warnings) {
+        if(text!=null&&isStreamUrl(source)&&(text.contains("#EXT-X-TARGETDURATION:")||text.contains("#EXT-X-STREAM-INF:"))) {
+            return Collections.singletonList(new Channel("direct:"+source,"当前直播源","直播",source));
+        }
+        return parseM3u(text,warnings);
+    }
+
     /** raw.githubusercontent.com 地址 → gh-proxy 镜像地址；其它地址返回 null。 */
     public static String proxyMirror(String url) {
         if (url == null || !url.startsWith(RAW_HOST)) return null;

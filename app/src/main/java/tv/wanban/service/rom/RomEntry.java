@@ -15,6 +15,7 @@ public final class RomEntry {
     final String type;
     public final long bytes;
     final int year;
+    public int releaseYear() { return year; }
     /** v0.2.5.9: 精选 ROM 的操作说明，取自 index.json 的 controls；没写就是空串。 */
     public final String controls;
     public final tv.wanban.service.market.ContentInfo content;

@@ -17,7 +17,7 @@ import tv.wanban.service.web.WebGameModule;
  * {@code ArcadeView} 只负责把结果画出来。
  *
  * <p>v2 完整稿（规范 §14）：统一图标卡、6 列栅格；页面可以有多节（我的 = 最近游玩 / 收藏 / 全部，
- * 市场 = 应用 / 游戏、单源按分类、自定义源按页签），每节独立从整行起排、各自带标题位置；
+ * 市场 = 应用 / 游戏分类、单源按分类、自定义源按页签），每节独立从整行起排、各自带标题位置；
  * 几何全部按画板 px 写在 {@link GameCatalog}，本类只算「第几节、第几行、第几列」。
  */
 public final class HallModel {
@@ -26,8 +26,10 @@ public final class HallModel {
     public static final int TAB_SETTINGS = 2;
     public static final int TAB_COUNT = 3;
 
-    /** §14.3：6 列栅格。 */
-    static final int COLUMNS = 6;
+    /** Only the migrated Mine page uses the adaptive grid. */
+    static final int COLUMNS = GameCatalog.COLUMNS;
+    private HostLayout layout;
+    private HostLayout marketLayout;
 
     /** §14.7：顶部 Tab 文案「我的 / 市场 / 设置」。 */
     private static final String[] TITLES = {"我的", "市场", "设置"};
@@ -74,7 +76,10 @@ public final class HallModel {
         /** 本节之前累计的行数（供 displayRow 跨节连续编号）。 */
         public final int rowBase;
 
-        Section(String title, int start, int count, float titleY, float rowTop, int rowBase) {
+        private final int columns;
+
+        Section(int columns, String title, int start, int count, float titleY, float rowTop, int rowBase) {
+            this.columns = columns;
             this.title = title == null ? "" : title;
             this.start = start;
             this.count = count;
@@ -85,7 +90,7 @@ public final class HallModel {
 
         public boolean hasTitle() { return !title.isEmpty(); }
 
-        public int rows() { return rowsOf(count); }
+        public int rows() { return rowsOf(count, columns); }
     }
 
     /** 顶栏槽位下标（视觉从左到右）：我的 0 / 市场 1 / 设置 2 / 音乐条 3 / 搜索 4。 */
@@ -117,6 +122,73 @@ public final class HallModel {
     private String[] mineIds = new String[0];
     private String[] baseMineIds = new String[0], recentIds = new String[0];
     private boolean managing;
+
+    int recentLimit() { return GameCatalog.columns(layout); }
+
+    HostLayout grid() { return tab == TAB_MINE ? layout : tab == TAB_MARKET ? marketLayout : null; }
+    void setMarketLayout(HostLayout value) { marketLayout=value; }
+    void setLayout(HostLayout value) {
+        Position before = position(0, 0);
+        layout = value;
+        rebuildMineSections();
+        restore(before);
+    }
+
+    // Group + ID distinguishes a recent game from the same game in favorites.
+    static final class Position {
+        final int tab, filter, offset, index;
+        final String group, id;
+        final float scroll;
+        Position(HallModel model, int filter, float scroll) {
+            tab = model.tab;
+            this.filter = filter;
+            this.scroll = scroll;
+            id = model.selectedId();
+            index = model.card;
+            Section section = model.sectionOfIndex(index);
+            group = section == null ? null : section.title;
+            offset = section == null ? 0 : index - section.start;
+        }
+    }
+
+    Position position(int filter, float scroll) { return new Position(this, filter, scroll); }
+
+    void restore(Position pos) {
+        if (pos == null || tab != pos.tab || pos.id == null) return;
+        int matchingId = -1;
+        for (Section section : sections()) {
+            boolean same = section.title.equals(pos.group);
+            for (int i = section.start; i < section.start + section.count; i++) {
+                if (!pos.id.equals(ids()[i])) continue;
+                if (same) { card = i; return; }
+                if (matchingId < 0) matchingId = i;
+            }
+            if (same && tab == TAB_MINE) {
+                card = section.start + Math.min(pos.offset, section.count - 1);
+                return;
+            }
+        }
+        card = matchingId >= 0 ? matchingId : Math.max(0, Math.min(pos.index, cardCount() - 1));
+    }
+
+    int nearestVisible(float scroll) {
+        HostLayout g = grid();
+        if (g == null || cardCount() == 0) return card;
+        int best = card;
+        float distance = Float.MAX_VALUE;
+        for (int i = 0; i < cardCount(); i++) {
+            float y = cardY(i) - scroll;
+            if (y < 0 || y + g.cardHeight > g.height) continue;
+            float d = Math.abs(cardY(i) - cardY(card)) + Math.abs(displayColumn(i) - displayColumn(card));
+            if (d < distance) { distance = d; best = i; }
+        }
+        return best;
+    }
+
+    boolean offerMarket() {
+        return tab == TAB_MINE && grid() != null && (cardCount() == 0 || (!managing && sectionCount() == 1
+                && cardCount() <= 2 && cardCount() < columns()));
+    }
 
     public void setRecentIds(String[] ids) {
         recentIds = ids == null ? new String[0] : ids.clone();
@@ -279,6 +351,8 @@ public final class HallModel {
      * 已选页签越界时回落到 0。
      */
     void setMarketTabs(String[] labels, int selected) {
+        int previousFocus=focusedSourceTab;
+        boolean keepFocus=sourceTabFocused;
         sourceTabs = labels == null ? EMPTY : labels;
         if (sourceTabs.length == 0) {
             sourceTab = 0;
@@ -287,6 +361,7 @@ public final class HallModel {
         }
         sourceTab = Math.max(0, Math.min(sourceTabs.length - 1, selected));
         focusedSourceTab = sourceTab;
+        if(keepFocus)focusedSourceTab=Math.max(0,Math.min(sourceTabs.length-1,previousFocus));
     }
 
     String[] marketTabs() { return sourceTabs; }
@@ -368,13 +443,13 @@ public final class HallModel {
         for (String t : ts) if (t != null && !t.isEmpty()) anyTitle = true;
         float base = tabsRow ? GameCatalog.ROW_TOP_WITH_TABS
                 : (anyTitle ? SECTION_Y_0 : GameCatalog.ROW_TOP);
-        marketSections = buildSections(marketIds.length, ts, cs, base);
+        marketSections = buildSections(marketIds.length, ts, cs, base, marketLayout);
         // 防御：counts 和与 ids 不一致时退回平铺，避免下标越界
         int sum = 0;
         for (int c : cs) sum += Math.max(0, c);
         if (sum != marketIds.length) {
             marketSections = buildSections(marketIds.length,
-                    new String[]{""}, new int[]{marketIds.length}, base);
+                    new String[]{""}, new int[]{marketIds.length}, base, marketLayout);
         }
         clampCard();
     }
@@ -415,8 +490,13 @@ public final class HallModel {
 
     /** 按「标题 + 数量」顺序生成分节坐标；空节（count ≤ 0）跳过。 */
     private static List<Section> buildSections(int total, String[] titles, int[] counts, float baseTop) {
+        return buildSections(total, titles, counts, baseTop, null);
+    }
+
+    private static List<Section> buildSections(int total, String[] titles, int[] counts, float baseTop, HostLayout grid) {
+        int cols = GameCatalog.columns(grid);
         List<Section> out = new ArrayList<Section>();
-        float cursor = baseTop;
+        float cursor = grid == null ? baseTop : grid.firstTitle;
         int start = 0;
         int rowBase = 0;
         int n = Math.min(titles.length, counts.length);
@@ -426,15 +506,17 @@ public final class HallModel {
             if (count <= 0) continue;
             boolean hasTitle = !title.isEmpty();
             float titleY = cursor;
-            float rowTop = hasTitle ? cursor + GameCatalog.SECTION_HEAD_GAP : cursor;
-            Section s = new Section(title, start, count, titleY, rowTop, rowBase);
+            float rowTop = hasTitle
+                    ? cursor + (grid == null ? GameCatalog.SECTION_HEAD_GAP : grid.head) : cursor;
+            Section s = new Section(cols, title, start, count, titleY, rowTop, rowBase);
             out.add(s);
             start += count;
             rowBase += s.rows();
-            cursor = rowTop + s.rows() * GameCatalog.ROW_H + GameCatalog.SECTION_TAIL_GAP;
+            cursor = rowTop + s.rows() * (grid == null ? GameCatalog.ROW_H : grid.row)
+                    + (grid == null ? GameCatalog.SECTION_TAIL_GAP : grid.tail);
         }
         if (total > 0 && out.isEmpty()) {
-            out.add(new Section("", 0, total, baseTop, baseTop, 0));
+            out.add(new Section(cols, "", 0, total, baseTop, baseTop, 0));
         }
         return out;
     }
@@ -445,7 +527,7 @@ public final class HallModel {
             List<String> available = java.util.Arrays.asList(baseMineIds);
             for (String id : recentIds) {
                 if (available.contains(id) && !recent.contains(id)) recent.add(id);
-                if (recent.size() == RecentPlays.VISIBLE_LIMIT) break;
+                if (recent.size() == recentLimit()) break;
             }
         }
         List<String> combined = new ArrayList<>(recent);
@@ -453,9 +535,9 @@ public final class HallModel {
         mineIds = combined.toArray(new String[0]);
         int fav = favoriteCountOf(baseMineIds);
         mineSections = managing
-                ? buildSections(mineIds.length, new String[]{"已安装"}, new int[]{mineIds.length}, SECTION_Y_0)
+                ? buildSections(mineIds.length, new String[]{"已安装"}, new int[]{mineIds.length}, SECTION_Y_0, layout)
                 : buildSections(mineIds.length, new String[]{"最近游玩", "收藏", "全部"},
-                        new int[]{recent.size(), fav, baseMineIds.length - fav}, SECTION_Y_0);
+                        new int[]{recent.size(), fav, baseMineIds.length - fav}, SECTION_Y_0, layout);
         clampCard();
     }
 
@@ -559,7 +641,7 @@ public final class HallModel {
     /** 收藏区占几行；收藏为空时 0 行。 */
     int favoriteRows() {
         int fav = favoriteCount();
-        return rowsOf(fav);
+        return rowsOf(fav, columns());
     }
 
     /**
@@ -568,14 +650,14 @@ public final class HallModel {
     public int displayRow(int index) {
         Section s = sectionOfIndex(Math.max(0, index));
         if (s == null) return 0;
-        return s.rowBase + (Math.max(0, index) - s.start) / COLUMNS;
+        return s.rowBase + (Math.max(0, index) - s.start) / columns();
     }
 
     /** 卡片在所在行里的列号。 */
     public int displayColumn(int index) {
         Section s = sectionOfIndex(Math.max(0, index));
-        if (s == null) return Math.max(0, index) % COLUMNS;
-        return (Math.max(0, index) - s.start) % COLUMNS;
+        if (s == null) return Math.max(0, index) % columns();
+        return (Math.max(0, index) - s.start) % columns();
     }
 
     private Section sectionOfIndex(int index) {
@@ -596,11 +678,11 @@ public final class HallModel {
     private int rowInSection(int index) {
         Section s = sectionOfIndex(index);
         if (s == null) return 0;
-        return (index - s.start) / COLUMNS;
+        return (index - s.start) / columns();
     }
 
-    private static int rowsOf(int count) {
-        return count <= 0 ? 0 : (count + COLUMNS - 1) / COLUMNS;
+    private static int rowsOf(int count, int cols) {
+        return count <= 0 ? 0 : (count + cols - 1) / cols;
     }
 
     private static final String[] EMPTY = new String[0];
@@ -618,7 +700,7 @@ public final class HallModel {
         return ids().length;
     }
 
-    int columns() { return tab == TAB_SETTINGS ? 1 : COLUMNS; }
+    int columns() { return tab == TAB_SETTINGS ? 1 : GameCatalog.columns(grid()); }
 
     public boolean isFavorite(String gameId) { return gameId != null && favoriteSet.contains(gameId); }
 
@@ -740,7 +822,7 @@ public final class HallModel {
         if (cardCount() <= 0) return;
         Section s = sectionOfIndex(card);
         if (s == null) return;
-        if (displayColumn(card) + 1 >= COLUMNS) return;
+        if (displayColumn(card) + 1 >= columns()) return;
         if (card + 1 < s.start + s.count) card++;
     }
 
@@ -773,15 +855,15 @@ public final class HallModel {
         if (s == null) return;
         int row = rowInSection(card), col = displayColumn(card);
         if (row > 0) {
-            card = s.start + (row - 1) * COLUMNS + col;
+            card = s.start + (row - 1) * columns() + col;
             return;
         }
         int si = sectionOrdinal(s);
         if (si > 0) {
             Section prev = sections().get(si - 1);
             int lastRow = prev.rows() - 1;
-            int inRow = prev.count - lastRow * COLUMNS;
-            int target = prev.start + lastRow * COLUMNS + Math.min(col, Math.max(0, inRow - 1));
+            int inRow = prev.count - lastRow * columns();
+            int target = prev.start + lastRow * columns() + Math.min(col, Math.max(0, inRow - 1));
             card = target;
             return;
         }
@@ -849,8 +931,8 @@ public final class HallModel {
         if (s == null) return;
         int row = rowInSection(card), col = displayColumn(card);
         if (row + 1 < s.rows()) {
-            int target = s.start + (row + 1) * COLUMNS + col;
-            if (target < s.start + s.count) card = target;
+            int target = s.start + (row + 1) * columns() + col;
+            card = Math.min(target, s.start + s.count - 1);
             return;
         }
         int si = sectionOrdinal(s);
@@ -879,7 +961,7 @@ public final class HallModel {
         }
         Section first = list.get(0);
         int col = displayColumn(card);
-        int firstRowLastCol = Math.min(COLUMNS, first.count) - 1;
+        int firstRowLastCol = Math.min(columns(), first.count) - 1;
         card = first.start + Math.max(0, Math.min(col, firstRowLastCol));
     }
 
@@ -896,19 +978,18 @@ public final class HallModel {
     /** 卡片背景块左上角（Canvas 单位），供绘图层复用；索引越界时按 0 处理。 */
     float cardX(int index) {
         int slot = Math.max(0, index);
-        return GameCatalog.CARD_LEFT + GameCatalog.PLATE_INSET
-                + displayColumn(slot) * GameCatalog.PITCH_X;
+        return GameCatalog.columnX(grid(), displayColumn(slot));
     }
 
     float cardY(int index) {
         int slot = Math.max(0, index);
         Section s = sectionOfIndex(slot);
         if (s == null) return GameCatalog.CARD_TOP;
-        return s.rowTop + (slot - s.start) / COLUMNS * GameCatalog.ROW_H;
+        return s.rowTop + (slot - s.start) / columns() * (grid() == null ? GameCatalog.ROW_H : grid().row);
     }
 
     static float contentHeight(int count) {
-        int rows = rowsOf(Math.max(0, count));
+        int rows = rowsOf(Math.max(0, count), COLUMNS);
         if (rows == 0) return 0f;
         return GameCatalog.CARD_TOP + rows * GameCatalog.ROW_H;
     }
@@ -918,6 +999,7 @@ public final class HallModel {
         List<Section> list = sections();
         if (list.isEmpty()) return 0f;
         Section last = list.get(list.size() - 1);
+        if (grid() != null) return cardY(last.start + last.count - 1) + grid().cardHeight;
         return last.rowTop + last.rows() * GameCatalog.ROW_H;
     }
 
@@ -925,6 +1007,18 @@ public final class HallModel {
     int cardAt(float x, float y, float scroll) {
         int count = cardCount();
         if (tab == TAB_SETTINGS) return 0;
+        HostLayout g = grid();
+        if (g != null) {
+            if (!g.inside(x, y)) return -1;
+            for (Section section : sections()) {
+                int row = (int) Math.floor((y + scroll - section.rowTop) / g.row);
+                if (row < 0 || row >= section.rows()) continue;
+                int start = section.start + row * g.columns;
+                for (int i = start; i < Math.min(start + g.columns, section.start + section.count); i++)
+                    if (g.card(i - start, cardY(i)).hit(x, y + scroll)) return i;
+            }
+            return -1;
+        }
         for (int i = 0; i < count; i++) {
             float left = cardX(i), top = cardY(i) - scroll;
             if (x >= left && x <= left + GameCatalog.CARD_W

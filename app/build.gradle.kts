@@ -6,8 +6,8 @@ plugins {
 }
 
 // Single source of truth for the version: the manifest and the APK file name both use it.
-val appVersionName = "0.5.6"
-val appVersionCode = 95
+val appVersionName = "0.5.6.4"
+val appVersionCode = 99
 
 // v0.2.5.1: 鍥哄畾闀挎湡绛惧悕銆俴eystore/ 閲屾斁涓€鎶婁笉浼氭崲鐨?key锛宒ebug 涓?release 鍏辩敤瀹冿紝
 // 杩欐牱浠ュ悗瑕嗙洊瀹夎涓嶄細鍥犱负绛惧悕鍙樺寲鑰屼涪鏁版嵁锛堟湰鍦?ROM銆佹渶楂樺垎銆佹敹钘忛兘鐣欏湪 data 鐩綍锛夈€?
@@ -70,10 +70,13 @@ android {
 
     buildTypes {
         getByName("debug") {
+            buildConfigField("boolean", "LEGACY_HALL",
+                providers.gradleProperty("legacyHall").orNull.toBoolean().toString())
             // 娌＄敓鎴愯繃 keystore 鏃朵繚鎸侀粯璁?debug 绛惧悕锛屾瀯寤轰笉浼氬洜涓虹己鏂囦欢鑰屽け璐ャ€?
             if (hasFixedSigning) signingConfig = signingConfigs.getByName("wanbanFixed")
         }
         getByName("release") {
+            buildConfigField("boolean", "LEGACY_HALL", "false")
             isMinifyEnabled = false
             if (hasFixedSigning) signingConfig = signingConfigs.getByName("wanbanFixed")
         }

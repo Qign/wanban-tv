@@ -67,6 +67,7 @@ public final class RomLibrary {
     private final File dir;
     private final File marketDir;
     private final List<IndexRequests> requests = new ArrayList<>();
+    private final Map<String,IndexRequests> sourceGates = new LinkedHashMap<>();
     private final File installedFile;
     private final Handler main;
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -177,7 +178,7 @@ public final class RomLibrary {
         for (IndexRequests old : requests) old.cancel();
         requests.clear();
         for (MarketSources.Source src : sources) {
-            IndexRequests gate = new IndexRequests();
+            IndexRequests gate = sourceGate(src.id);
             requests.add(gate);
             IndexRequests.Request request = gate.begin(src.id, src.manifest, cacheFile(src));
             pool.execute(() -> {
@@ -189,6 +190,36 @@ public final class RomLibrary {
                 if (src.isRemote() && gate.accepts(request)) refreshRemote(src, gate, request, cached);
             });
         }
+    }
+
+    /** Refresh enabled FC sources in place; existing catalogs stay visible throughout. */
+    public void checkForUpdates() {
+        for (MarketSources.Source src : sources) if (!src.devOnly) retrySource(src.id);
+    }
+
+    public boolean retrySource(String id) {
+        for (MarketSources.Source src : sources) if (src.id.equals(id) && !src.devOnly) {
+            IndexRequests gate = sourceGate(src.id); requests.add(gate);
+            IndexRequests.Request request = gate.begin(src.id, src.manifest, cacheFile(src));
+            pool.execute(() -> {
+                if (src.isRemote()) refreshRemote(src,gate,request,readText(request.cache));
+                else {
+                    String text=readAsset(src.assetPath()); ParsedIndex parsed=parseIndex(text);
+                    main.post(() -> {
+                        if (!gate.accepts(request)) return;
+                        if(parsed!=null)commitSource(src,parsed,text,false);
+                        tv.wanban.service.market.MarketRefresh.shared.complete(src.id,src.name,parsed==null?"清单无效":"",
+                                parsed==null?java.util.Collections.emptyList():parsed.entries.keySet()); refresh();
+                    });
+                }
+            }); return true;
+        }
+        return false;
+    }
+
+    private IndexRequests sourceGate(String id) {
+        IndexRequests gate=sourceGates.get(id);
+        if(gate==null){gate=new IndexRequests();sourceGates.put(id,gate);}return gate;
     }
 
     /**
@@ -252,6 +283,7 @@ public final class RomLibrary {
     /** 主线程轻量提交单个源的结果：保存该源解析结果 → 重建合并目录 → 更新注册表。 */
     private void commitSource(MarketSources.Source src, ParsedIndex parsed, String text, boolean fromCache) {
         if (parsed == null || text == null) return;
+        if (fromCache) tv.wanban.service.market.MarketRefresh.shared.baseline(src.id, parsed.entries.keySet());
         if (fromCache && remoteTextBySource.containsKey(src.id)) return;
         if (text.equals(indexTextBySource.get(src.id))) return;
         parsedBySource.put(src.id, parsed);
@@ -344,17 +376,27 @@ public final class RomLibrary {
         if (text == null && url.startsWith("https://raw.githubusercontent.com/")) {
             text = httpGetText(PROXY_PREFIX + url);
         }
-        if (text == null || text.equals(cached) || !gate.accepts(request)) return;
+        if (!gate.accepts(request)) return;
         ParsedIndex parsed = parseIndex(text);
-        if (parsed == null) return;
+        if (parsed == null) {
+            main.post(() -> { if(gate.accepts(request)) {
+                tv.wanban.service.market.MarketRefresh.shared.complete(src.id,src.name,"网络或清单不可用",java.util.Collections.emptyList()); refresh();
+            }}); return;
+        }
+        String cacheError = "";
         try {
-            if (!gate.save(request, text) && gate.accepts(request)) Log.w(TAG, "FC cache rename failed");
+            if (!gate.save(request, text)) cacheError = "市场缓存保存失败";
         } catch (IOException failure) {
             Log.w(TAG, "FC cache write failed", failure);
+            cacheError = "市场缓存保存失败";
         }
         String fresh = text;
+        String result = cacheError;
         main.post(() -> {
-            if (gate.accepts(request)) commitSource(src, parsed, fresh, false);
+            if (gate.accepts(request)) {
+                commitSource(src, parsed, fresh, false);
+                tv.wanban.service.market.MarketRefresh.shared.complete(src.id,src.name,result,parsed.entries.keySet()); refresh();
+            }
         });
     }
 
@@ -584,6 +626,8 @@ public final class RomLibrary {
     private void start(String gameId, RomEntry item) {
         File out = file(gameId);
         if (out == null) return;
+        tv.wanban.service.market.ContentTasks.shared.init(context.getFilesDir());
+        if (!tv.wanban.service.market.ContentTasks.shared.acquire(gameId,item.sourceId,"rom:"+item.sha256+":"+item.bytes)) return;
         String[] ctx = contextOf(item);
         String repo = ctx == null ? "" : ctx[0];
         String base = ctx == null ? "" : ctx[1];
@@ -598,6 +642,8 @@ public final class RomLibrary {
     }
 
     public boolean cancel(String gameId) {
+        tv.wanban.service.market.ContentTasks.Snapshot task=tv.wanban.service.market.ContentTasks.shared.get(gameId);
+        if(task!=null&&!task.cancellable())return false;
         if (!downloader.isRunning(gameId)) return false;
         downloader.cancel(gameId);
         errors.remove(gameId);
@@ -614,7 +660,7 @@ public final class RomLibrary {
     public boolean remove(String gameId) {
         RomEntry item = entry(gameId);
         if (item == null) return false;
-        if (downloader.isRunning(gameId)) downloader.cancel(gameId);
+        if (downloader.isRunning(gameId)) return false;
         errors.remove(gameId);
         synchronized (item) { item.probed = false; }
         item.readyCheckAt = 0L;
@@ -628,6 +674,7 @@ public final class RomLibrary {
             GameCatalog.invalidate();
         }
         refresh();
+        tv.wanban.service.market.ContentTasks.shared.forget(gameId);
         return !RomStore.ready(out, item.bytes);
     }
 

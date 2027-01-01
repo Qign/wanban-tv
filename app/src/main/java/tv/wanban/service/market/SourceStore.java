@@ -268,7 +268,9 @@ public final class SourceStore {
         }
         for (Custom c : custom) {
             if (!type.equals(c.type)) continue;
-            out.add(new Entry(c.id, type, c.name, c.url, false, c.enabled, false));
+            String name = MusicPresets.ID_SHELVES.equals(c.id) && MusicPresets.isPreset(c.url)
+                    && "中文电台书架".equals(c.name) ? MusicPresets.NAME_SHELVES : c.name;
+            out.add(new Entry(c.id, type, name, c.url, false, c.enabled, false));
         }
         return out;
     }

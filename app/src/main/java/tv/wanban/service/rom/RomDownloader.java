@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import tv.wanban.service.market.ContentTasks;
+import tv.wanban.service.market.AtomicText;
 
 /**
  * A5.2: two-thread ROM downloader with a single in-flight task per game.
@@ -63,8 +65,7 @@ final class RomDownloader {
 
     void start(final String gameId, final String primary, final String fallback, final File target,
                final long expected, final String expectedHash, final Watch watch) {
-        if (running.contains(gameId)) return;
-        running.add(gameId);
+        if (!running.add(gameId)) return;
         cancelled.remove(gameId);
         percent.put(gameId, 0);
         pool.execute(new Runnable() {
@@ -79,6 +80,7 @@ final class RomDownloader {
                         if (attempt > 0 && url.equals(primary)) break;
                         if (cancelled.contains(gameId)) { error = "已取消"; break; }
                         try {
+                            ContentTasks.shared.update(gameId,ContentTasks.DOWNLOADING,0,"");
                             transfer(gameId, url, target, expected, expectedHash);
                             ok = true;
                         } catch (IOException failure) {
@@ -89,6 +91,8 @@ final class RomDownloader {
                     }
                 } finally {
                     running.remove(gameId);
+                    ContentTasks.shared.update(gameId, cancelled.contains(gameId) ? ContentTasks.CANCELLED : ok ? ContentTasks.READY : ContentTasks.FAILED,
+                            ok ? 100 : 0, error);
                     cancelled.remove(gameId);
                     if (!ok) percent.remove(gameId);
                     watch.changed();
@@ -132,15 +136,17 @@ final class RomDownloader {
                 out.write(buffer, 0, got);
                 done += got;
                 int shown = total > 0 ? (int) Math.min(99L, done * 100L / total) : 50;
-                if (shown != lastShown) { lastShown = shown; percent.put(gameId, shown); }
+                if (shown != lastShown) { lastShown = shown; percent.put(gameId, shown); ContentTasks.shared.update(gameId,ContentTasks.DOWNLOADING,shown,""); }
             }
             out.flush();
             out.close();
             out = null;
             if (done < MIN_BYTES) throw new IOException("文件过小 " + done + "B");
+            if (cancelled.contains(gameId)) throw new IOException("已取消");
+            ContentTasks.shared.update(gameId,ContentTasks.VERIFYING,100,"");
             if (!RomStore.verified(part, expected, expectedHash)) throw new IOException("文件大小或校验值不符");
-            if (target.exists() && !target.delete()) throw new IOException("目标文件被占用");
-            if (!part.renameTo(target)) throw new IOException("落盘失败");
+            // Android rename replaces the old file atomically; a failed rename preserves it.
+            if (!AtomicText.replace(part, target)) throw new IOException("落盘失败");
             percent.put(gameId, 100);
         } finally {
             if (out != null) try { out.close(); } catch (IOException ignored) { }

@@ -47,10 +47,13 @@ public final class RecentPlays {
     }
     public void remove(String id) { entries.remove(find(id)); }
     public String[] visible(Collection<String> available) {
+        return visible(available, VISIBLE_LIMIT);
+    }
+    public String[] visible(Collection<String> available, int columns) {
         List<String> ids = new ArrayList<>();
         for (Entry entry : entries) {
             if (available.contains(entry.id)) ids.add(entry.id);
-            if (ids.size() == VISIBLE_LIMIT) break;
+            if (ids.size() >= columns) break;
         }
         return ids.toArray(new String[0]);
     }

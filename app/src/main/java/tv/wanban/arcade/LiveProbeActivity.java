@@ -74,6 +74,7 @@ public final class LiveProbeActivity extends Activity {
     private boolean webMode;
     private TextView status;
     private TextView clock;
+    private TextView back;
     private ChannelListPanel panel;
     private SharedPreferences prefs;
 
@@ -85,14 +86,25 @@ public final class LiveProbeActivity extends Activity {
     private int index = 0;
     private boolean listOpen = false;
     private boolean loading = false;
+    private boolean playbackFailed;
+    private String playbackStatus = "载入中…";
+    private final Runnable playbackTimeout = () -> {
+        playbackFailed = true;
+        playbackStatus = "连接超时 · OK 重试 · ↑↓ 换台";
+        setStatus(statusLine(playbackStatus), true);
+    };
     private AudioManager audio;
     private boolean audioFocused;
+    private String musicBeforeLive="";
 
     /** 底部状态条自动隐藏：每次显示后 5 秒收起，不再常驻遮挡画面。 */
     private final Runnable hideStatus = new Runnable() {
         @Override
         public void run() {
-            if (status != null && !listOpen) status.setVisibility(View.INVISIBLE);
+            if (status != null && !listOpen) {
+                status.setVisibility(View.INVISIBLE);
+                if (back != null) back.setVisibility(View.INVISIBLE);
+            }
         }
     };
 
@@ -111,6 +123,7 @@ public final class LiveProbeActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NesLog.init(this);
+        musicBeforeLive=tv.wanban.service.music.MusicHub.suspendForLive(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -120,6 +133,9 @@ public final class LiveProbeActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(UiTokens.Colors.BG_BASE);
         video = new VideoView(this);
+        // Remote navigation belongs to this activity, including while VideoView has focus.
+        video.setFocusable(false);
+        video.setFocusableInTouchMode(false);
         root.addView(video, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -156,9 +172,21 @@ public final class LiveProbeActivity extends Activity {
         panel.setVisibility(View.GONE);
         root.addView(panel, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        back=new TextView(this);
+        back.setText("‹ 返回");back.setTextColor(UiTokens.Colors.TEXT_PRIMARY);back.setTextSize(16);
+        back.setGravity(Gravity.CENTER);back.setBackgroundColor(0xaa202a36);
+        FrameLayout.LayoutParams backLayout=new FrameLayout.LayoutParams(dp(88),dp(48),Gravity.TOP|Gravity.START);
+        backLayout.leftMargin=dp(16);backLayout.topMargin=dp(12);root.addView(back,backLayout);
+        back.setOnClickListener(v -> {if(listOpen)closeList();else finish();});
+        back.setFocusable(false);
+        video.setOnClickListener(v -> {if(playbackFailed)playCurrent("重试");else openList();});
+        status.setOnClickListener(v -> {if(playbackFailed)playCurrent("重试");else openList();});
         setContentView(root);
 
         video.setOnPreparedListener(mp -> {
+            main.removeCallbacks(playbackTimeout);
+            playbackFailed = false;
+            playbackStatus = "播放中";
             mp.setVolume(1f, 1f);
             // 不能再调 playCurrent/setVideoPath：VideoView 内部在 onPrepared 回调返回后
             // 会接着调 mMediaPlayer.getVideoWidth()，重建播放器会让该调用抛 IllegalStateException。
@@ -166,7 +194,10 @@ public final class LiveProbeActivity extends Activity {
         });
         video.setOnErrorListener((mp, what, extra) -> {
             if (webMode) return true;
-            if (!listOpen) setStatus(statusLine("播放失败 · OK 重试 · ↑↓ 换台"), true);
+            main.removeCallbacks(playbackTimeout);
+            playbackFailed=true;
+            playbackStatus = "播放失败 · OK 重试 · ↑↓ 换台";
+            if (!listOpen) setStatus(statusLine(playbackStatus), true);
             Log.w(TAG, "VideoView error what=" + what + " extra=" + extra + " url=" + currentUrl());
             return true;
         });
@@ -192,6 +223,30 @@ public final class LiveProbeActivity extends Activity {
     protected void onPause() {
         main.removeCallbacks(tickClock);
         super.onPause();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        // Child views can consume DPAD_CENTER as play/pause before Activity.onKeyDown.
+        // Route the complete remote key gesture before dispatching to the player.
+        if (isNavigationKey(event.getKeyCode())) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN
+                    && (event.getRepeatCount() == 0 || isDirectionKey(event.getKeyCode())))
+                onKeyDown(event.getKeyCode(), event);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    static boolean isDirectionKey(int key) {
+        return key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
+                || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+    }
+
+    static boolean isNavigationKey(int key) {
+        return isDirectionKey(key) || key == KeyEvent.KEYCODE_BACK
+                || key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                || key == KeyEvent.KEYCODE_SPACE || key == KeyEvent.KEYCODE_BUTTON_A;
     }
 
     @Override
@@ -241,6 +296,7 @@ public final class LiveProbeActivity extends Activity {
             case KeyEvent.KEYCODE_SPACE:
             case KeyEvent.KEYCODE_BUTTON_A:
                 if (listOpen) confirmPick();
+                else if(playbackFailed)playCurrent("重试");
                 else openList();
                 return true;
             default:
@@ -250,6 +306,7 @@ public final class LiveProbeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(playbackTimeout);
         main.removeCallbacks(hideStatus);
         main.removeCallbacks(tickClock);
         pool.shutdownNow();
@@ -260,6 +317,7 @@ public final class LiveProbeActivity extends Activity {
             web = null;
         }
         releaseAudioFocus();
+        if(isFinishing())tv.wanban.service.music.MusicHub.resumeAfterLive(this,musicBeforeLive);
         super.onDestroy();
     }
 
@@ -274,6 +332,7 @@ public final class LiveProbeActivity extends Activity {
         nav.open(index);
         main.removeCallbacks(hideStatus);
         status.setVisibility(View.INVISIBLE);
+        back.setVisibility(View.INVISIBLE);
         clock.setVisibility(View.GONE);
         panel.setVisibility(View.VISIBLE);
         panel.invalidate();
@@ -284,7 +343,7 @@ public final class LiveProbeActivity extends Activity {
         panel.setVisibility(View.GONE);
         clock.setVisibility(View.VISIBLE);
         status.setVisibility(View.VISIBLE);
-        setStatus(statusLine("播放中"));
+        setStatus(statusLine(playbackStatus), playbackFailed);
     }
 
     /**
@@ -297,9 +356,9 @@ public final class LiveProbeActivity extends Activity {
             panel.invalidate();
             return;
         }
-        closeList();
         if (picked >= channels.size()) return;
         index = picked;
+        closeList();
         playCurrent("选台");
     }
 
@@ -328,19 +387,25 @@ public final class LiveProbeActivity extends Activity {
 
     private void playCurrent(String verb) {
         if (channels.isEmpty()) return;
-        requestAudio();
+        main.removeCallbacks(playbackTimeout);
+        requestAudio();playbackFailed=false;
+        playbackStatus = "载入中…";
         LiveProbeConfig.Channel ch = channels.get(index);
         if (prefs != null) prefs.edit().putString(PREF_LAST_ID, ch.id).apply();
-        setStatus(statusLine(verb));
+        setStatus(statusLine(verb + " · " + playbackStatus));
         if (ch.web) {
             playWeb(ch.url);
             return;
         }
         showVideo();
         try {
+            video.stopPlayback();
             video.setVideoPath(ch.url);
             video.start();
+            main.postDelayed(playbackTimeout, 20000L);
         } catch (Throwable error) {
+            playbackFailed=true;
+            playbackStatus = "播放启动失败 · OK 重试";
             Log.w(TAG, "play failed url=" + ch.url + ": " + error);
             setStatus("播放启动失败：" + error.getMessage() + " · OK 重试 · Back 返回大厅", true);
         }
@@ -369,6 +434,9 @@ public final class LiveProbeActivity extends Activity {
                 @Override
                 @SuppressWarnings("deprecation")
                 public void onReceivedError(WebView v, int code, String desc, String failingUrl) {
+                    playbackFailed = true;
+                    playbackStatus = "网页加载失败 · OK 重试";
+                    setStatus(statusLine(playbackStatus), true);
                     Log.w(TAG, "Webview load error url=" + failingUrl + " code=" + code);
                 }
             });
@@ -421,6 +489,7 @@ public final class LiveProbeActivity extends Activity {
             if (status == null) return;
             status.setText(value);
             status.setVisibility(listOpen ? View.INVISIBLE : View.VISIBLE);
+            if (back != null) back.setVisibility(listOpen ? View.INVISIBLE : View.VISIBLE);
             main.removeCallbacks(hideStatus);
             if (!pin && !listOpen) main.postDelayed(hideStatus, STATUS_HIDE_MS);
         });
@@ -468,7 +537,7 @@ public final class LiveProbeActivity extends Activity {
                 });
                 return;
             }
-            List<LiveProbeConfig.Channel> parsed = LiveProbeConfig.parseM3u(text, new ArrayList<String>());
+            List<LiveProbeConfig.Channel> parsed = LiveProbeConfig.channelsForSource(source,text,new ArrayList<String>());
             if (parsed.isEmpty()) {
                 loading = false;
                 runOnUiThread(() -> {
@@ -589,10 +658,49 @@ public final class LiveProbeActivity extends Activity {
 
     /* ===================== 节目单弹层绘制 ===================== */
 
-    /** 左分组 + 右频道列表：全屏遮罩 + 面板，焦点态、滚动窗口都按当前光标实时计算。 */
+    /** 左半屏节目单；右半屏保留原播放画面，不绘制遮罩。 */
     private final class ChannelListPanel extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
+        private float panelLeft,panelRight,panelTop,listTop,listBottom,split,rowHeight,downX,downY,lastY;
+        private int drawnRows,groupFirst,rowFirst,pressedTarget=-1;
+        private boolean dragging,touchGroups;
+        @Override public boolean onTouchEvent(android.view.MotionEvent event){
+            float x=event.getX(),y=event.getY();int action=event.getActionMasked();
+            if(action==android.view.MotionEvent.ACTION_DOWN){
+                downX=x;downY=lastY=y;dragging=false;touchGroups=x<split;
+                pressedTarget=touchTarget(x,y);return true;
+            }
+            if(action==android.view.MotionEvent.ACTION_MOVE){
+                if(Math.hypot(x-downX,y-downY)>dp(10))dragging=true;
+                if(dragging&&Math.abs(y-lastY)>=rowHeight){
+                    if(touchGroups)nav.left();else nav.right();
+                    if(y<lastY)nav.down();else nav.up();lastY=y;invalidate();
+                }
+                return true;
+            }
+            if(action==android.view.MotionEvent.ACTION_UP){
+                int target=touchTarget(x,y);
+                if(!dragging&&target==pressedTarget){
+                    performClick();
+                    if(target==-2)closeList();
+                    else if(target>=100000)nav.pickGroup(target-100000);
+                    else if(target>=0){int chosen=nav.pickChannel(target);if(chosen>=0){closeList();index=chosen;playCurrent("选台");}}
+                    invalidate();
+                }
+                pressedTarget=-1;return true;
+            }
+            pressedTarget=-1;return true;
+        }
+        @Override public boolean performClick(){super.performClick();return true;}
+        private int touchTarget(float x,float y){
+            if(x<panelLeft||x>=panelRight||y<panelTop||y>=listBottom+dp(36))return -2;
+            if(y<listTop)return x>panelRight-dp(72)?-2:-1;
+            if(y>=listBottom)return -1;
+            int r=(int)((y-listTop)/rowHeight);if(r<0||r>=drawnRows)return -1;
+            if(x<split){int group=groupFirst+r;return group<nav.groupCount()?100000+group:-1;}
+            int target=rowFirst+r;return target<nav.groupSize(nav.group())?target:-1;
+        }
 
         ChannelListPanel() {
             super(LiveProbeActivity.this);
@@ -603,15 +711,13 @@ public final class LiveProbeActivity extends Activity {
         protected void onDraw(Canvas c) {
             int w = getWidth();
             int h = getHeight();
-            c.drawColor(UiTokens.alpha(UiTokens.Colors.OVERLAY_SCRIM, 70f));
-
-            float panelW = Math.min(dp(820), w - dp(96));
-            float panelH = h - dp(56);
-            float left = (w - panelW) / 2f;
-            float top = (h - panelH) / 2f;
+            float panelW = w * .5f;
+            float panelH = h;
+            float left = 0;
+            float top = 0;
             float radius = dp(18);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(UiTokens.Colors.BG_ELEVATED);
+            paint.setColor(UiTokens.alpha(UiTokens.Colors.BG_ELEVATED, 94f));
             rect.set(left, top, left + panelW, top + panelH);
             c.drawRoundRect(rect, radius, radius, paint);
             paint.setStyle(Paint.Style.STROKE);
@@ -623,12 +729,14 @@ public final class LiveProbeActivity extends Activity {
 
             float headH = dp(56);
             float footH = dp(36);
-            float leftW = dp(196);
+            float leftW = Math.min(dp(260),panelW*.30f);
             float contentTop = top + headH;
             float contentBottom = top + panelH - footH;
             float contentH = contentBottom - contentTop;
             float rowH = dp(48);
             int visibleRows = Math.max(1, (int) (contentH / rowH));
+            panelLeft=left;panelRight=left+panelW;panelTop=top;listTop=contentTop;listBottom=contentBottom;
+            split=left+leftW;rowHeight=rowH;drawnRows=visibleRows;
             int groupCount = nav.groupCount();
             boolean leftFocused = nav.pane() == LiveListNav.PANE_LEFT;
             boolean rightFocused = nav.pane() == LiveListNav.PANE_RIGHT;
@@ -638,8 +746,7 @@ public final class LiveProbeActivity extends Activity {
             // 标题栏
             txt(c, "直播节目单", left + dp(24), top + headH / 2f, 18f,
                     UiTokens.Colors.TEXT_PRIMARY, true);
-            txtRight(c, "共 " + channels.size() + " 个频道 · " + groupCount + " 个分组",
-                    left + panelW - dp(24), top + headH / 2f, 14f, UiTokens.Colors.TEXT_TERTIARY, false);
+            txtRight(c,"关闭",left+panelW-dp(20),top+headH/2f,16f,UiTokens.Colors.TEXT_PRIMARY,false);
             paint.setColor(UiTokens.Colors.BORDER_SUBTLE);
             c.drawRect(left + dp(16), contentTop, left + panelW - dp(16), contentTop + dp(1), paint);
 
@@ -648,6 +755,7 @@ public final class LiveProbeActivity extends Activity {
 
             // 左栏：分组（焦点在此栏时当前组带主色焦点框；焦点在右栏时只做选中底）
             int groupScroll = clamp(groupCursor - (visibleRows - 1) / 2, 0, Math.max(0, groupCount - visibleRows));
+            groupFirst=groupScroll;
             for (int i = 0; i < visibleRows; i++) {
                 int gi = groupScroll + i;
                 if (gi >= groupCount) break;
@@ -661,7 +769,7 @@ public final class LiveProbeActivity extends Activity {
                     if (leftFocused) {
                         paint.setStyle(Paint.Style.STROKE);
                         paint.setStrokeWidth(dp(2));
-                        paint.setColor(UiTokens.Colors.BRAND_PRIMARY);
+                        paint.setColor(0xfff4f7fb);
                         rect.set(left + dp(9), y + dp(4), left + leftW - dp(9), y + rowH - dp(4));
                         c.drawRoundRect(rect, dp(9), dp(9), paint);
                         paint.setStyle(Paint.Style.FILL);
@@ -681,6 +789,7 @@ public final class LiveProbeActivity extends Activity {
             int total = nav.groupSize(groupCursor);
             if (total > 0) {
                 int rowScroll = clamp(rowCursor - (visibleRows - 1) / 2, 0, Math.max(0, total - visibleRows));
+                rowFirst=rowScroll;
                 for (int i = 0; i < visibleRows; i++) {
                     int r = rowScroll + i;
                     if (r >= total) break;
@@ -698,7 +807,7 @@ public final class LiveProbeActivity extends Activity {
                         if (rightFocused) {
                             paint.setStyle(Paint.Style.STROKE);
                             paint.setStrokeWidth(dp(2));
-                            paint.setColor(UiTokens.Colors.BRAND_PRIMARY);
+                            paint.setColor(0xfff4f7fb);
                             rect.set(listLeft + dp(1), y + dp(4), listRight - dp(1), y + rowH - dp(4));
                             c.drawRoundRect(rect, dp(9), dp(9), paint);
                             paint.setStyle(Paint.Style.FILL);
@@ -722,7 +831,7 @@ public final class LiveProbeActivity extends Activity {
             c.restore();
 
             // 底部操作提示（面板内常驻：左栏选组 → 右栏选台）
-            txt(c, "左栏 ↑↓ 选组 · OK/→ 进右栏 · 右栏 ↑↓ 选台 · OK 确认 · ← 回左栏 · Back 关闭",
+            txt(c, fit("↑↓ 选择 · ←→ 分组/频道 · OK 播放 · 返回关闭", panelW-dp(48), 14f),
                     left + dp(24), contentBottom + footH / 2f, 14f, UiTokens.Colors.TEXT_TERTIARY, false);
         }
 

@@ -8,6 +8,14 @@ import java.nio.charset.StandardCharsets;
 /** 同目录暂存并同步到磁盘，Android 私有目录的 rename 原子替换目标，失败保留原文件。 */
 public final class AtomicText {
     private AtomicText() { }
+    public static String read(File file) throws IOException {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(file);
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer=new byte[8192];int n;
+            while((n=in.read(buffer))>0)out.write(buffer,0,n);
+            return new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }
+    }
 
     static File stage(File target, String text) throws IOException {
         File dir = target.getParentFile();

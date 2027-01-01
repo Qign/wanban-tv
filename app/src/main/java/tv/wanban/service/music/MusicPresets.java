@@ -11,7 +11,7 @@ public final class MusicPresets {
     /** 内置书架合集源地址（非真实 URL，仅作为内置源的稳定标识，不参与校验与网络请求）。 */
     public static final String PRESET_SHELVES = "wanban-preset://shelves";
     public static final String ID_SHELVES = "cmu-preset-shelves";
-    public static final String NAME_SHELVES = "中文电台书架";
+    public static final String NAME_SHELVES = "音乐电台";
     /** 书架索引真实地址。 */
     public static final String SHELVES_INDEX_URL =
             "https://raw.githubusercontent.com/Qign/wanban-apps/main/music/shelves/index.json";
