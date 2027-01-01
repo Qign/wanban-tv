@@ -225,6 +225,17 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         view.invalidate();
     }
 
+    /** Direct route from the music panel, reusing the existing source manager. */
+    public void enterMusicSources(boolean add) {
+        enterHome();
+        category = SettingsPage.CATEGORY_SOURCES;
+        srcTab = 2;
+        refreshSourceList();
+        focus = SettingsPage.focusOfRow(SettingsPage.SRC_ROW_ADD);
+        if (add) openSrcAdd();
+        view.invalidate();
+    }
+
     void enterUpdate() {
         screen = SettingsPage.SCREEN_UPDATE;
         category = SettingsPage.CATEGORY_UPDATE;

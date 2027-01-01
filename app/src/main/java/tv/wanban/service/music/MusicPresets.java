@@ -4,13 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 本地内置音乐源清单（v0.5.5.5 起）。
- *
- * <p>内置只有一条「中文电台书架」源：数据来自公开的 bb-radio-shelves 播客书架
- * （{@value #SHELVES_INDEX_URL}，每日健康检查、自动替换失效台），
- * 一个源下挂 10 个歌单（华语流行 / 全球热门 / 老歌怀旧 / 爵士 / 古典 / 电子 / 摇滚 / 轻音乐 / 儿歌 / 助眠），
- * 每个歌单 10 个电台直播流。原先的英文「电台直链」合集与「中文播客 RSS」合集已撤掉；
- * 播客 RSS 留给用户在「设置 › 源管理 › 音乐源 › 添加源」自行粘贴（1 个 RSS = 1 个歌单）。
+ * 内置音乐源的稳定标识。分类、名称和电台直链由 wanban-apps 仓库独立更新，
+ * 宿主只负责按书架协议读取元数据和在线播放，不内置音频资源。
  */
 public final class MusicPresets {
     /** 内置书架合集源地址（非真实 URL，仅作为内置源的稳定标识，不参与校验与网络请求）。 */
@@ -19,7 +14,7 @@ public final class MusicPresets {
     public static final String NAME_SHELVES = "中文电台书架";
     /** 书架索引真实地址。 */
     public static final String SHELVES_INDEX_URL =
-            "https://xinjiebi.github.io/bb-radio-shelves/shelves/index.json";
+            "https://raw.githubusercontent.com/Qign/wanban-apps/main/music/shelves/index.json";
 
     /** 一条内置源：设置页音乐源列表里的一行。 */
     public static final class Bundle {
@@ -42,7 +37,7 @@ public final class MusicPresets {
     public static List<Bundle> bundles() {
         List<Bundle> out = new ArrayList<Bundle>();
         out.add(new Bundle(ID_SHELVES, NAME_SHELVES, PRESET_SHELVES,
-                "播客书架 · 10 个歌单（华语流行 / 老歌怀旧 / 爵士 / 古典 …）· 点行选歌单"));
+                "精选直链电台 · 按歌单选择 · 内容在线更新"));
         return out;
     }
 

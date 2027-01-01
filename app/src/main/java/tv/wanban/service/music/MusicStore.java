@@ -46,6 +46,12 @@ public final class MusicStore {
 
     public int schemaVersion() { return prefs.getInt(KEY_SCHEMA, 1); }
 
+    public String playingPlaylistId() { return prefs.getString("playing_playlist_id", ""); }
+    public String playingPlaylistTitle() { return prefs.getString("playing_playlist_title", ""); }
+    public void savePlayingPlaylist(String id, String title) {
+        prefs.edit().putString("playing_playlist_id", id).putString("playing_playlist_title", title).apply();
+    }
+
     public boolean musicOn() { return prefs.getBoolean(KEY_MUSIC_ON, true); }
 
     public void saveMusicOn(boolean on) {
@@ -165,7 +171,7 @@ public final class MusicStore {
                 }
             }
             index = prefs.getInt(KEY_PLAYLIST_INDEX, -1);
-            if (index < 0 || index >= playlists.size()) index = playlists.isEmpty() ? -1 : 0;
+            if (index < -1 || index >= playlists.size()) index = -1;
         } catch (Exception error) {
             Log.w(TAG, "library unreadable: " + error);
             playlists.clear();

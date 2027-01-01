@@ -555,10 +555,27 @@ public final class ArcadeView extends View {
             @Override public void activatePlaylist(int index) { playMusicPlaylist(index); }
             @Override public void dismissMusicPanel() { closeMusicPanel(); }
             @Override public void changed() { invalidate(); }
+            @Override public void activateSource(int index) {
+                MusicPanel.Source source = musicPanel.source(index);
+                if (source == null) return;
+                MusicHub.browseSource(getContext(), source.url, source.id, source.name);
+                musicPanel.showPlaylists();
+                musicPanel.update(MusicHub.snapshot(getContext()), MusicHub.libraryState());
+                invalidate();
+            }
+            @Override public void manageMusicSources() {
+                boolean add = tv.wanban.service.market.SourceStore.get(getContext()).list("music").isEmpty();
+                closeMusicPanel();
+                selectHallTab(HallModel.TAB_SETTINGS);
+                settingsScreen().enterMusicSources(add);
+                inputRouter.reset();
+                invalidate();
+            }
         });
         /* v0.2.5.6（1219 反馈 2）：全新安装默认静音。
          * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
         soundOn = prefs.getBoolean("sound_on", false);
+        dexRuntime.setSoundEnabled(soundOn);
         /* v0.2.6.4：电视版虚拟按键已删除，只保留手机虚拟键的显隐；手柄样式改由 layout 包定义。 */
         phonePadOn = prefs.getBoolean("phone_pad_on", prefs.getBoolean("pad_on", true));
         virtualPad.setPreferredStyleId(prefs.getString("pad_style", ""));
@@ -876,9 +893,8 @@ public final class ArcadeView extends View {
 
     private float musicChipWidth() { return 320f * BOARD_TO_DESIGN; }
 
-    /** 顶栏音乐条命中（同样按滚动后的内容坐标判定；无队列时不可点）。 */
+    /** 顶栏音乐条命中（同样按滚动后的内容坐标判定；无队列时仍可点）。 */
     private boolean hallMusicAt(float x, float y) {
-        if (!MusicHub.snapshot(getContext()).hasQueue) return false;
         float yy = y + menuScroll;
         if (yy < 0f || yy > TOPBAR_H) return false;
         if (yy < TOPBAR_SEARCH_Y || yy > TOPBAR_SEARCH_Y + TOPBAR_SEARCH_H) return false;
@@ -886,11 +902,11 @@ public final class ArcadeView extends View {
         return x >= left && x <= left + musicChipWidth();
     }
 
-    /** 大厅顶栏音乐条（有队列时常驻；v0.5.5.3 可聚焦，单击/OK 打开音乐控制面板）。 */
+    /** 大厅顶栏音乐条（始终保留入口；可聚焦，单击/OK 打开音乐控制面板）。 */
     private void drawMusicChip(Canvas c) {
         MusicQueue.MusicSnapshot snap = MusicHub.snapshot(getContext());
-        hall.setMusicSlot(snap.hasQueue);
-        if (!snap.hasQueue) return;
+        hall.setMusicSlot(true);
+        pauseDialog.musicBar().set(snap);
         boolean focused = hall.tabFocused() && hall.musicFocused();
         pauseDialog.musicBar().drawCompact(c, musicChipLeft(), TOPBAR_SEARCH_Y,
                 musicChipWidth(), TOPBAR_SEARCH_H, focused);
@@ -901,10 +917,18 @@ public final class ArcadeView extends View {
     private void openMusicPanel() {
         MusicQueue.MusicSnapshot snap = MusicHub.snapshot(getContext());
         MusicLibrary lib = MusicHub.libraryState();
-        if (!snap.hasQueue && lib.size() == 0) {
-            showToast("还没有播放队列：到「设置 › 源管理 › 音乐源」点一个源开始播放");
-            return;
+        java.util.List<MusicPanel.Source> sources = new java.util.ArrayList<MusicPanel.Source>();
+        for (tv.wanban.service.market.SourceStore.Entry entry : tv.wanban.service.market.SourceStore.get(getContext()).list("music")) {
+            if (entry.enabled) sources.add(new MusicPanel.Source(entry.id, entry.name, entry.url));
         }
+        musicPanel.setSources(sources);
+        if (!lib.loading && !sources.isEmpty()) {
+            MusicPanel.Source source = sources.get(0);
+            for (MusicPanel.Source candidate : sources) if (candidate.id.equals(lib.sourceId)) source = candidate;
+            MusicHub.browseSource(getContext(), source.url, source.id, source.name);
+            lib = MusicHub.libraryState();
+        }
+        if (sources.isEmpty()) lib = MusicLibrary.empty();
         musicPanel.open(snap, lib);
         inputRouter.reset();
         invalidate();
@@ -946,7 +970,7 @@ public final class ArcadeView extends View {
                 break;
             case MusicBar.ACTION_STOP:
                 MusicHub.stop(getContext());
-                showToast("已停止播放");
+                showToast("已结束播放");
                 break;
             default: break;
         }
@@ -4229,7 +4253,7 @@ public final class ArcadeView extends View {
         if(hall==null)return;
         ensureSourcesFresh();
         /* v0.5.5.3：顶栏音乐条槽位随播放队列有无同步（无队列时焦点跳过该槽位）。 */
-        hall.setMusicSlot(MusicHub.snapshot(getContext()).hasQueue);
+        hall.setMusicSlot(true);
         String selectedId = hall.selectedId();
         String[] installed = hallMineIds();
         java.util.List<String> visible = new java.util.ArrayList<>();
@@ -4268,6 +4292,7 @@ public final class ArcadeView extends View {
         soundOn=on;
         prefs.edit().putBoolean("sound_on",on).apply();
         nes.setSound(on);
+        dexRuntime.setSoundEnabled(on);
         pauseDialog.setSound(on);
         invalidate();
     }
@@ -4814,6 +4839,8 @@ public final class ArcadeView extends View {
         return true;
     }
 
+    public void releaseAppSessions() { dexRuntime.close(); }
+
     public void pauseForBackground() {
         long now=SystemClock.uptimeMillis();
         if(!inMenu()){paused=true;pauseDialog.open();}
@@ -5039,7 +5066,7 @@ public final class ArcadeView extends View {
                 break;
             case PauseDialog.RESULT_MUSIC_STOP:
                 MusicHub.stop(getContext());
-                showToast("已停止播放");
+                showToast("已结束播放");
                 break;
             default: break;
         }

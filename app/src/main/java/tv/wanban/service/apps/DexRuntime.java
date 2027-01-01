@@ -50,10 +50,12 @@ public final class DexRuntime {
     private static final class Loaded {
         final DexClassLoader loader;
         final GameApp app;
+        final DexAppContext context;
 
-        Loaded(DexClassLoader loader, GameApp app) {
+        Loaded(DexClassLoader loader, GameApp app, DexAppContext context) {
             this.loader = loader;
             this.app = app;
+            this.context = context;
         }
     }
 
@@ -67,6 +69,7 @@ public final class DexRuntime {
     private final Map<String, String> notices = new HashMap<String, String>();
     private Listener listener;
     private volatile ToastSink toastSink;
+    private boolean soundEnabled;
 
     public DexRuntime(Context context) {
         Context app = context.getApplicationContext();
@@ -78,6 +81,18 @@ public final class DexRuntime {
     public void setListener(Listener listener) { this.listener = listener; }
 
     public void setToastSink(ToastSink toastSink) { this.toastSink = toastSink; }
+
+    /** The hall's sound_on preference also controls every mini-app effect session. */
+    public void setSoundEnabled(boolean enabled) {
+        soundEnabled = enabled;
+        for (Loaded entry : loaded.values()) entry.context.setSoundEnabled(enabled);
+    }
+
+    /** Host/activity disposal; normal app exits release just that app. */
+    public void close() {
+        for (Loaded entry : loaded.values()) dispose(entry);
+        loaded.clear();
+    }
 
     /** 清单是否声明了 capability: toast（纯逻辑，便于单测）。 */
     public static boolean acceptsToast(SourceIndex.Item item) {
@@ -114,15 +129,12 @@ public final class DexRuntime {
     /** 卸载 / 重装 / 更新前丢掉类与实例缓存，关闭旧 loader。 */
     public void evict(String slot) {
         Loaded entry = loaded.remove(slot);
-        if (entry != null) {
-            try { entry.app.stop(); } catch (Throwable ignored) { }
-            close(entry.loader);
-        }
+        if (entry != null) dispose(entry);
         unblock(slot);
         notices.remove(slot);
     }
 
-    /** Starts (or resumes from the cached instance) the app on {@code slot}. */
+    /** Starts the app on {@code slot}; stop/exit drops its instance and native resources. */
     public boolean start(String slot, long now) {
         if (!isApp(slot) || blocked.contains(slot)) return false;
         Loaded entry = loaded.get(slot);
@@ -132,6 +144,7 @@ public final class DexRuntime {
         }
         final Loaded target = entry;
         try {
+            target.context.resume();
             target.app.start(now);
             return true;
         } catch (Throwable error) {
@@ -153,6 +166,7 @@ public final class DexRuntime {
         Loaded retried = load(slot);
         if (retried == null) return null;
         try {
+            retried.context.resume();
             retried.app.start(now);
         } catch (Throwable again) {
             evict(slot);
@@ -198,10 +212,11 @@ public final class DexRuntime {
     public void pause(String slot, long now) {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot)) return;
+        entry.context.pause();
         try {
             entry.app.pause(now);
         } catch (Throwable error) {
-            Log.w(TAG, "pause threw: " + brief(error));
+            fail(slot, "pause", error);
         }
     }
 
@@ -209,9 +224,10 @@ public final class DexRuntime {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot)) return;
         try {
+            entry.context.resume();
             entry.app.resume(now);
         } catch (Throwable error) {
-            Log.w(TAG, "resume threw: " + brief(error));
+            fail(slot, "resume", error);
         }
     }
 
@@ -219,13 +235,8 @@ public final class DexRuntime {
     public void releaseInputs(String slot) { }
 
     public void stop(String slot) {
-        Loaded entry = loaded.get(slot);
-        if (entry == null) return;
-        try {
-            entry.app.stop();
-        } catch (Throwable error) {
-            Log.w(TAG, "stop threw: " + brief(error));
-        }
+        Loaded entry = loaded.remove(slot);
+        if (entry != null) dispose(entry);
     }
 
     /* ---------------- loading ---------------- */
@@ -281,6 +292,7 @@ public final class DexRuntime {
             return null;
         }
         DexClassLoader loader = null;
+        DexAppContext appContext = null;
         try {
             SdkOnlyClassLoader parent = new SdkOnlyClassLoader(DexRuntime.class.getClassLoader());
             loader = new DexClassLoader(dex.getAbsolutePath(), opt.getAbsolutePath(), null, parent);
@@ -294,12 +306,14 @@ public final class DexRuntime {
                 error[0] = "小应用「" + item.name + "」入口无效";
                 return null;
             }
-            GameApp app = construct(raw, new DexAppContext(context, item, dir, toastSink));
-            Loaded result = new Loaded(loader, app);
+            appContext = new DexAppContext(context, item, dir, toastSink, soundEnabled);
+            GameApp app = construct(raw, appContext);
+            Loaded result = new Loaded(loader, app, appContext);
             loaded.put(slot, result);
             return result;
         } catch (Throwable failure) {
             Log.e(TAG, "load " + item.id + " failed: " + brief(failure));
+            if (appContext != null) appContext.close();
             close(loader);
             error[0] = "小应用「" + item.name + "」加载失败";
             return null;
@@ -321,10 +335,7 @@ public final class DexRuntime {
     private void fail(String slot, String method, Throwable error) {
         Log.e(TAG, "app " + slot + " disabled in " + method + ": " + brief(error));
         Loaded entry = loaded.remove(slot);
-        if (entry != null) {
-            try { entry.app.stop(); } catch (Throwable ignored) { }
-            close(entry.loader);
-        }
+        if (entry != null) dispose(entry);
         failOnly(slot, "小应用异常已停用（" + method + "）");
     }
 
@@ -336,6 +347,14 @@ public final class DexRuntime {
             main.post(new Runnable() {
                 @Override public void run() { current.onAppFailure(slot, message); }
             });
+        }
+    }
+
+    private static void dispose(Loaded entry) {
+        // Silence before stop(): even a failing callback cannot leave native resources alive.
+        try { entry.context.close(); } finally {
+            try { entry.app.stop(); } catch (Throwable ignored) { }
+            close(entry.loader);
         }
     }
 

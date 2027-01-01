@@ -35,6 +35,8 @@ public final class MusicHub {
     private static int playlistIndex = -1;
     private static String librarySourceId = "";
     private static String librarySourceName = "";
+    private static String playingPlaylistId = "", playingPlaylistTitle = "", libraryMessage = "";
+    private static boolean browsingSource;
     /** 正在解析源或载入歌单曲目。 */
     private static boolean playlistLoading;
     /** 解析代次：切源 / 切歌单后丢弃过期回调。 */
@@ -50,6 +52,16 @@ public final class MusicHub {
         openSeq++;
         trackSeq++;
         playlistLoading = false;
+        browsingSource = false;
+    }
+
+    /** Playback commands must not cancel an independent directory refresh. */
+    private static void cancelPlaybackPending() {
+        if (!browsingSource) {
+            openSeq++;
+            playlistLoading = false;
+        }
+        trackSeq++;
     }
 
     private MusicHub() { }
@@ -70,6 +82,13 @@ public final class MusicHub {
                 playlistIndex = lib.index;
                 librarySourceId = lib.sourceId;
                 librarySourceName = lib.sourceName;
+                playingPlaylistId = s.playingPlaylistId();
+                playingPlaylistTitle = s.playingPlaylistTitle();
+                if (queue.size() > 0 && playingPlaylistId.isEmpty() && lib.index >= 0 && lib.index < playlists.size()) {
+                    playingPlaylistId = playlists.get(lib.index).id;
+                    playingPlaylistTitle = playlists.get(lib.index).title;
+                }
+                if (queue.size() == 0) { playlistIndex = -1; playingPlaylistId = ""; playingPlaylistTitle = ""; }
             }
         }
         return queue;
@@ -105,14 +124,12 @@ public final class MusicHub {
         MusicQueue.MusicSnapshot snap = q == null
                 ? new MusicQueue.MusicSnapshot(MusicQueue.State.IDLE, "", false, true, false, false, false, "")
                 : q.snapshot();
-        String title = playlistIndex >= 0 && playlistIndex < playlists.size()
-                ? playlists.get(playlistIndex).title : "";
-        return snap.withLibrary(title, playlistIndex, playlists.size(), playlistLoading);
+        return snap.withLibrary(playingPlaylistTitle, playlistIndex, playlists.size(), playlistLoading && !browsingSource);
     }
 
     /** 当前源歌单库快照：大厅音乐面板据此列歌单、切歌单。 */
     public static MusicLibrary libraryState() {
-        return new MusicLibrary(playlists, playlistIndex, playlistLoading, librarySourceId, librarySourceName);
+        return new MusicLibrary(playlists, playlistIndex, playlistLoading, librarySourceId, librarySourceName, libraryMessage);
     }
 
     private static void persist(Context context) {
@@ -122,6 +139,7 @@ public final class MusicHub {
             s.saveQueue(q.tracks(), q.index(), q.musicOn());
             s.saveFavorites(q.favorites());
             s.saveLibrary(playlists, playlistIndex, librarySourceId, librarySourceName);
+            s.savePlayingPlaylist(playingPlaylistId, playingPlaylistTitle);
         }
     }
 
@@ -145,12 +163,30 @@ public final class MusicHub {
 
     /**
      * 打开音乐源：后台解析源 → 歌单列表，落到主线程后自动载入第 1 个歌单开始播放。
-     * （内置书架 1 源 10 歌单；用户 RSS / m3u / 直链 1 源 1 歌单。）
+     * （内置书架的歌单数量由分发仓库目录决定；用户 RSS / m3u / 直链 1 源 1 歌单。）
      */
     public static void playSource(final Context context, final String url, final String sourceId, final String name) {
+        openSource(context, url, sourceId, name, true);
+    }
+
+    /** Browsing a source never starts, interrupts, or replaces the current playback queue. */
+    public static void browseSource(Context context, String url, String sourceId, String name) {
+        openSource(context, url, sourceId, name, false);
+    }
+
+    private static void openSource(final Context context, final String url, final String sourceId, final String name, final boolean autoPlay) {
         if (context == null || url == null || url.trim().isEmpty()) return;
+        queue(context);
         final int seq = ++openSeq;
         playlistLoading = true;
+        browsingSource = !autoPlay;
+        libraryMessage = "";
+        if (!librarySourceId.equals(sourceId == null ? "" : sourceId)) {
+            playlists.clear();
+            playlistIndex = -1;
+        }
+        librarySourceId = sourceId == null ? "" : sourceId;
+        librarySourceName = name == null ? "" : name;
         notifyChanged();
         IO.execute(new Runnable() {
             @Override public void run() {
@@ -160,6 +196,8 @@ public final class MusicHub {
                         if (seq != openSeq) return;
                         if (list == null || list.isEmpty()) {
                             playlistLoading = false;
+                            browsingSource = false;
+                            libraryMessage = "音乐源载入失败，请重新选择";
                             Log.w(TAG, "no playlist from " + url);
                             notifyChanged();
                             return;
@@ -167,11 +205,16 @@ public final class MusicHub {
                         playlists.clear();
                         playlists.addAll(list);
                         playlistIndex = -1;
+                        for (int i = 0; i < playlists.size(); i++) {
+                            if (playlists.get(i).id.equals(playingPlaylistId)) playlistIndex = i;
+                        }
                         librarySourceId = sourceId == null ? "" : sourceId;
                         librarySourceName = name == null ? "" : name;
                         playlistLoading = false;
+                        browsingSource = false;
                         persist(context);
-                        loadPlaylist(context, 0);
+                        if (autoPlay) loadPlaylist(context, 0);
+                        else notifyChanged();
                     }
                 });
             }
@@ -188,11 +231,14 @@ public final class MusicHub {
     private static void loadPlaylist(final Context context, final int index) {
         if (index < 0 || index >= playlists.size()) return;
         final MusicPlaylist playlist = playlists.get(index);
+        final String sourceName = librarySourceName;
         final MusicQueue q = queue(context);
-        boolean same = index == playlistIndex && q != null && q.size() > 0;
+        boolean same = playlist.id.equals(playingPlaylistId) && q != null && q.size() > 0;
         if (same) {
-            if (playlistLoading) {
-                cancelPending();
+            if (playlistLoading && !browsingSource) {
+                openSeq++;
+                playlistLoading = false;
+                libraryMessage = "";
                 notifyChanged();
             }
             /* 点的就是当前歌单：已停止 / 暂停 / 出错时相当于继续播放，正在播就不重载。 */
@@ -204,20 +250,25 @@ public final class MusicHub {
         }
         final int seq = ++openSeq;
         playlistLoading = true;
+        browsingSource = false;
+        libraryMessage = "";
         notifyChanged();
         IO.execute(new Runnable() {
             @Override public void run() {
-                final List<MusicTrack> tracks = PROVIDER.tracks(playlist, librarySourceName);
+                final List<MusicTrack> tracks = PROVIDER.tracks(playlist, sourceName);
                 MAIN.post(new Runnable() {
                     @Override public void run() {
                         if (seq != openSeq) return;
                         playlistLoading = false;
                         if (tracks == null || tracks.isEmpty()) {
+                            libraryMessage = "歌单载入失败，请重试或更换歌单";
                             Log.w(TAG, "no playable track from " + playlist.url);
                             notifyChanged();
                             return;
                         }
                         playlistIndex = index;
+                        playingPlaylistId = playlist.id;
+                        playingPlaylistTitle = playlist.title;
                         playTracks(context, tracks, 0);
                     }
                 });
@@ -268,13 +319,13 @@ public final class MusicHub {
         if (q == null) return;
         MusicQueue.State state = q.state();
         if (state == MusicQueue.State.PLAYING || state == MusicQueue.State.RESOLVING
-                || state == MusicQueue.State.BUFFERING || playlistLoading) pause(context);
+                || state == MusicQueue.State.BUFFERING || (playlistLoading && !browsingSource)) pause(context);
         else play(context);
     }
 
     public static void play(Context context) {
         MusicQueue q = queue(context);
-        if (q == null || playlistLoading || !q.resume()) return;
+        if (q == null || (playlistLoading && !browsingSource) || !q.resume()) return;
         ensureService(context);
         persist(context);
         startCurrent(context);
@@ -282,8 +333,8 @@ public final class MusicHub {
 
     public static void pause(Context context) {
         MusicQueue q = queue(context);
-        boolean loading = playlistLoading;
-        cancelPending();
+        boolean loading = playlistLoading && !browsingSource;
+        cancelPlaybackPending();
         if (q == null || (!q.pause() && !loading)) return;
         MusicService s = service();
         if (s != null) s.pausePlayer();
@@ -294,7 +345,7 @@ public final class MusicHub {
     public static void next(Context context) {
         MusicQueue q = queue(context);
         if (q == null || !q.musicOn() || !q.next()) return;
-        cancelPending();
+        cancelPlaybackPending();
         ensureService(context);
         persist(context);
         startCurrent(context);
@@ -303,7 +354,7 @@ public final class MusicHub {
     public static void prev(Context context) {
         MusicQueue q = queue(context);
         if (q == null || !q.musicOn() || !q.prev()) return;
-        cancelPending();
+        cancelPlaybackPending();
         ensureService(context);
         persist(context);
         startCurrent(context);
@@ -317,13 +368,16 @@ public final class MusicHub {
     }
 
     /**
-     * 停止播放：释放播放服务、撤掉前台通知，但保留队列、当前歌单与曲目位置。
-     * 主页顶栏音乐条仍在（显示「已停止」），再按播放从当前曲目重新开始。
+     * 结束播放：释放服务、撤掉通知并清空队列，保留歌单目录和收藏。
+     * 顶栏入口仍在，再选歌单才开始新的播放。
      */
     public static void stop(Context context) {
-        cancelPending();
+        cancelPlaybackPending();
         MusicQueue q = queue(context);
         if (q != null) q.stop();
+        playlistIndex = -1;
+        playingPlaylistId = "";
+        playingPlaylistTitle = "";
         stopService();
         persist(context);
         notifyChanged();
@@ -338,6 +392,9 @@ public final class MusicHub {
         playlistIndex = -1;
         librarySourceId = "";
         librarySourceName = "";
+        playingPlaylistId = "";
+        playingPlaylistTitle = "";
+        libraryMessage = "";
         stopService();
         persist(context);
         notifyChanged();
@@ -345,7 +402,23 @@ public final class MusicHub {
 
     /** 移除某个音乐源时调用：若正是当前歌单库所属源则清空，否则不动正在播放的内容。 */
     public static void removeSource(Context context, String sourceId) {
-        if (sourceId != null && sourceId.equals(librarySourceId)) clear(context);
+        MusicQueue q = queue(context);
+        boolean playing = q != null && q.current() != null && sourceId != null && sourceId.equals(q.current().sourceId);
+        if (sourceId != null && sourceId.equals(librarySourceId)) {
+            if (playing) clear(context);
+            else {
+                openSeq++;
+                playlistLoading = false;
+                browsingSource = false;
+                playlists.clear();
+                playlistIndex = -1;
+                librarySourceId = "";
+                librarySourceName = "";
+                libraryMessage = "";
+                persist(context);
+                notifyChanged();
+            }
+        } else if (playing) stop(context);
     }
 
     public static void setMusicOn(Context context, boolean on) {
@@ -353,7 +426,7 @@ public final class MusicHub {
         if (q == null) return;
         q.setMusicOn(on);
         if (!on) {
-            cancelPending();
+            cancelPlaybackPending();
             MusicService s = service();
             if (s != null) s.pausePlayer();
         }

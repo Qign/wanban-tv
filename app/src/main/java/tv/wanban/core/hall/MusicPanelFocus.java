@@ -22,6 +22,9 @@ public final class MusicPanelFocus implements FocusModel {
 
         /** 焦点或状态变化，需要重绘。 */
         void changed();
+
+        default void activateSource(int index) { }
+        default void manageMusicSources() { }
     }
 
     private final MusicPanel panel;
@@ -53,12 +56,15 @@ public final class MusicPanelFocus implements FocusModel {
 
     @Override public boolean activate(int index) {
         if (!panel.visible() || index < 0 || index >= panel.count()) return false;
-        int playlistCount = panel.playlistCount();
+        if (index == panel.sourceButtonIndex()) { panel.showSources(); host.changed(); return true; }
+        if (index == panel.manageButtonIndex()) { host.manageMusicSources(); return true; }
+        int playlistCount = panel.rowCount();
         if (index < playlistCount) {
             if (!panel.focusIndex(index)) return false;
             int target = panel.activatePlaylist();
             if (target < 0) return false;
-            host.activatePlaylist(target);
+            if (panel.sourcesVisible()) host.activateSource(target);
+            else host.activatePlaylist(target);
             host.changed();
             return true;
         }
@@ -76,14 +82,17 @@ public final class MusicPanelFocus implements FocusModel {
 
     @Override public int hit(float x, float y) {
         if (!panel.visible()) return -1;
+        int special = panel.specialAt(x, y);
+        if (special >= 0) return special;
         int playlist = panel.playlistAt(x, y);
         if (playlist >= 0) return playlist;
         int action = panel.buttonAt(x, y);
-        return action >= 0 ? panel.playlistCount() + action : -1;
+        return action >= 0 ? panel.rowCount() + action : -1;
     }
 
     @Override public boolean back() {
         if (!panel.visible()) return false;
+        if (panel.backToPlaylists()) { host.changed(); return true; }
         host.dismissMusicPanel();
         return true;
     }

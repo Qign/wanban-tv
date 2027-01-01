@@ -11,6 +11,14 @@ import java.io.InputStream;
  * 未声明 toast 时 {@link #toast(String)} 空操作（SDK v1 兼容新增，default 实现不影响老入口）。
  */
 public interface AppContext {
+    /** Host implementation exists, regardless of this app's declaration or mute state.
+     * Added in host 0.5.5.11; old hosts require catching NoSuchMethodError. */
+    default boolean supportsCapability(String name) { return false; }
+
+    /** Host supports the capability AND this package declares it.
+     * This is an availability query, not the current volume/device state. */
+    default boolean canIUse(String name) { return false; }
+
     /** 设计视口：固定 1280×720，宿主负责缩放到实际画布。 */
     int designWidth();
 

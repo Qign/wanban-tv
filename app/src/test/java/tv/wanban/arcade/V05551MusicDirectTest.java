@@ -238,7 +238,7 @@ public class V05551MusicDirectTest {
         assertEquals(MusicPresets.ID_SHELVES, shelves.id);
         assertEquals(MusicPresets.PRESET_SHELVES, shelves.uri);
         assertTrue("书架索引是真实 https 地址", MusicPresets.SHELVES_INDEX_URL.startsWith("https://"));
-        assertTrue(MusicPresets.SHELVES_INDEX_URL.contains("bb-radio-shelves"));
+        assertTrue(MusicPresets.SHELVES_INDEX_URL.contains("Qign/wanban-apps/main/music/shelves/"));
         assertEquals("置位地址解析成书架索引", MusicPresets.SHELVES_INDEX_URL,
                 MusicPresets.resolveUrl(MusicPresets.PRESET_SHELVES));
         assertEquals("普通源地址原样返回", "http://a.com/x.mp3", MusicPresets.resolveUrl("http://a.com/x.mp3"));

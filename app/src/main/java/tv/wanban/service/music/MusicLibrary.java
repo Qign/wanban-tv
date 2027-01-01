@@ -17,15 +17,22 @@ public final class MusicLibrary {
     public final boolean loading;
     public final String sourceId;
     public final String sourceName;
+    public final String message;
 
     public MusicLibrary(List<MusicPlaylist> playlists, int current, boolean loading,
             String sourceId, String sourceName) {
+        this(playlists, current, loading, sourceId, sourceName, "");
+    }
+
+    public MusicLibrary(List<MusicPlaylist> playlists, int current, boolean loading,
+            String sourceId, String sourceName, String message) {
         this.playlists = Collections.unmodifiableList(
                 playlists == null ? new ArrayList<MusicPlaylist>() : new ArrayList<MusicPlaylist>(playlists));
         this.current = current;
         this.loading = loading;
         this.sourceId = sourceId == null ? "" : sourceId;
         this.sourceName = sourceName == null ? "" : sourceName;
+        this.message = message == null ? "" : message;
     }
 
     public static MusicLibrary empty() {

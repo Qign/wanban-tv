@@ -14,7 +14,7 @@ import tv.wanban.service.music.MusicQueue;
  *
  * <p>纯自绘矢量图标，不依赖 emoji 字体；只读 {@link MusicQueue.MusicSnapshot}，不直接碰播放器。
  * 五个动作键（v0.5.5.5）：上一首 / 收藏 / 暂停或播放 / 下一首 / 停止；无队列或开关关闭时置灰。
- * 停止键只停止播放服务，保留队列与当前位置，主页音乐入口不消失。
+ * 结束播放清空队列，主页音乐入口始终保留。
  */
 public final class MusicBar {
     public static final int ACTION_PREV = 0;
@@ -55,13 +55,13 @@ public final class MusicBar {
     public boolean available() { return state.playable(); }
 
     public boolean actionEnabled(int action) {
+        if (action == ACTION_STOP) return state.hasQueue || state.switching;
+        if (action == ACTION_FAV) return state.hasQueue;
         if (!available()) return false;
         if (action == ACTION_TOGGLE) return !state.busy();
         if (action == ACTION_PREV) return state.canPrev;
         if (action == ACTION_NEXT) return state.canNext;
-        /* 停止：已有队列且当前有可停的东西（已停止 / 纯 IDLE 时置灰）。 */
-        if (action == ACTION_STOP) return state.state != MusicQueue.State.IDLE && state.state != MusicQueue.State.STOPPED;
-        return action == ACTION_FAV;
+        return false;
     }
 
     /** 命中测试：坐标为 Canvas 像素，barLeft / barTop 为本条左上角。 */
@@ -130,14 +130,13 @@ public final class MusicBar {
         }
     }
 
-    /** 大厅顶栏精简条：仅在有队列时显示；v0.5.5.3 起可聚焦，单击/按 OK 打开音乐控制面板。 */
+    /** 大厅顶栏精简条：始终显示；可聚焦，单击/按 OK 打开音乐控制面板。 */
     public void drawCompact(Canvas c, float x, float y, float w, float h) {
         drawCompact(c, x, y, w, h, false);
     }
 
     /** focused=true 时与顶栏搜索按钮同款焦点描边（BG_SELECTED + 品牌色 2px 外框）。 */
     public void drawCompact(Canvas c, float x, float y, float w, float h, boolean focused) {
-        if (!state.hasQueue) return;
         float r = UiTokens.Shape.PILL;
         float half = UiTokens.FOCUS_STROKE / 2f;
         rect.set(x, y, x + w, y + h);
@@ -156,9 +155,15 @@ public final class MusicBar {
         paint.setStyle(Paint.Style.FILL);
         UiTokens.TypeToken type = UiTokens.Type.TV_LABEL_M;
         /* 播放中只显示曲名；已停止 / 暂停 / 载入中带状态前缀，停止后入口仍在（如「已停止 · 曲名」）。 */
-        String label = "♪  " + (state.playing() ? "" : state.statusLine() + " · ") + state.title;
+        String label = compactLabel();
         textLeft(c, fit(label, type, w - bp(32f)), x + bp(16f),
                 type.baseline(y + (h - type.lineHeight()) / 2f), type, UiTokens.Colors.TEXT_PRIMARY);
+    }
+
+    public String compactLabel() {
+        if (!state.hasQueue) return "♪  音乐";
+        if (state.error()) return "♪  播放失败";
+        return "♪  " + (state.playing() ? "" : state.statusLine() + " · ") + state.title;
     }
 
     private void drawIcon(Canvas c, int action, float cx, float cy, float s, int color) {

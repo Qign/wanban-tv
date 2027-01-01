@@ -25,8 +25,8 @@ import static org.junit.Assert.*;
 
 /**
  * v0.5.5.5：
- * 一、「源 → 歌单 → 歌曲」三层：内置中文电台书架（1 源 10 歌单），书架 JSON 解析；
- * 二、停止键：MusicBar 五键，停止只停服务保留队列与当前位置，主页入口常驻；
+ * 一、「源 → 歌单 → 歌曲」三层：内置中文电台书架（1 源多个歌单），书架 JSON 解析；
+ * 二、停止键：MusicBar 五键，结束播放清空队列并保留收藏，主页入口常驻；
  * 三、大厅音乐面板切歌单（暂停面板只在当前歌单内切上一首 / 下一首）；
  * 四、顶栏焦点：经过态弱化，音乐条按 ↓ 直接落当前页网格首卡。
  */
@@ -149,38 +149,29 @@ public class V05553MusicCollectionsTest {
         t.q.stop();
         bar.set(t.q.snapshot());
         assertFalse("已停止时停止键置灰", bar.actionEnabled(MusicBar.ACTION_STOP));
-        assertTrue("已停止时播放键仍可用（可继续播放）", bar.actionEnabled(MusicBar.ACTION_TOGGLE));
+        assertFalse("结束后需重新选择歌单", bar.actionEnabled(MusicBar.ACTION_TOGGLE));
     }
 
-    @Test public void stopKeepsQueueAndPlaylistPosition() {
+    @Test public void endClearsQueueKeepsFavoritesAndRejectsLateCallbacks() {
         MusicTracker t = new MusicTracker();
-        t.q.playQueue(t.tracks, 0);
-        t.q.onPrepared();
-        assertTrue(t.q.next());
-        t.q.onPrepared();
-        assertEquals(1, t.q.index());
-
+        t.q.playQueue(t.tracks, 1);
+        t.q.favoriteToggle();
         t.q.stop();
-        assertEquals(MusicQueue.State.STOPPED, t.q.state());
-        assertEquals("停止不清队列", 2, t.q.size());
-        assertEquals("保留当前曲目位置", 1, t.q.index());
-        assertEquals(t.tracks.get(1).url, t.q.current().url);
-        MusicQueue.MusicSnapshot snap = t.q.snapshot();
-        assertTrue("有队列 → 主页音乐入口常驻", snap.hasQueue);
-        assertTrue("停止不是出错", !snap.error());
-        assertEquals("已停止", snap.statusLine());
-        assertEquals("已停止", snap.withLibrary("华语流行", 0, 10, false).statusLine());
-
-        assertTrue("停止后按播放：从当前曲目重新解析", t.q.toggle());
-        assertEquals(MusicQueue.State.RESOLVING, t.q.state());
-        assertEquals("仍在停止前那一首", 1, t.q.index());
+        t.q.onPrepared();
+        assertFalse(t.q.onCompletion());
+        assertFalse(t.q.onError("late"));
+        assertEquals(MusicQueue.State.IDLE, t.q.state());
+        assertEquals(0, t.q.size());
+        assertEquals(-1, t.q.index());
+        assertNull(t.q.current());
+        assertFalse(t.q.snapshot().hasQueue);
+        assertFalse(t.q.resume());
+        assertFalse(t.q.toggle());
+        assertEquals(1, t.q.favorites().size());
+        assertTrue(t.q.playQueue(t.tracks, 1));
+        assertTrue(t.q.isFavorite());
         t.q.onPrepared();
         assertEquals(MusicQueue.State.PLAYING, t.q.state());
-
-        t.q.clear();
-        assertEquals("清空队列才回 IDLE（移除源时用）", MusicQueue.State.IDLE, t.q.state());
-        assertEquals(0, t.q.size());
-        assertFalse(t.q.snapshot().hasQueue);
     }
 
     @Test public void switchingPlaylistShowsLoadingState() {
@@ -197,15 +188,15 @@ public class V05553MusicCollectionsTest {
         assertEquals("已停止", withLib.statusLine());
     }
 
-    @Test public void hubStopKeepsQueueAndReleasesService() throws Exception {
+    @Test public void hubEndsQueueAndReleasesService() throws Exception {
         String hub = read("app/src/main/java/tv/wanban/service/music/MusicHub.java");
-        assertTrue("停止：只 q.stop()，不清队列", hub.contains("public static void stop(Context context)") && hub.contains("q.stop();"));
+        assertTrue("结束播放调用队列 stop", hub.contains("public static void stop(Context context)") && hub.contains("q.stop();"));
         assertTrue("停止后释放播放服务", hub.contains("stopService();"));
         assertTrue("清空入口单独存在", hub.contains("public static void clear(Context context)") && hub.contains("q.clear();"));
         assertTrue("移除源只有当前源匹配才清空", hub.contains("public static void removeSource(Context context, String sourceId)"));
         assertTrue("切歌单入口", hub.contains("public static void playPlaylist(Context context, int index)"));
         assertTrue("源解析出歌单列表", hub.contains("PROVIDER.playlists(url, sourceId, name)"));
-        assertTrue("歌单加载曲目", hub.contains("PROVIDER.tracks(playlist, librarySourceName)"));
+        assertTrue("歌单加载曲目", hub.contains("PROVIDER.tracks(playlist, sourceName)"));
         assertTrue("歌单库快照", hub.contains("public static MusicLibrary libraryState()"));
 
         String svc = read("app/src/main/java/tv/wanban/service/music/MusicService.java");
@@ -219,67 +210,65 @@ public class V05553MusicCollectionsTest {
 
     /* ---------------- 三、大厅音乐面板切歌单 / 暂停面板只管当前歌单 ---------------- */
 
-    @Test public void musicPanelListsPlaylistsAndControlsBar() {
+    @Test public void longPlaylistUsesOnePressToSwitchAreasAndRestoresFocus() {
         MusicTracker t = new MusicTracker();
         t.q.playQueue(t.tracks, 0);
         t.q.onPrepared();
-        MusicLibrary lib = shelvesLibrary(10, 3);
+        MusicLibrary lib = shelvesLibrary(120, 3);
         MusicPanel panel = new MusicPanel();
         panel.open(t.q.snapshot(), lib);
         assertTrue(panel.visible());
-        assertEquals("多歌单：初始焦点在歌单列表", MusicPanel.ZONE_PLAYLISTS, panel.zone());
-        assertEquals(10 + MusicBar.ACTION_COUNT, panel.count());
-        assertEquals("焦点落在当前歌单上", 3, panel.playlistSelected());
-        assertEquals(3, panel.focusIndex());
-
-        assertTrue(panel.move(0, 1));
-        assertEquals(4, panel.playlistSelected());
-        assertTrue(panel.move(0, -1));
-        assertEquals(3, panel.playlistSelected());
-        assertEquals("激活即为选中的歌单下标", 3, panel.activatePlaylist());
-        assertEquals("焦点在歌单列表时不触发控制键", -1, panel.activate());
-
-        assertTrue("右进控制条，默认停暂停/播放键", panel.move(1, 0));
         assertEquals(MusicPanel.ZONE_BAR, panel.zone());
-        assertEquals(MusicBar.ACTION_TOGGLE, panel.selected());
-        assertEquals(10 + MusicBar.ACTION_TOGGLE, panel.focusIndex());
+        assertEquals(120 + MusicBar.ACTION_COUNT + 2, panel.count());
         assertTrue(panel.move(1, 0));
+        panel.focusPlaylist(99);
+        int scroll = panel.firstVisibleRow();
+        assertTrue(scroll > 0);
+        assertEquals(99, panel.activatePlaylist());
+        assertTrue(panel.move(-1, 0));
+        assertEquals(MusicBar.ACTION_TOGGLE, panel.selected());
+        assertTrue("first track skips disabled previous", panel.move(0, 1));
         assertEquals(MusicBar.ACTION_NEXT, panel.selected());
-        assertTrue("下一首之后是停止键", panel.move(1, 0));
-        assertEquals(MusicBar.ACTION_STOP, panel.selected());
-        assertEquals(MusicBar.ACTION_STOP, panel.activate());
-        assertFalse("停止键已在最右", panel.move(1, 0));
-        assertTrue("控制条按 ↑ 回歌单列表", panel.move(0, -1));
-        assertEquals(MusicPanel.ZONE_PLAYLISTS, panel.zone());
-
-        /* 切歌单载入中：面板仍可见，loading 透传，已选歌单不跳 */
+        assertTrue(panel.move(1, 0));
+        assertEquals(99, panel.playlistSelected());
+        assertEquals(scroll, panel.firstVisibleRow());
+        assertTrue(panel.move(-1, 0));
+        assertEquals(MusicBar.ACTION_NEXT, panel.selected());
         panel.update(t.q.snapshot(), new MusicLibrary(lib.playlists, 5, true, "cmu-s", "书架"));
         assertTrue(panel.loading());
-        assertEquals(3, panel.playlistSelected());
-
-        /* 队列与歌单都为空才关闭 */
-        t.q.clear();
-        panel.update(t.q.snapshot(), MusicLibrary.empty());
-        assertFalse(panel.visible());
+        assertEquals(99, panel.playlistSelected());
+        t.q.stop();
+        panel.update(t.q.snapshot(), lib);
+        assertTrue(panel.visible());
+        assertEquals(120, panel.playlistCount());
+        assertEquals(MusicPanel.ZONE_PLAYLISTS, panel.zone());
     }
 
-    @Test public void musicPanelWithSinglePlaylistOpensOnControlBar() {
-        MusicTracker t = new MusicTracker();
-        t.q.playQueue(t.tracks, 0);
-        t.q.onPrepared();
-        List<MusicPlaylist> one = new ArrayList<MusicPlaylist>();
-        one.add(new MusicPlaylist("p0", "cmu-rss", "我的播客", "播客 RSS", "https://example.com/feed.xml", MusicPlaylist.KIND_RSS));
-        MusicLibrary lib = new MusicLibrary(one, 0, false, "cmu-rss", "我的播客");
+    @Test public void emptyPanelKeepsEntrySourcesAndManagementReachable() {
         MusicPanel panel = new MusicPanel();
-        panel.open(t.q.snapshot(), lib);
-        assertEquals("单歌单（RSS）：直接聚焦控制条", MusicPanel.ZONE_BAR, panel.zone());
-        assertEquals(MusicBar.ACTION_TOGGLE, panel.selected());
-        assertEquals(1 + MusicBar.ACTION_TOGGLE, panel.focusIndex());
-        assertTrue(panel.move(0, -1));
-        assertEquals(MusicPanel.ZONE_PLAYLISTS, panel.zone());
-        assertEquals(0, panel.activatePlaylist());
-        assertTrue("列表右移回控制条", panel.move(1, 0));
-        assertEquals(MusicPanel.ZONE_BAR, panel.zone());
+        MusicQueue q = new MusicQueue();
+        panel.open(q.snapshot(), MusicLibrary.empty());
+        assertTrue(panel.visible());
+        assertEquals(MusicPanel.ZONE_MANAGE, panel.zone());
+        assertFalse(panel.move(-1, 0));
+        assertEquals("♪  音乐", panel.bar().compactLabel());
+        panel.setSources(Arrays.asList(new MusicPanel.Source("cmu-s", "源", "https://example.com/index.json")));
+        panel.open(q.snapshot(), MusicLibrary.empty());
+        assertEquals(MusicPanel.ZONE_SOURCE, panel.zone());
+        panel.showSources();
+        assertTrue(panel.sourcesVisible());
+        assertEquals("cmu-s", panel.source(panel.activatePlaylist()).id);
+        assertTrue(panel.backToPlaylists());
+        assertFalse(panel.sourcesVisible());
+        assertTrue(panel.focusIndex(panel.manageButtonIndex()));
+        assertEquals(MusicPanel.ZONE_MANAGE, panel.zone());
+        panel.update(q.snapshot(), shelvesLibrary(14, -1));
+        panel.focusPlaylist(10);
+        assertEquals(10, panel.activatePlaylist());
+        panel.setSources(new ArrayList<MusicPanel.Source>());
+        panel.update(q.snapshot(), shelvesLibrary(14, -1));
+        assertEquals(0, panel.playlistCount());
+        assertEquals(MusicPanel.ZONE_MANAGE, panel.zone());
     }
 
     @Test public void musicPanelFocusRoutesPlaylistSwitchAndStop() {
@@ -297,8 +286,9 @@ public class V05553MusicCollectionsTest {
             @Override public void dismissMusicPanel() { dismissed[0]++; }
             @Override public void changed() { }
         });
-        assertEquals(4 + MusicBar.ACTION_COUNT, focus.count());
-        assertEquals("初始焦点 = 当前歌单", 1, focus.focus());
+        assertEquals(4 + MusicBar.ACTION_COUNT + 2, focus.count());
+        assertEquals(4 + MusicBar.ACTION_TOGGLE, focus.focus());
+        focus.focus(1);
         assertTrue(focus.move(0, 1));
         assertEquals(2, focus.focus());
         assertTrue("OK 切歌单", focus.activate(focus.focus()));
@@ -310,6 +300,37 @@ public class V05553MusicCollectionsTest {
         assertTrue("OK 停止", focus.activate(focus.focus()));
         assertEquals(MusicBar.ACTION_STOP, actionActivated[0]);
 
+        assertTrue(focus.back());
+        assertEquals(1, dismissed[0]);
+    }
+
+    @Test public void sourcePickerRoutesWithoutPlayingAndBackRestoresDirectory() {
+        MusicPanel panel = new MusicPanel();
+        MusicQueue q = new MusicQueue();
+        panel.setSources(Arrays.asList(new MusicPanel.Source("cmu-s", "书架", "https://example.com/index.json")));
+        panel.open(q.snapshot(), shelvesLibrary(14, -1));
+        panel.focusPlaylist(9);
+        final int[] source = {-1}, playlist = {-1}, managed = {0}, dismissed = {0};
+        MusicPanelFocus focus = new MusicPanelFocus(panel, new MusicPanelFocus.Host() {
+            @Override public void activateMusicAction(int action) { fail("no playback command while browsing"); }
+            @Override public void activatePlaylist(int index) { playlist[0] = index; }
+            @Override public void activateSource(int index) { source[0] = index; }
+            @Override public void manageMusicSources() { managed[0]++; }
+            @Override public void dismissMusicPanel() { dismissed[0]++; }
+            @Override public void changed() { }
+        });
+        assertTrue(focus.activate(panel.sourceButtonIndex()));
+        assertTrue(panel.sourcesVisible());
+        assertTrue(focus.activate(0));
+        assertEquals(0, source[0]);
+        assertEquals(-1, playlist[0]);
+        assertFalse(q.snapshot().hasQueue);
+        assertTrue(focus.back());
+        assertFalse(panel.sourcesVisible());
+        assertEquals(9, panel.playlistSelected());
+        assertEquals(0, dismissed[0]);
+        assertTrue(focus.activate(panel.manageButtonIndex()));
+        assertEquals(1, managed[0]);
         assertTrue(focus.back());
         assertEquals(1, dismissed[0]);
     }

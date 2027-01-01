@@ -50,7 +50,10 @@ public class PlaybackIntentTest {
         load();
         queue.stop();
         queue.onPrepared();
-        assertEquals(MusicQueue.State.STOPPED, queue.state());
+        assertEquals(MusicQueue.State.IDLE, queue.state());
+        assertFalse(queue.resume());
+        assertFalse(queue.onError("late"));
+        assertEquals(0, queue.size());
         queue.setMusicOn(false);
         load();
         queue.setMusicOn(true);

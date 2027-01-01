@@ -123,6 +123,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         getWindow().clearFlags(0x80);
     }
 
+    @Override protected void onDestroy() {
+        if (arcadeView != null) arcadeView.releaseAppSessions();
+        super.onDestroy();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         clearWindowAwakeBit();

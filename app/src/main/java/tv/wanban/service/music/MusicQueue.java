@@ -17,7 +17,7 @@ import java.util.Set;
  * </pre>
  *
  * <p>不循环队列，到边界停住；连续 3 首解析/解码失败进入 ERROR 并提示，不无限重试。
- * STOPPED 表示用户主动停止播放：保留队列与当前位置，只释放播放服务，再按播放从当前曲目重新开始。
+ * 结束播放清空队列回到 IDLE；STOPPED 仅保留旧状态兼容。
  */
 public final class MusicQueue {
     public enum State { IDLE, RESOLVING, BUFFERING, PLAYING, PAUSED, STOPPED, ERROR }
@@ -200,17 +200,13 @@ public final class MusicQueue {
     }
 
     /**
-     * 停止播放：只停播放服务，不清队列、不丢当前歌单与曲目位置；
-     * 再次播放从当前曲目重新开始（主页音乐入口据此常驻）。
+     * 结束播放：清空队列、回到 IDLE，收藏保留。
      */
     public void stop() {
-        if (tracks.isEmpty()) { state = State.IDLE; return; }
-        consecutiveErrors = 0;
-        message = "";
-        state = State.STOPPED;
+        clear();
     }
 
-    /** 清空队列并回到 IDLE（移除当前音乐源时用，区别于 stop 的「保留现场」）。 */
+    /** 清空队列并回到 IDLE，保留收藏和音乐开关。 */
     public void clear() {
         tracks.clear();
         index = -1;

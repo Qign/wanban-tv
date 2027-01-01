@@ -8,7 +8,7 @@ import java.util.Map;
 import tv.wanban.service.market.MiniJson;
 
 /**
- * 播客书架（bb-radio-shelves）JSON 解析（纯 Java，零 Android 依赖，可 JVM 单测）。
+ * 电台书架 JSON 解析（纯 Java，零 Android 依赖，可 JVM 单测）。
  *
  * <p>数据结构：
  * <pre>
