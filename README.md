@@ -4,7 +4,7 @@
 
 > 当前正式版 **v0.5.6**（versionCode 95），收口至 **v0.5.5.16** 的 Beta 改动。大版本沿革见文末「版本沿革」。
 
-当前测试包 **v0.5.6.4 Beta**（versionCode 99）：设置使用柔和主题焦点并统一圆角；市场按游戏分类混排 FC 与玩伴小应用，显示首组标题并增加分类间距。选择“正式版 + Beta”通道可在线更新，详见[测试版说明](docs/release-0.5.6.4.md)。
+当前测试包 **v0.5.6.6 Beta**（versionCode 101）：市场支持未下载先收藏，Web 应用按需添加到我的，检查更新按所选源执行；当前宿主版本说明支持离线查看。修复手机挖孔区域背景与退出遮罩，补齐 DEX 触摸坐标和 32 个音效样本容量。选择“正式版 + Beta”通道可在线更新。
 
 ## 本版正式包
 
@@ -19,12 +19,12 @@
 暂停面板支持 DEX 小应用自定义操作、分页与列数配置；返回大厅、返回大厅·保留、重新开始均直接执行。FC 普通返回丢弃本局快照，保留返回可继续本局。DEX 提供异步网络、应用独立文件和宿主弹窗接口，见 [宿主平台基础](docs/platform-capabilities.md)。暂停时保留 DEX 画面，音乐空队列可直接按播放开始。沿用常驻音乐入口及独立更新目录，见 [大厅音乐](docs/music.md)。本轮市场、设置、直播和音乐调整见 [0.5.6.3 电视反馈修复](docs/release-0.5.6.3.md)。
 
 - **平台**：Android TV / Leanback，横屏全屏；仅 `arm64-v8a`（minSdk 23，targetSdk 28，compileSdk 35）
-- **主包内容**（v0.5.1 起）：1 款离线 H5（节奏接物 · TV）+ 游戏市场（在线渠道清单），不再内置在线网页应用与 Java 小游戏
+- **主包内容**（v0.5.6.6 起）：游戏市场与运行容器，不再内置 H5 或 Java 小游戏；网页应用也从市场按需添加
 
 | 内容 | 说明 |
 | --- | --- |
 | 在线网页应用（小恐龙 / GamesOnTV / Surf / 快手） | 不进主包：由 `wanban-apps/webapps.json` 在线拉取并缓存（`files/market/webapps.json`），`WebGameActivity` 内嵌 WebView 加载 |
-| 节奏接物 · TV（22） | 离线内置 H5（`assets/webgame/rhythm_tv.html`，`WebViewAssetLoader` 虚拟域名，断网可玩） |
+| 节奏接物 H5（历史） | 宿主已移除，原样归档在应用仓库 `archives/rhythmcatch-h5/`，不进入市场；Java 版继续使用 `tv.wanban.rhythmcatch`，不迁移 H5 存档 |
 | FC 模拟器游戏 | 游戏市场在线下载，FCEUmm 核心运行（白名单清单不进主包：由 `wanban-apps/fc-rom.json` 在线拉取并缓存 `files/market/fc-rom.json`） |
 | 玩伴小应用（DEX） | 远端源 `wanban-apps` 的 `index.json` 分发，如 10 号「迷宫追逐」；`.wba` 包经 `DexRuntime` 加载 |
 | 手机手柄 H5 插件 | 设置 ›「扩展与插件」从 `wanban-apps/plugins.json` 在线拉取（`kind: pad-h5`），缓存 `files/plugins/pad-h5/<ver>/handheld.html`；校验不过或未装时回退内置 `assets/www/handheld.html` |
@@ -46,7 +46,7 @@
 
 - Java 17，纯自绘 Canvas UI；外部依赖仅 `junit:junit:4.13.2`（test）与 `androidx.webkit:webkit:1.11.0`（离线 H5）
 - AGP 8.7.3，Gradle Wrapper 9.7.1；`packaging.jniLibs.useLegacyPackaging = true`（核心 so 必须真实落盘）
-- 单测 598 项（JVM 单测，`./gradlew testDebugUnitTest`）
+- 单测 681 项（JVM 单测，`./gradlew testDebugUnitTest`）
 
 ```
 app/src/main/java/tv/wanban/
@@ -58,7 +58,7 @@ app/src/main/java/tv/wanban/
              update（在线更新）
   apps/      内置小游戏占位（v0.4.0.6 起已移出）
 app/src/main/jni/nes_bridge.c      JNI 桥源码（产出 libwanban_nes.so，预编译放在 jniLibs）
-app/src/main/assets/               market（源注册表 sources.json）、webgame（离线 H5）、www（手机手柄页）
+app/src/main/assets/               market（源注册表 sources.json）、release-notes（当前版本说明）、www（手机手柄页）
 ```
 
 ## 构建
@@ -98,6 +98,7 @@ $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android23-clang \
 
 | 版本 | 要点 |
 | --- | --- |
+| 0.5.6.6 | Beta：市场收藏与个人库分离；Web 按需添加；按所选源检查更新与四项市场工具；当前宿主说明离线可读；手机挖孔背景与全屏退出遮罩；DEX 直接触摸与 32 音效样本；退役 H5 节奏接物，Java 版保留 |
 | 0.5.6 | 正式版：收口至 0.5.5.16 的 Beta 改动；大厅音乐、主题与设置、最近游玩/搜索筛选/应用管理、小应用公共能力、旧 DEX 兼容、暂停布局与内容说明拆分；固定签名覆盖更新保留数据 |
 | 0.5.5 | 正式版：源管理与手机通用入口、存储缓存清理、FC 双源与已下载内容保留、小应用更新输入声明同步 |
 | 0.1.x – 0.2.6 | 第一版大厅与内置 Java 小游戏（贪吃蛇等 11 款 + 小恐龙网页版）、键鼠/手柄输入、设置与版本检查 |

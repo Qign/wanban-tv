@@ -103,6 +103,17 @@ public final class DexRuntime {
         } catch(Throwable error) { fail(slot,"onInput",error); return false; }
     }
 
+    public boolean onPointer(String slot, String action, int phase, float x, float y,
+                             long now, int deviceId, String source) {
+        Loaded entry = loaded.get(slot);
+        if (entry == null || blocked.contains(slot)) return false;
+        try {
+            tv.wanban.sdk.InputEvent event = new tv.wanban.sdk.InputEvent(action, phase, source,
+                    x, y, 0, now, deviceId, entry.context.playerFor(deviceId));
+            return entry.input.onPointer(tv.wanban.sdk.InputSpec.of(slot), event);
+        } catch (Throwable error) { fail(slot, "onPointer", error); return false; }
+    }
+
     private final Context context;
     private final File filesDir;
     private final Handler main;

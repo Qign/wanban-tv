@@ -76,7 +76,7 @@ public final class GameRegistry {
 
     /**
      * v0.5.4.2：摘掉一条已注册内容（关闭 FC 市场源后市场与「我的」都不该再出现它的未下载条目）。
-     * 只供源启停联动使用；内置条目（离线 H5 等）不要移除。移除后重建后续下标，保持 O(1) 查找。
+     * 供源启停和清单移除条目时联动使用。移除后重建后续下标，保持 O(1) 查找。
      */
     public synchronized boolean remove(String id) {
         if (id == null) return false;
@@ -140,8 +140,7 @@ public final class GameRegistry {
            10 迷宫追逐自 v0.4.0.5 起改为 wanban-apps 渠道 DEX 小应用，同样永久作废。 */
 
         /* 9 / 16 / 18 / 21 四款在线网页应用已迁出宿主：配置真源是应用仓库的
-           webapps.json，由 WebAppLibrary 在线拉到后经 WebAppConfig 注册为 KIND_WEB。
-           宿主只内置 22 号离线 H5（页面在 APK assets 里，不走在线清单）。 */
+           webapps.json，由 WebAppLibrary 在线拉到后经 WebAppConfig 注册为 KIND_WEB。 */
 
         // 14-15 NES（FCEUmm 核心）：内置 FC 已下线，NesRom.ALL 为空；保留循环供后续在线 ROM 注册
         for (NesRom rom : NesRom.ALL) {
@@ -150,13 +149,7 @@ public final class GameRegistry {
                     GameMetadata.pad(P_DPAD | P_OK | P_SECOND | P_START | P_SELECT,
                             "A", "B", GameMetadata.SECOND_KEY_B, "START")));
         }
-        /* v0.4.0.3: 22 号「节奏接物 · TV」——离线内置 H5，页面随 APK 装在 assets/webgame 里，
-           由同一个 WebView 容器加载，断网也能玩。操作只用遥控器方向键 + 确认键。 */
-        GameMetadata rhythmTv = new GameMetadata(WebGameModule.RHYTHM_TV_ID, GameMetadata.KIND_WEB,
-                WebGameModule.title(WebGameModule.RHYTHM_TV_ID),
-                "节", RM | KB | GP, IMMERSIVE, DPAD | OK, RemoteGameModule.class,
-                GameMetadata.pad(P_DPAD | P_OK, "确认"));
-        registerWeb(rhythmTv, "dpad", WebGameModule.KEY_ENTER);
+        // The retired H5 is archived in wanban-apps; Java rhythmcatch is distributed separately.
     }
 
     /** 网页应用注册：旧字段照常派生，再补上 {@code input.web} 声明（profile + confirmKeys）。 */

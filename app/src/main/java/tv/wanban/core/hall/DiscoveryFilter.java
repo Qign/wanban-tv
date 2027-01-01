@@ -11,9 +11,9 @@ public final class DiscoveryFilter {
     public static final String[] LABELS = {"全部设备", "当前设备可玩", "遥控器可玩", "手柄可玩", "键盘可玩", "鼠标可玩", "直接触摸", "虚拟按键可玩"};
     public static final class Selection {
         public String type="", origin="", category="";
-        public int device, installed;
-        public Selection copy(){Selection s=new Selection();s.type=type;s.origin=origin;s.category=category;s.device=device;s.installed=installed;return s;}
-        public boolean empty(){return type.isEmpty()&&origin.isEmpty()&&category.isEmpty()&&device==0&&installed==0;}
+        public int device, installed, sort;
+        public Selection copy(){Selection s=new Selection();s.type=type;s.origin=origin;s.category=category;s.device=device;s.installed=installed;s.sort=sort;return s;}
+        public boolean empty(){return type.isEmpty()&&origin.isEmpty()&&category.isEmpty()&&device==0&&installed==0&&sort==0;}
         public boolean matches(String contentType,String kind,String platform,String category,String[] sources,boolean local,boolean update){
             if(!type.isEmpty()&&!"favorite".equals(type)&&!type.equals(contentType))return false;
             if(!this.category.isEmpty()&&!this.category.equals(category))return false;

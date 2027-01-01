@@ -53,8 +53,8 @@ public class WebGameActivity extends Activity {
 
     private WebView web;
     private TextView status;
-    private String gameId = WebGameModule.RHYTHM_TV_ID;
-    private String url = WebGameModule.url(WebGameModule.RHYTHM_TV_ID);
+    private String gameId = "";
+    private String url = "";
     private boolean failed;
 
     /**
@@ -86,6 +86,7 @@ public class WebGameActivity extends Activity {
             if (extra != null && !extra.isEmpty()) url = extra;
         }
         /* v0.4.0.2：必须等 gameId 定下来再设，且只对桌面 UA 的网页应用（当前仅 21 快手）设。 */
+        if (!WebGameModule.isWeb(gameId) || url == null || url.isEmpty()) { finish(); return; }
         applyVolumeStream(gameId);
         /* v0.4.0.3：离线游戏的页面本体在 APK 里，装一个 assets 装载器把虚拟域名映射到 assets。
            在线站点不建装载器，shouldInterceptRequest 直接放行，行为与改动前一致。 */
@@ -226,6 +227,7 @@ public class WebGameActivity extends Activity {
         /* v0.4.0.1: 复用容器换了网页应用，UA 与视口策略要跟着换（21 快手走桌面 UA）。 */
         if (web != null) applyUserAgent(web.getSettings(), gameId);
         /* v0.4.0.2: 复用容器换了网页应用，音量流与页面内治理也要按新的 gameId 重算。 */
+        if (!WebGameModule.isWeb(gameId) || url == null || url.isEmpty()) { finish(); return; }
         applyVolumeStream(gameId);
         /* v0.4.0.3: 复用时可能从在线站点切到离线游戏（或反之），装载器与 JS 桥跟着重算；
            暂停态一律清零，上一次页面留下的状态不能算到这一款头上。 */

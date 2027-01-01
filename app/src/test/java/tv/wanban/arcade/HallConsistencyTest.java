@@ -31,7 +31,6 @@ public class HallConsistencyTest {
             {WebGameModule.GAMES_ON_TV_ID, "GamesOnTV", "视"},
             {WebGameModule.SURF_ID, "Surf", "浪"},
             {WebGameModule.KUAISHOU_ID, "快手", "快"},
-            {WebGameModule.RHYTHM_TV_ID, "节奏接物", "节"},
     };
 
     @Test public void everySlotPaintsTheGameItLaunches() {
@@ -91,8 +90,9 @@ public class HallConsistencyTest {
         assertTrue("expected at least the built-in web games, got " + Arrays.toString(seen.toArray()),
                 seen.containsAll(Arrays.asList(
                         WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
-                        WebGameModule.SURF_ID, WebGameModule.KUAISHOU_ID,
-                        WebGameModule.RHYTHM_TV_ID)));
+                        WebGameModule.SURF_ID, WebGameModule.KUAISHOU_ID)));
+        assertNull(GameRegistry.get().find(WebGameModule.RHYTHM_TV_ID));
+        assertFalse(WebGameModule.isWeb(WebGameModule.RHYTHM_TV_ID));
     }
 
     @Test public void mazeChaseIsRetiredFromHost() {

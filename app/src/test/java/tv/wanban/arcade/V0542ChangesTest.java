@@ -215,8 +215,8 @@ public class V0542ChangesTest {
         assertTrue("已下载记录独立于源", rom.contains("installed.json") && rom.contains("isLocalOnly("));
         String view = read("app/src/main/java/tv/wanban/core/hall/ArcadeView.java");
         String mine = methodBody(view, "private String[] hallMineIds()");
-        assertTrue("我的页 FC 条目需仍属启用源且已就绪", mine.contains("KIND_FC.equals(")
-                && mine.contains("isFc(id)") && mine.contains("HallCardText.READY"));
+        assertTrue("我的页使用独立的个人库状态", mine.contains("personal.mineIds(")
+                && mine.contains("this::isInstalledEntry") && mine.contains("hall.favorites()"));
         assertTrue("市场按源筛选用成员集合", view.contains("e.inSource(marketSourceId)"));
         assertTrue("源变更后刷新大厅", view.contains("ensureSourcesFresh()"));
     }

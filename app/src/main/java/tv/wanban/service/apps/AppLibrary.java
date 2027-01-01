@@ -396,17 +396,20 @@ public final class AppLibrary {
      * 显式检查更新：重拉清单、只比对不下载，结果落盘到 check-result.json。
      * 返回 false 表示正在检查或没有可用源。
      */
-    public boolean checkForUpdates() {
+    public boolean checkForUpdates() { return checkForUpdates(null); }
+
+    public boolean checkForUpdates(java.util.Collection<String> sourceIds) {
         if (checking || appSources.isEmpty()) return false;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            return main.post(this::checkForUpdates);
+            return main.post(() -> checkForUpdates(sourceIds));
         }
         checking = true;
         lastCheckError = "";
         refresh();
         pendingChecks.clear(); checkErrors.clear();
-        for (MarketSources.Source s : appSources) pendingChecks.add(s.id);
-        for (MarketSources.Source s : appSources) loadIndex(s, true);
+        for (MarketSources.Source s : appSources) if(sourceIds==null||sourceIds.contains(s.id)) pendingChecks.add(s.id);
+        if(pendingChecks.isEmpty()){checking=false;return false;}
+        for (MarketSources.Source s : appSources) if(pendingChecks.contains(s.id)) loadIndex(s, true);
         return true;
     }
 

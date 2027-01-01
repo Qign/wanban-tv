@@ -25,7 +25,7 @@ import java.util.concurrent.Executors;
  * <p>清单真源固定在应用仓库：{@value #MANIFEST_URL}。宿主不内置在线站点配置：
  * 启动先读上一次成功拉取的缓存（{@code files/market/webapps.json}），随后后台再拉一次，
  * 成功后原子写缓存并把新条目安装进大厅（{@link WebAppConfig#install}）。
- * 断网时只用上次缓存；首次启动且无网则只显示内置离线的 22 号。
+ * 断网时只用上次缓存；首次启动且无网时不预置网页条目。
  */
 public final class WebAppLibrary {
     private static final String TAG = "WanbanWebApps";
@@ -50,6 +50,8 @@ public final class WebAppLibrary {
     private volatile View target;
     private volatile String lastText = "";
     private volatile String lastRemoteText = "";
+    private volatile boolean checking;
+    private int requestVersion;
     private final java.util.concurrent.atomic.AtomicInteger dataVersion =
             new java.util.concurrent.atomic.AtomicInteger();
 
@@ -58,7 +60,7 @@ public final class WebAppLibrary {
                 ? context : context.getApplicationContext();
         this.cacheFile = new File(new File(this.context.getFilesDir(), "market"), "webapps.json");
         this.main = new Handler(Looper.getMainLooper());
-        /* 0.5.2.8：缓存读盘挪后台，首帧不等在线网页应用清单；22 号离线 H5 首帧即可玩。 */
+        /* 缓存读盘挪后台，首帧不等在线网页应用清单。 */
         pool.execute(new Runnable() {
             @Override public void run() {
                 final String cached = readText(cacheFile);
@@ -75,23 +77,43 @@ public final class WebAppLibrary {
     public void setTarget(View view) { this.target = view; }
 
     public int dataVersion() { return dataVersion.get(); }
+    public boolean hasCatalog(){return !lastText.isEmpty();}
+    public boolean sourceEnabled(){
+        tv.wanban.service.market.MarketSources.Source source=tv.wanban.service.market.MarketSources.load(context)
+                .byId(tv.wanban.core.hall.PersonalLibrary.WEB_SOURCE);
+        return source!=null&&source.enabled;
+    }
+    public boolean checkForUpdates(){
+        if(checking||!sourceEnabled())return false;
+        checking=true;refreshRemote(true);return true;
+    }
 
     private void refreshRemote() {
-        pool.execute(new Runnable() {
-            @Override public void run() {
-                final String text = httpGetText(MANIFEST_URL);
-                if (text == null || text.equals(lastText)) return;
-                main.post(new Runnable() {
-                    @Override public void run() { install(text, false); }
-                });
-            }
+        main.post(()->{if(sourceEnabled()&&!checking)refreshRemote(false);});
+    }
+    private void refreshRemote(boolean manual){
+        final int request=++requestVersion;
+        pool.execute(()->{
+            final String text=httpGetText(MANIFEST_URL);
+            main.post(()->{
+                if(request!=requestVersion)return;
+                boolean valid=text!=null&&sourceEnabled()&&install(text,false);
+                if(manual){
+                    checking=false;
+                    tv.wanban.service.market.MarketRefresh.shared.complete(
+                            tv.wanban.core.hall.PersonalLibrary.WEB_SOURCE,"网页小应用",valid?"":"网络或清单不可用",
+                            java.util.Arrays.asList(WebGameModule.ids()));
+                }
+                dataVersion.incrementAndGet();View view=target;if(view!=null)view.postInvalidate();
+            });
         });
     }
 
     /** 主线程解析并安装清单；任何坏条目只跳过自身，整份拒绝时保留旧缓存状态。 */
-    private void install(String text, boolean fromCache) {
-        if (text == null || text.trim().isEmpty() || text.equals(lastText)) return;
-        if (fromCache && !lastRemoteText.isEmpty()) return;
+    private boolean install(String text, boolean fromCache) {
+        if (text == null || text.trim().isEmpty()) return false;
+        if (text.equals(lastText))return true;
+        if (fromCache && !lastRemoteText.isEmpty()) return true;
         List<String> warnings = new ArrayList<String>();
         try {
             int installed = WebAppConfig.install(text, warnings);
@@ -107,8 +129,10 @@ public final class WebAppLibrary {
             Log.i(TAG, "webapps installed: " + installed);
             View view = target;
             if (view != null) view.postInvalidate();
+            return true;
         } catch (Exception error) {
             Log.e(TAG, "webapps rejected: " + error.getMessage());
+            return false;
         }
     }
 

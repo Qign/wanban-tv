@@ -11,7 +11,8 @@ import java.util.Set;
 /** One app session's short effects. All calls and completion callbacks run on the main thread. */
 final class AppAudio {
     static final long MAX_FILE_BYTES = 256 * 1024;
-    static final int MAX_SAMPLES = 16;
+    // Rhythm Catch uses 12 catch pitches plus 14 event effects in one session.
+    static final int MAX_SAMPLES = 32;
 
     interface Completion { void complete(int sample, boolean success); }
     interface Backend {

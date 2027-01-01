@@ -101,4 +101,20 @@ public class AppAudioTest {
         assertEquals(0, one.plays); assertEquals(1, two.plays);
         assertEquals(0, two.releases);
     }
+
+    @Test public void completeRhythmBankCanLoadAndPlayBeyondSixteenSamples() throws Exception {
+        File root = audioRoot("rhythm-bank");
+        Fake fake = new Fake();
+        AppAudio audio = session(root, fake);
+        for (int i = 0; i < 26; i++) {
+            String name = "effect-" + i + ".wav";
+            java.nio.file.Files.write(new File(root, name).toPath(), new byte[]{1});
+            audio.play(name);
+            assertEquals(i + 1, fake.loads);
+            fake.completion.complete(i + 1, true);
+        }
+        assertEquals(26, fake.plays);
+        audio.pause();
+        assertEquals(1, fake.stops);
+    }
 }

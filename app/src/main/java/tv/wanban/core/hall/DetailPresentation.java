@@ -11,7 +11,7 @@ final class DetailPresentation {
     final boolean installed, update, downloading, resumable, removable, help, intro;
     final int percent;
     final int releaseYear;
-    boolean verifying;
+    boolean verifying, web, unavailable;
     long packageSize;
     String packageSizeText() {
         if(packageSize<=0)return "大小未知";
@@ -35,7 +35,7 @@ final class DetailPresentation {
     private static String clean(String value) { return value == null ? "" : value.trim(); }
     int[] actions(boolean more) {
         ArrayList<Integer> ids = new ArrayList<>();
-        ids.add(DetailPage.CELL_PRIMARY);
+        if(!unavailable)ids.add(DetailPage.CELL_PRIMARY);
         if (installed && (update || downloading) && !resumable && !verifying) ids.add(DetailPage.CELL_OPEN);
         ids.add(DetailPage.CELL_FAVORITE);
         if (help) ids.add(DetailPage.CELL_HELP);
@@ -59,17 +59,18 @@ final class DetailPresentation {
                 if (verifying) return "后台安装";
                 if (resumable) return "继续游戏";
                 if (downloading) return "后台下载";
+                if(web&&!installed)return "添加到我的";
                 if (!error.isEmpty()) return "重试获取";
                 if (update) return "下载更新";
-                if (!installed) return "获取";
+                if (!installed) return "下载并开始";
                 return "app".equals(info.type) ? "打开应用" : "立即开始";
             case DetailPage.CELL_OPEN: return resumable ? "下载更新" : "进入旧版";
-            case DetailPage.CELL_FAVORITE: return favorite ? "已收藏" : "加入收藏";
+            case DetailPage.CELL_FAVORITE: return favorite ? "取消收藏" : "加入收藏";
             case DetailPage.CELL_HELP: return "操作说明";
             case DetailPage.CELL_INFO: return "完整简介";
             case DetailPage.CELL_NOTES: return "更新说明";
             case CURRENT_NOTES: return "已装版本说明";
-            case DetailPage.CELL_REMOVE: return "移除下载";
+            case DetailPage.CELL_REMOVE: return web?"从我的移除":"卸载";
             case DetailPage.CELL_CANCEL_DOWNLOAD: return "取消下载";
             case RESTART: return "重新开始";
             default: return "···";
@@ -82,6 +83,8 @@ final class DetailPresentation {
         return out.toString();
     }
     String status() {
+        if(unavailable)return "来源不可用，可取消收藏";
+        if(web)return installed?"已添加 · 需要联网":"添加后可打开 · 需要联网";
         if(verifying)return "校验安装中，请稍候";
         if (resumable) return update ? "本局可继续 · 另有可用更新" : "上次那一局，还在等你";
         if (downloading) return "下载中 " + percent + "%";

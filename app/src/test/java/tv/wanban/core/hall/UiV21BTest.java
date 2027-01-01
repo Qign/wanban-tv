@@ -24,7 +24,7 @@ public class UiV21BTest {
         assertEquals("已装说明",resumable.installedInfo.releaseNotes);
         assertTrue(contains(resumable.actions(true),DetailPresentation.CURRENT_NOTES));
         assertFalse(data(8).resumable);
-        assertEquals("获取",data(0).label(DetailPage.CELL_PRIMARY,false));
+        assertEquals("下载并开始",data(0).label(DetailPage.CELL_PRIMARY,false));
         assertEquals("下载更新",data(3).label(DetailPage.CELL_PRIMARY,false));
         assertEquals("后台下载",data(4).label(DetailPage.CELL_PRIMARY,false));
         assertEquals("进入旧版",data(7).label(DetailPage.CELL_OPEN,false));

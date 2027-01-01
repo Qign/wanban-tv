@@ -92,13 +92,19 @@ public final class HallExitPrompt {
         return -1;
     }
 
-    void draw(Canvas c) {
+    void drawScrim(Canvas c, float width, float height) {
         if (!visible) return;
         if (p == null) p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setStyle(Paint.Style.FILL);
         p.setColor(UiTokens.SCRIM);
-        c.drawRect(0, 0, 1280, 720, p);
+        c.drawRect(0, 0, width, height, p);
+    }
 
+    /** Panel coordinates stay aligned with overlaySpace for pointer hit testing. */
+    void draw(Canvas c) {
+        if (!visible) return;
+        if (p == null) p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.FILL);
         p.setColor(UiTokens.SURFACE_ELEVATED);
         c.drawRoundRect(PANEL_LEFT, PANEL_TOP, PANEL_RIGHT, PANEL_BOTTOM,
                 UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, p);
@@ -109,7 +115,7 @@ public final class HallExitPrompt {
                 UiTokens.RADIUS_SHEET, UiTokens.RADIUS_SHEET, p);
         p.setStyle(Paint.Style.FILL);
 
-        text(c, "退出 玩伴TV？", 640, PANEL_TOP + 68, UiTokens.SP_SUBTITLE, TEXT, true, true);
+        text(c, "退出玩伴？", 640, PANEL_TOP + 68, UiTokens.SP_SUBTITLE, TEXT, true, true);
         text(c, "退出后需要重新打开应用", 640, PANEL_TOP + 106, UiTokens.SP_BODY, DIM, false, true);
 
         for (int i = 0; i < LABELS.length; i++) {

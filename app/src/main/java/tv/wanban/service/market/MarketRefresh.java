@@ -15,7 +15,7 @@ public final class MarketRefresh {
         }
     }
     private final Map<String, Row> rows = new LinkedHashMap<>();
-    private File file; private boolean batch;
+    private File file; private boolean batch, scoped;
     public synchronized void init(File dir) {
         if (file != null) return;
         file = new File(dir, "market/discovery-snapshots-v1.txt");
@@ -23,7 +23,7 @@ public final class MarketRefresh {
         catch (IOException ignored) { }
     }
     public synchronized void begin(Collection<MarketSources.Source> sources) {
-        rows.clear(); batch = true; ledger.begin();
+        rows.clear(); batch = true; scoped = true; ledger.begin();
         for (MarketSources.Source s : sources) if (s.enabled && !s.devOnly) rows.put(s.id, new Row(s.id,s.name,true,""));
         if (rows.isEmpty()) { batch=false; ledger.finish(); }
     }
@@ -32,13 +32,21 @@ public final class MarketRefresh {
     }
     public synchronized void complete(String id, String name, String error, Collection<String> ids) {
         if (error == null || error.isEmpty()) ledger.success(id, ids);
-        rows.put(id,new Row(id,name,false,error == null ? "" : error));
+        if(!scoped||rows.containsKey(id))rows.put(id,new Row(id,name,false,error == null ? "" : error));
         if (batch && !running()) { batch=false; ledger.finish(); }
         if (file != null) AtomicText.write(file,ledger.encode());
     }
     public synchronized List<Row> rows() { return Collections.unmodifiableList(new ArrayList<>(rows.values())); }
     public synchronized void retry(String id,String name) { rows.put(id,new Row(id,name,true,"")); }
     public synchronized boolean running() { for (Row r:rows.values()) if(r.running)return true; return false; }
+    public synchronized String resultText(int updates) {
+        int failed=0;
+        for(Row row:rows.values())if(!row.error.isEmpty())failed++;
+        if(rows.isEmpty())return "没有可检查的市场源";
+        if(failed==rows.size())return "检查失败，请稍后重试";
+        if(failed>0)return updates>0?"发现 "+updates+" 款可更新，部分来源检查失败":"部分来源检查失败，请稍后重试";
+        return updates>0?"检查到 "+updates+" 款应用可更新":"已是最新，暂无可更新应用";
+    }
     public synchronized String summary() {
         if (running()) return "正在检查已启用源…";
         if (rows.isEmpty()) return "刷新清单并检查内容更新";

@@ -174,7 +174,7 @@ public class V0402ChangesTest {
         assertFalse("0.5.3.2 测试包已由 0.5.3.3 接续", gradle.contains("appVersionName = \"0.5.3.2\""));
         assertFalse("0.5.3.3 测试包已由 0.5.3.4 本地包接续", gradle.contains("appVersionName = \"0.5.3.3\""));
         assertFalse("0.5.3.4 本地包已由 0.5.4 正式版接续", gradle.contains("appVersionName = \"0.5.3.4\""));
-        assertTrue("versionName 为 UI 对齐测试版", gradle.contains("appVersionName = \"0.5.6.5\""));
+        assertTrue("versionName 为市场与个人库测试版", gradle.contains("appVersionName = \"0.5.6.6\""));
         assertFalse("0.5.5 正式版已由 0.5.5.10 测试包接续", gradle.contains("appVersionName = \"0.5.5\""));
         assertFalse("0.5.5.1 本地包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.1\""));
         assertFalse("0.5.5.2 本地包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.2\""));
@@ -186,7 +186,7 @@ public class V0402ChangesTest {
         assertFalse("0.5.5.8 测试包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.8\""));
         Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 100", 100, Integer.parseInt(matcher.group(1)));
+        assertEquals("versionCode 升到 101", 101, Integer.parseInt(matcher.group(1)));
         assertFalse("不能残留 86 的 versionCode", gradle.contains("appVersionCode = 86"));
         assertFalse("不能残留 84 的 versionCode", gradle.contains("appVersionCode = 84"));
         assertFalse("不能残留 83 的 versionCode", gradle.contains("appVersionCode = 83"));

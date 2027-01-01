@@ -23,6 +23,8 @@ final class HomeRenderer {
         default boolean recent(String id) { return false; }
         default String marketStatus() { return ""; }
         default int quick(){return 0;}
+        default String cardStatus(String id){return "";}
+        default String downloadsLabel(){return "下载与更新";}
         default String emptyAction(){return "去市场";}
         default int emptyKind(){return 0;}
         default String emptySecondary(){return "";}
@@ -56,11 +58,8 @@ final class HomeRenderer {
                 && !focus.marketFocused() && !focus.emptyOtherFocused() && !hall.sourceButtonFocused() && !hall.sourceTabFocused() ? hall.cardIndex() : -1;
         String id = card >= 0 ? hall.selectedId() : null;
         motion.focus(card, id, now);
-        int bg = theme == Theme.GREEN ? 0xff1e3936 : theme == Theme.PINK ? 0xff3a2936
-                : theme == Theme.BLUE ? 0xff232f50 : 0xff222b38;
-        p.setShader(new LinearGradient(0, 0, 0, g.height, bg, 0xff0f141b, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, g.width, g.height, p);
-        p.setShader(null);
+        // ArcadeView paints one physical-screen backdrop, including the cutout area.
+        // Painting a second gradient in safe-area coordinates creates a visible seam.
         c.save();
         c.translate(0, -scroll);
         if (scroll < g.firstTitle + g.head) {
@@ -68,9 +67,9 @@ final class HomeRenderer {
             button(c, g.filter, filter, show && focus.discoveryFocused(), false);
             button(c, g.live, g.market ? content.sourceName() : "直播", show && (hall.liveButtonFocused() || hall.sourceButtonFocused()), false);
             if (g.market) {
-                String[] tools={"检查更新","下载与更新","最近新增","可更新","全部","检查报告"};
-                for(int i=0;i<tools.length;i++) button(c,g.tool(i),tools[i],show&&hall.sourceTabFocused()&&hall.focusedSourceTab()==i,(i==2&&content.quick()==1)||(i==3&&content.quick()==2)||(i==4&&content.quick()==0));
-                label(c,content.marketStatus(),g.margin,g.tv?304:180,g.tv?25:12,MUTED,false,g.width-2*g.margin,false);
+                String[] tools={content.downloadsLabel(),"更多 ···"};
+                for(int i=0;i<tools.length;i++) button(c,g.tool(i),tools[i],show&&hall.sourceTabFocused()&&hall.focusedSourceTab()==i,false);
+
             }
             if (g.tv && !g.market) {
                 String headline = hall.cardCount() == 0 ? "我的" : hall.cardCount() <= 2 ? "新游戏装好了，试试吧。"
@@ -96,7 +95,7 @@ final class HomeRenderer {
             else{c.drawCircle(cx-(g.tv?4:2),sy-(g.tv?4:2),symbol*.2f,p);c.drawLine(cx+symbol*.1f,sy+symbol*.1f,cx+symbol*.28f,sy+symbol*.28f,p);}p.setStyle(Paint.Style.FILL);
             label(c, emptyHint, g.width / 2, g.height * (g.market?.66f:.55f), g.tv ? 38 : 21,
                     WHITE, true, g.width * .8f, true);
-            label(c, content.emptyKind()==3?"已安装的应用仍可从“我的”进入":g.market ? "可重置筛选、切换来源或重试检查更新" : "去市场挑一款，下载后会出现在这里", g.width / 2, g.height * (g.market?.71f:.61f),
+            label(c, content.emptyKind()==3?"已安装的应用仍可从“我的”进入":g.market ? "可重置筛选、切换来源或重试检查更新" : "到市场收藏、下载或添加，内容会出现在这里", g.width / 2, g.height * (g.market?.71f:.61f),
                     g.tv ? 26 : 14, MUTED, false, g.width * .8f, true);
         }
         for (HallModel.Section s : hall.sections()) {
@@ -237,8 +236,9 @@ final class HomeRenderer {
         }
         label(c, name, x + g.icon / 2, y + g.nameBaseline, g.tv ? 30 : 14, focus ? WHITE : MUTED,
                 focus, Math.max(g.icon, g.pitch - (g.tv ? 16 : 8)), true);
-        if(g.market) {
+        if(g.market || state!=HallCardText.READY || !content.cardStatus(id).isEmpty()) {
             String status=state==HallCardText.UPDATABLE?"可更新":state==HallCardText.DOWNLOADING?"下载中 "+content.percent(id)+"%":state==HallCardText.READY?"已安装":state==HallCardText.FAILED?"失败 · 可重试":"获取";
+            if(!content.cardStatus(id).isEmpty())status=content.cardStatus(id);
             label(c,status,x+g.icon/2,y+g.nameBaseline+(g.tv?36:19),g.tv?24:12,MUTED,false,Math.max(g.icon,g.pitch-8),true);
         }
     }

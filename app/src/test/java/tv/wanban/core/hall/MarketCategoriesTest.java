@@ -40,7 +40,7 @@ public class MarketCategoriesTest {
             hall.setMarketLayout(grid); hall.setTab(HallModel.TAB_MARKET);
             hall.setMarketSections(new String[]{"a","b","c"},
                     new String[]{"策略","益智","未分类"},new int[]{1,1,1},false);
-            assertTrue(hall.section(0).titleY >= grid.live.y + grid.live.h + (tv ? 80 : 16));
+            assertTrue(hall.section(0).titleY >= grid.live.y + grid.live.h + (tv ? 40 : 12));
             for (HallModel.Section section : hall.sections()) {
                 assertEquals(grid.head,section.rowTop-section.titleY,.01f);
                 float scroll = grid.reveal(0,hall.cardY(section.start),hall.contentHeight());

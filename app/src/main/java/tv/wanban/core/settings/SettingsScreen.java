@@ -3172,7 +3172,14 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         if(tv)panelText(c,"Beta 测试版",m+pad,top+182,18,leftW-2*pad,false);
         panelText(c,state.release==null?"更新状态":"新版本",rightX+pad,top+pad+16,tv?19:14,rightW-2*pad,false);
         panelText(c,state.release==null?SettingsPage.statusLine(state,center.lastCheckText()):state.versionLabel(),rightX+pad,top+(tv?96:68),tv?30:22,rightW-2*pad,true);
-        if(tv&&state.release!=null){int i=0;for(String note:state.release.previewNotes()){if(i>=2)break;panelText(c,note,rightX+pad,top+150+i++*29,19,rightW-2*pad,false);}}
+        ReleaseInfo shown=state.release!=null?state.release:center.currentVersionRelease();
+        if(shown!=null){
+            float noteY=top+(tv?146:98),step=tv?29:19;
+            int i=0;for(String note:shown.previewNotes()){
+                if(i>=2||noteY+i*step>by-(tv?70:12))break;
+                panelText(c,note,rightX+pad,noteY+i++*step,tv?19:13,rightW-2*pad,false);
+            }
+        }
         if(state.phase==UpdatePhase.DOWNLOADING){
             float y=by-(tv?68:26);panelText(c,state.progressText()+" · "+state.percent()+"%",rightX+pad,y,tv?19:13,rightW-2*pad,false);
             companion.progress(c,rightX+pad,y+18,rightW-2*pad,state.percent()/100f);

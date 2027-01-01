@@ -23,6 +23,7 @@ public final class MarketSources {
     public static final String SCHEMA_FC = "fc-rom-v1";
     public static final String SCHEMA_FC_V3 = "fc-rom-v3";
     public static final String SCHEMA_APPS = "wanban-v2";
+    public static final String SCHEMA_WEB = "webapps-v2";
 
     private static final String TAG = "WanbanMarket";
     private static final String ASSET_PATH = "market/sources.json";
@@ -71,6 +72,7 @@ public final class MarketSources {
         public boolean hasTabs() { return tabs != null && tabs.length > 0; }
 
         public boolean isAppSource() { return SCHEMA_APPS.equals(schema); }
+        public boolean isWebSource() { return SCHEMA_WEB.equals(schema); }
 
         public boolean isFcSource() { return SCHEMA_FC.equals(schema) || SCHEMA_FC_V3.equals(schema); }
 
@@ -218,7 +220,7 @@ public final class MarketSources {
             String schema = MiniJson.str(row, "schema", "");
             String manifest = MiniJson.str(row, "manifest", "");
             if (id.isEmpty() || name.isEmpty() || manifest.isEmpty()
-                    || !(SCHEMA_FC.equals(schema) || SCHEMA_FC_V3.equals(schema) || SCHEMA_APPS.equals(schema))
+                    || !(SCHEMA_FC.equals(schema) || SCHEMA_FC_V3.equals(schema) || SCHEMA_APPS.equals(schema) || SCHEMA_WEB.equals(schema))
                     || !(manifest.startsWith("asset:") || manifest.startsWith("https://"))) {
                 warnings.add("source row skipped: " + id);
                 continue;

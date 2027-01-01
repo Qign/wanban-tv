@@ -82,6 +82,8 @@ public final class UpdateCenter {
     private final AtomicBoolean checking = new AtomicBoolean(false);
 
     public volatile UpdateState state = UpdateState.initial();
+    private ReleaseInfo bundledCurrentVersion;
+    private boolean bundledNotesLoaded;
 
     private UpdateCenter(Context app) {
         this.app = app;
@@ -376,12 +378,30 @@ public final class UpdateCenter {
     }
 
     /** 当前已安装版本的完整更新说明（缓存命中且非空才返回）。 */
-    public ReleaseInfo currentVersionRelease() {
+    public synchronized ReleaseInfo currentVersionRelease() {
         String cachedVersion = prefs.getString(PREF_CURRENT_BODY_VERSION, "");
         String body = prefs.getString(PREF_CURRENT_BODY, "");
-        if (body == null || body.isEmpty()) return null;
-        if (!BuildConfig.VERSION_NAME.equals(cachedVersion)) return null;
+        boolean useBundled = body == null || body.isEmpty() || !BuildConfig.VERSION_NAME.equals(cachedVersion);
+        if (useBundled) {
+            if(bundledNotesLoaded)return bundledCurrentVersion;
+            bundledNotesLoaded=true;
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    app.getAssets().open("release-notes/current-version.txt"), java.nio.charset.StandardCharsets.UTF_8))) {
+                bundledCurrentVersion = readBundledNotes(reader, BuildConfig.VERSION_NAME, channel());
+                return bundledCurrentVersion;
+            } catch(java.io.IOException error){return null;}
+        }
         ReleaseInfo info = ReleaseInfo.of(BuildConfig.VERSION_NAME, "", null, body, "", 0L, channel());
+        return info.noteItemCount() > 0 ? info : null;
+    }
+
+    static ReleaseInfo readBundledNotes(java.io.BufferedReader reader, String version, UpdateChannel channel)
+            throws java.io.IOException {
+        if (!("version=" + version).equals(reader.readLine())) return null;
+        StringBuilder body = new StringBuilder();
+        String line;
+        while ((line = reader.readLine()) != null) body.append(line).append('\n');
+        ReleaseInfo info = ReleaseInfo.of(version, "", null, body.toString(), "", 0L, channel);
         return info.noteItemCount() > 0 ? info : null;
     }
 

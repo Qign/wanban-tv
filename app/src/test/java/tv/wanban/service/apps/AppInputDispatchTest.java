@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import org.junit.Test;
 import tv.wanban.sdk.GameApp;
 import tv.wanban.sdk.InputEvent;
+import tv.wanban.sdk.InputSpec;
 import static org.junit.Assert.*;
 
 public class AppInputDispatchTest {
@@ -91,5 +92,36 @@ public class AppInputDispatchTest {
             dispatch.releaseInputs(); fail("reset error must reach the runtime failure boundary");
         } catch (AbstractMethodError expected) { assertSame(failure, expected); }
         assertEquals(0, app.downs);
+    }
+
+    @Test public void directPointerPreservesCoordinatesIdentityAndPhases() {
+        ModernApp app = new ModernApp();
+        AppInputDispatch dispatch = new AppInputDispatch(app);
+        InputSpec spec = InputSpec.builder("test.rhythm").pointer("drag").build();
+        for (InputEvent event : new InputEvent[]{
+                new InputEvent("pointer.down", InputEvent.DOWN, "touch", 111.25f, 602.5f, 0, 10, 72, 2),
+                new InputEvent("pointer.move", InputEvent.AXIS, "touch", 721.5f, 603, 0, 20, 72, 2),
+                new InputEvent("pointer.up", InputEvent.UP, "touch", 722, 604, 0, 30, 72, 2)}) {
+            dispatch.onPointer(spec, event);
+            assertSame(event, app.received);
+            assertEquals(72, app.received.deviceId);
+            assertEquals(2, app.received.player);
+        }
+        assertEquals(0, app.downs);
+        assertEquals(0, app.ups);
+    }
+
+    @Test public void pointerOptInRejectsInvalidEventsAndKeepsLegacyAppsOnButtons() {
+        ModernApp app = new ModernApp();
+        AppInputDispatch dispatch = new AppInputDispatch(app);
+        InputSpec drag = InputSpec.builder("test.rhythm").pointer("drag").build();
+        InputEvent valid = InputEvent.pointer("pointer.down", InputEvent.DOWN, "mouse", 20, 30, 10);
+        assertFalse(dispatch.onPointer(InputSpec.builder("test.buttons").build(), valid));
+        assertFalse(dispatch.onPointer(drag, InputEvent.key("confirm", InputEvent.DOWN, "remote", 0)));
+        assertFalse(dispatch.onPointer(drag, InputEvent.pointer("pointer.move", InputEvent.AXIS, "touch", Float.NaN, 0, 0)));
+        assertNull(app.received);
+        LegacyApp old = new LegacyApp();
+        assertFalse(new AppInputDispatch(old).onPointer(drag, valid));
+        assertEquals(0, old.downs);
     }
 }

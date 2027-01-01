@@ -104,10 +104,10 @@ public class UiV21CTest {
         for(boolean tv:new boolean[]{false,true}) {
             HostLayout g=new HostLayout(tv?1920:800,tv?1080:360,1,0,0,0,0,tv,1,true);
             HallModel hall=new HallModel("");hall.setMarketLayout(g);hall.setTab(HallModel.TAB_MARKET);
-            hall.setMarketTabs(new String[]{"检查","任务","新增","更新","全部","报告"},0);
+            hall.setMarketTabs(new String[]{"下载与更新","更多"},0);
             hall.setMarketSections(AdaptiveHallTest.ids(21),new String[]{"游戏"},new int[]{21},false);
-            HallFocusModel focus=new HallFocusModel(hall,new AdaptiveHallTest.Host(hall){public int sourceTabCount(){return 6;}});
-            HostLayout.Box[] boxes={g.live,g.filter,g.tool(0),g.tool(1),g.tool(2),g.tool(3),g.tool(4),g.tool(5)};
+            HallFocusModel focus=new HallFocusModel(hall,new AdaptiveHallTest.Host(hall){public int sourceTabCount(){return 2;}});
+            HostLayout.Box[] boxes={g.live,g.filter,g.tool(0),g.tool(1)};
             focus.focus(focus.hit(boxes[0].cx(),boxes[0].cy()));
             for(int i=0;i<boxes.length;i++) {
                 assertEquals(focus.hit(boxes[i].cx(),boxes[i].cy()),focus.focus());
@@ -117,8 +117,8 @@ public class UiV21CTest {
                 assertEquals(focus.hit(boxes[i].cx(),boxes[i].cy()),focus.focus());
                 if(i>0)assertTrue(focus.move(-1,0));
             }
-            focus.focus(focus.hit(g.tool(5).cx(),g.tool(5).cy()));assertTrue(focus.move(0,1));assertFalse(hall.sourceTabFocused());assertEquals(hall.columns()-1,hall.cardIndex());
-            focus.move(0,-1);assertEquals(focus.hit(g.tool(5).cx(),g.tool(5).cy()),focus.focus());
+            focus.focus(focus.hit(g.tool(1).cx(),g.tool(1).cy()));assertTrue(focus.move(0,1));assertFalse(hall.sourceTabFocused());assertEquals(hall.columns()-1,hall.cardIndex());
+            focus.move(0,-1);assertEquals(focus.hit(g.tool(1).cx(),g.tool(1).cy()),focus.focus());
         }
     }
     @Test public void catalogRefreshKeepsToolFocusAndSelectedContentId() {

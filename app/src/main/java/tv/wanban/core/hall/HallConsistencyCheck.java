@@ -36,12 +36,10 @@ public final class HallConsistencyCheck {
      * 在线网页应用（webapps.json）、在线 FC 与小应用都在运行时由各自清单注册，
      * 额外行数仍会被逐条检查 kind 与 module 是否匹配。
      */
-    public static final int EXPECTED_ROWS = 1;
+    public static final int EXPECTED_ROWS = 0;
 
     /** 内置网页应用（离线）：id、name、icon。注册表与 WebGameModule 必须完全一致。 */
-    static final String[][] EXPECTED_WEB = {
-            {WebGameModule.RHYTHM_TV_ID, "节奏接物", "节"},
-    };
+    static final String[][] EXPECTED_WEB = {};
 
     /** v0.4.0.3: 内置 FC 已下线，不再钉任何内置 ROM 行。 */
     static final String[][] EXPECTED_NES = {

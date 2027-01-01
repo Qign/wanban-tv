@@ -4,6 +4,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import tv.wanban.sdk.GameApp;
 import tv.wanban.sdk.InputEvent;
+import tv.wanban.sdk.InputSpec;
+import tv.wanban.sdk.InputActions;
 
 /** Optional lifecycle callbacks must also work with independently compiled, old DEX files. */
 final class AppInputDispatch {
@@ -35,6 +37,14 @@ final class AppInputDispatch {
         if (event.phase == InputEvent.DOWN) return app.onKeyDown(event.action, event.timeMs);
         if (event.phase == InputEvent.UP) return app.onKeyUp(event.action, event.timeMs);
         return false;
+    }
+
+    /** Coordinates remain in the same 1280 x 720 space used by draw(). */
+    boolean onPointer(InputSpec spec, InputEvent event) {
+        if (!inputCallback || spec == null || !spec.pointer().needsPointer()
+                || event == null || !InputActions.isPointer(event.action)
+                || !Float.isFinite(event.x) || !Float.isFinite(event.y)) return false;
+        return app.onInput(event);
     }
 
     void releaseInputs() {

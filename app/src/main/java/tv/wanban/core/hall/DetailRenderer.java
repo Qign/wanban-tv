@@ -78,7 +78,7 @@ final class DetailRenderer {
             float col = (w - 2 * m) / fields;
             String[] labels = {"操作方式", data.releaseYear > 0 ? "发行年份" : "当前版本", "内容分类", "安装包大小"};
             String version = data.currentVersion.isEmpty() ? data.targetVersion : data.currentVersion;
-            String[] values = {devices, data.releaseYear > 0 ? String.valueOf(data.releaseYear) : version.isEmpty() ? "—" : version, data.info.categoryLabel(),data.packageSizeText()};
+            String[] values = {devices, data.releaseYear > 0 ? String.valueOf(data.releaseYear) : version.isEmpty() ? "—" : version, data.info.categoryLabel(),data.web?"需要联网":data.packageSizeText()};
             for (int i = 0; i < (tv || images.count(id) == 0 ? fields : 0); i++) {
                 ui.text(c, labels[i], m + col * i, g.metaY, tv ? 18 : 12, HostPaint.MUTED, false, col - 16);
                 ui.text(c, values[i], m + col * i, g.metaY + (tv ? 30 : 22), tv ? 23 : 15, HostPaint.WHITE, false, col - 16);

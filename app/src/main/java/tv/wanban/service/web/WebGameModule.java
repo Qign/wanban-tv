@@ -43,9 +43,7 @@ public final class WebGameModule {
     /** 快手 PC 网页版（原 21 号，桌面 UA）。 */
     public static final String KUAISHOU_ID = "tv.wanban.web.kuaishou";
     /**
-     * 「节奏接物 · TV」——<b>离线</b>内置 H5 游戏，页面本体随 APK 一起装进
-     * {@code assets/webgame/rhythm_tv.html}，由 {@code WebViewAssetLoader} 以
-     * {@code https://appassets.androidplatform.net/assets/...} 装载，全程不联网。
+     * 退役的 H5 ID，仅保留用于兼容识别；Java 版使用独立 ID。
      */
     public static final String RHYTHM_TV_ID = "tv.wanban.web.rhythm-tv";
 
@@ -54,15 +52,13 @@ public final class WebGameModule {
      * {@code WebViewAssetLoader} 在 {@code shouldInterceptRequest} 里拦下，直接读 APK 内的
      * assets，所以断网也能玩。
      */
-    static final String RHYTHM_TV_URL =
-            "https://appassets.androidplatform.net/assets/webgame/rhythm_tv.html";
     /** WebViewAssetLoader 的默认虚拟域名，离线页面只允许这一个 host。 */
     static final String ASSET_HOST = "appassets.androidplatform.net";
 
     /**
      * 在线网页应用的站点声明。配置真源是应用仓库的 {@code webapps.json}
      * （https://github.com/Qign/wanban-apps），宿主不再内置任何在线站点常量；
-     * 离线内置的 22 号由 {@link #seedOffline()} 在类加载时放进同一张表。
+     * 所有实际站点均由市场清单注册；宿主不再预置 H5 游戏。
      */
     public static final class Site {
         public final String id;
@@ -70,7 +66,7 @@ public final class WebGameModule {
         public final String icon;
         public final String desc;
         public final String url;
-        /** 仅内置离线 H5 为 true；在线站点恒 false。 */
+        /** 兼容离线站点声明；在线站点为 false。 */
         public final boolean offline;
         /** true = 桌面 Chrome UA + 桌面视口策略；false = 移动 TV Chrome UA。 */
         public final boolean desktopUa;
@@ -80,6 +76,8 @@ public final class WebGameModule {
         public final String profile;
         public final List<String> confirmKeys;
         public final String version;
+        public String type = "game";
+        public tv.wanban.service.market.ContentInfo content = tv.wanban.service.market.ContentInfo.EMPTY;
 
         public Site(String id, String name, String icon, String desc, String url, boolean offline,
                     boolean desktopUa, List<String> governance, List<String> allowHosts,
@@ -102,25 +100,14 @@ public final class WebGameModule {
         }
     }
 
-    /** id → 站点声明。内置离线条目在类加载时放入，在线条目由 webapps.json 安装。 */
+    /** id → 站点声明，由 webapps.json 注册。 */
     private static final Map<String, Site> SITES = new LinkedHashMap<>();
 
-    static {
-        seedOffline();
-    }
-
-    /** 内置离线 H5（22 号）：页面在 APK assets 里，不走 webapps.json。 */
-    private static void seedOffline() {
-        SITES.put(RHYTHM_TV_ID, new Site(RHYTHM_TV_ID, "节奏接物", "节",
-                "内置网页游戏 · 方向键+确认键 · 离线可玩", RHYTHM_TV_URL, true, false,
-                Collections.<String>emptyList(), Collections.singletonList(ASSET_HOST),
-                "dpad", Collections.singletonList("Enter"), "0.4.0.3"));
-    }
 
     /** 安装/更新一条由 webapps.json 解析出的在线站点声明。 */
     public static void putSite(Site site) {
         if (site == null || site.id == null || site.id.isEmpty()) return;
-        SITES.put(site.id, site);
+        if (!tv.wanban.core.hall.PersonalLibrary.RETIRED_H5.equals(site.id)) SITES.put(site.id, site);
     }
 
     /** 清掉所有在线站点，只留内置离线条目；单测/重新拉清单前用。 */
@@ -133,6 +120,7 @@ public final class WebGameModule {
     public static Site site(String gameId) {
         return gameId == null ? null : SITES.get(gameId);
     }
+    public static void removeSite(String id){SITES.remove(id);}
 
     public static List<Site> sites() {
         return new ArrayList<>(SITES.values());
@@ -153,7 +141,7 @@ public final class WebGameModule {
 
     /**
      * 全部网页应用 id：在线站点按 webapps.json 声明顺序在前，内置离线条目排最后
-     * （保持迁移前 {小恐龙, GamesOnTV, Surf, 快手, 节奏接物} 的顺序）。
+     * （兼容已有站点声明的排序规则）。
      */
     public static String[] ids() {
         List<String> out = new ArrayList<>();

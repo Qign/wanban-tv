@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "sources": [
     {
+      "id": "web-apps",
+      "name": "网页小应用",
+      "schema": "webapps-v2",
+      "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/webapps.json",
+      "enabled": true
+    },
+    {
       "id": "fc-rom1",
       "name": "FC 游戏 · 精选",
       "schema": "fc-rom-v1",

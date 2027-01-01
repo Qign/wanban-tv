@@ -147,8 +147,7 @@ public final class HallFocusModel implements FocusModel {
         HostLayout g=hall.grid();
         if(g!=null&&g.market&&(discoveryFocused()||hall.sourceButtonFocused()||hall.sourceTabFocused())){
             int visual=hall.sourceButtonFocused()?0:discoveryFocused()?1:hall.focusedSourceTab()+2;
-            if(dy<0){if(!g.tv&&visual>=4)focusControl(visual-4);else focus(hall.tab());}
-            else if(dy>0&&!g.tv&&visual<4&&visual+4<2+host.sourceTabCount())focusControl(visual+4);
+            if(dy<0){focus(hall.tab());}
             else if(dy>0){
                 if(hall.cardCount()>0){
                     HostLayout.Box box=marketControl(g,visual);
@@ -164,7 +163,7 @@ public final class HallFocusModel implements FocusModel {
         if(g!=null&&g.market&&dy<0&&!hall.tabFocused()&&!marketFocused()&&hall.cardCount()>0
                 &&hall.cardIndex()<Math.min(hall.columns(),hall.section(0).count)){
             float x=hall.cardX(hall.cardIndex())+g.icon/2,distance=Float.MAX_VALUE;int nearest=0;
-            for(int i=(!g.tv&&host.sourceTabCount()>2?4:0);i<2+host.sourceTabCount();i++){float d=Math.abs(marketControl(g,i).cx()-x);if(d<distance){distance=d;nearest=i;}}
+            for(int i=0;i<2+host.sourceTabCount();i++){float d=Math.abs(marketControl(g,i).cx()-x);if(d<distance){distance=d;nearest=i;}}
             if(nearest==0)focus(TOP_ITEM_COUNT);else if(nearest==1)focusDiscovery();else focus(sourceTabBase()+nearest-2);
             host.changed();return true;
         }

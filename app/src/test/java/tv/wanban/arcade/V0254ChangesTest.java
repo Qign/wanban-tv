@@ -29,7 +29,7 @@ public class V0254ChangesTest {
         /* v0.5.0：id 改为字符串，旧数字号段与 isRetired 一起删除；下线的 id 只是不在册。 */
         assertArrayEquals("网页栏目为小恐龙 / GamesOnTV / Surf / 快手 / 节奏接物",
                 new String[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
-                        WebGameModule.SURF_ID, WebGameModule.KUAISHOU_ID, WebGameModule.RHYTHM_TV_ID},
+                        WebGameModule.SURF_ID, WebGameModule.KUAISHOU_ID},
                 WebGameModule.ids());
         assertFalse("下线的 Flappy 不能再被当成网页游戏打开", WebGameModule.isWeb("tv.wanban.web.flappy"));
         assertFalse("下线的 Flappy 不能再走 NES 路由", NesGameModule.isNes("tv.wanban.web.flappy"));
@@ -42,24 +42,24 @@ public class V0254ChangesTest {
            v0.4.2：内置 Java 小游戏 1-8 / 11-13 整体移出主包，只剩 5 款网页应用（9 / 16 / 18 / 21 / 22）。 */
         /* 0.5.0.1：在线 4 款网页应用迁到 wanban-apps/webapps.json，宿主内置下限只剩离线 22 号；
            夹具已安装 webapps.json（4 条在线）+ 内置 1 条离线 = 5 张卡。 */
-        assertEquals(1, HallConsistencyCheck.EXPECTED_ROWS);
-        assertEquals(5, GameCatalog.slots());
-        assertEquals(5, GameRegistry.get().all().size());
+        assertEquals(0, HallConsistencyCheck.EXPECTED_ROWS);
+        assertEquals(4, GameCatalog.slots());
+        assertEquals(4, GameRegistry.get().all().size());
         assertTrue("自检必须干净，否则开局大厅挂红条", HallConsistencyCheck.problems().isEmpty());
     }
 
     @Test public void defaultFavouriteIsOnlyTheBuiltInOfflineGame() {
         HallModel hall = new HallModel(null);
-        assertEquals("0.5.0.4 起默认收藏只留宿主内置离线 22 号；在线网页应用走渠道清单、不再默认收藏", 1,
+        assertEquals("新用户的个人库没有默认收藏", 0,
                 hall.favorites().size());
-        assertTrue("收藏里缺少内置离线 22 号", hall.isFavorite(WebGameModule.RHYTHM_TV_ID));
+        assertFalse("退役 H5 不再默认收藏", hall.isFavorite(WebGameModule.RHYTHM_TV_ID));
         for (String id : new String[]{WebGameModule.DINO_ID, WebGameModule.GAMES_ON_TV_ID,
                 WebGameModule.SURF_ID, WebGameModule.KUAISHOU_ID}) {
             assertFalse("渠道网页应用不该被默认收藏：" + id, hall.isFavorite(id));
         }
         assertFalse(hall.isFavorite("tv.wanban.web.flappy"));
         assertFalse("已移出的五子棋当然不是默认收藏", hall.isFavorite("tv.wanban.java.gomoku"));
-        assertEquals("tv.wanban.web.rhythm-tv", hall.persist());
+        assertEquals("", hall.persist());
     }
 
     @Test public void favoritesRoundTripAsStringIds() {

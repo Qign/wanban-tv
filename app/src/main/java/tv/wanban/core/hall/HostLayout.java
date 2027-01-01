@@ -42,10 +42,10 @@ final class HostLayout {
         columns = tv ? 6 : Math.max(1, Math.min(7, (int) ((span + 12) / (preferred + 12))));
         icon = Math.min(span, preferred);
         pitch = columns == 1 ? 0 : (span - icon) / (columns - 1);
-        firstTitle = market ? (tv ? 354 : 192) : tv ? 266 : 56;
+        firstTitle = market ? (tv ? 302 : 120) : tv ? 266 : 56;
         head = market ? (tv ? 72 : 38) : tv ? 74 : 52;
         nameBaseline = icon + (tv ? 58 : 19) * font;
-        cardHeight = nameBaseline + (market ? (tv ? 46 : 24) : tv ? 10 : 5) * font;
+        cardHeight = nameBaseline + (market ? (tv ? 46 : 24) : tv ? 40 : 24) * font;
         // A section adds its heading once. Keep the next row below the two-row landing view.
         row = cardHeight + (tv ? 44 : market ? 2 : 24);
         tail = market ? (tv ? 24 : 16) : tv ? -46 : -42;
@@ -71,9 +71,9 @@ final class HostLayout {
     private static Box box(tv.wanban.core.ui.CompanionLayout.Box b) { return new Box(b.x,b.y,b.w,b.h); }
 
     private Box marketSlot(int slot) {
-        float gap=tv?16:8;int cols=tv?8:4;
+        float gap=tv?16:8;int cols=4;
         float bw=(width-2*margin-gap*(cols-1))/cols;
-        return new Box(margin+(slot%cols)*(bw+gap),(tv?190:56)+(slot/cols)*(tv?80:56),bw,tv?64:48);
+        return new Box(margin+(slot%cols)*(bw+gap),(tv?190:60)+(slot/cols)*(tv?80:56),bw,tv?64:48);
     }
     Box tool(int index) { return marketSlot(index+2); }
 

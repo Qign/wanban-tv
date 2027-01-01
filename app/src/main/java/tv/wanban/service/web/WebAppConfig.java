@@ -58,11 +58,12 @@ public final class WebAppConfig {
         List<Object> rows = MiniJson.list(root, "items");
         if (rows == null) throw new MiniJson.ParseException("webapps items must be an array");
         int installed = 0;
+        Set<String> removed=new HashSet<>(Arrays.asList(WebGameModule.ids()));
         for (Object raw : rows) {
             if (!(raw instanceof Map)) { warnings.add("webapp row skipped: not an object"); continue; }
             @SuppressWarnings("unchecked") Map<String, Object> row = (Map<String, Object>) raw;
             try {
-                if (installItem(row, warnings)) installed++;
+                if (installItem(row, warnings)) {installed++;removed.remove(MiniJson.str(row,"id",""));}
             } catch (MiniJson.ParseException bad) {
                 warnings.add("webapp skipped: " + bad.getMessage());
             } catch (RuntimeException bad) {
@@ -70,12 +71,7 @@ public final class WebAppConfig {
             }
         }
         if (!rows.isEmpty() && installed == 0) throw new MiniJson.ParseException("no valid webapps");
-        if (rows.isEmpty()) {
-            for (WebGameModule.Site site : WebGameModule.sites()) {
-                if (!site.offline) GameRegistry.get().remove(site.id);
-            }
-            WebGameModule.clearOnlineSites();
-        }
+        for(String id:removed){GameRegistry.get().remove(id);WebGameModule.removeSite(id);}
         GameCatalog.invalidate();
         return installed;
     }
@@ -131,6 +127,8 @@ public final class WebAppConfig {
         GameMetadata meta = metadata(id, name, icon, input);
         WebGameModule.Site site = new WebGameModule.Site(id, name, icon, desc, url, false,
                 UA_DESKTOP.equals(ua), governance, allowHosts, profile, confirmKeys, version);
+        site.type = MiniJson.str(row,"type","game");
+        site.content = new tv.wanban.service.market.ContentInfo(row,warnings);
         WebGameModule.putSite(site);
         GameRegistry.get().upsert(meta, input == null ? InputSpec.fromMetadata(meta) : input);
         return true;

@@ -49,10 +49,8 @@ public final class HallModel {
     /** 旧计数标签偏移（v2 不显示数量，保留常量供旧测试引用）。 */
     static final float SECTION_COUNT_DY = 4f * UiTokens.BOARD_TO_DESIGN;
 
-    /** 首次进大厅的默认收藏：只留宿主内置的离线 H5「节奏接物 · TV」（D-041）。 */
-    static final String[] DEFAULT_FAVORITES = {
-            WebGameModule.RHYTHM_TV_ID,
-    };
+    /** Fresh installs start with an empty personal library. */
+    static final String[] DEFAULT_FAVORITES = {};
 
     private final List<String> favorites = new ArrayList<String>();
     private final LinkedHashSet<String> favoriteSet = new LinkedHashSet<String>();
@@ -218,7 +216,7 @@ public final class HallModel {
         if (stored.isEmpty()) return;
         for (String part : stored.split(",")) {
             String id = part.trim();
-            if (isKnownGame(id)) addFavorite(id);
+            if (isKnownGame(id) && !PersonalLibrary.RETIRED_H5.equals(id)) addFavorite(id);
         }
     }
 
