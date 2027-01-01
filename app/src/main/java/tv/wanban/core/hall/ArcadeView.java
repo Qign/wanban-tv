@@ -697,6 +697,7 @@ public final class ArcadeView extends View {
 
     @Override protected void onDraw(Canvas raw) {
         super.onDraw(raw);
+        syncAppControllers();
         viewport.resize(getWidth(), getHeight());
         raw.save();
         raw.translate(viewport.left, viewport.top);
@@ -3558,6 +3559,8 @@ public final class ArcadeView extends View {
 
     /** ④: 手柄插拔后立刻重算显隐，暂停面板里的开关文案同步刷新。 */
     public void onGamepadChanged() {
+        appAxisDirections.clear();
+        dexRuntime.refreshInputDevices();
         hallDirty = true;
         gamepadPresent = hasPhysicalGamepad();
         syncPadState();
@@ -3840,6 +3843,44 @@ public final class ArcadeView extends View {
      * <p>从 {@link #onKeyDown} 尾部抽出，供手机来源直通复用：写 {@link GamepadInput}
      * 状态、映射动作、按重复规则分派，最后按「动作处理 / 手柄处理 / 系统兜底」返回。
      */
+    private final java.util.Map<Integer,Integer> appAxisDirections=new java.util.HashMap<>();
+    private boolean appAxis(int deviceId,String source,float x,float y) {
+        if(!dexRuntime.isApp(screen)||pauseDialog.visible()||appDialog.visible())return false;
+        SourceIndex.Item item=appLibrary.localItem(screen);
+        if(item==null||!item.hasCapability("players"))return false;
+        syncAppControllers();
+        Integer previous=appAxisDirections.get(deviceId);
+        int next=axisDirection(x,y),before=previous==null?-1:previous;
+        if(next!=before) {
+            long now=SystemClock.uptimeMillis();
+            if(before!=-1) {
+                String token=Keymap.tokenFor(InputSpec.of(screen),before,true);
+                if(token!=null)dexRuntime.onInput(screen,token,InputEvent.UP,now,deviceId,source,0);
+            }
+            if(next!=-1) {
+                String token=Keymap.tokenFor(InputSpec.of(screen),next,true);
+                if(token!=null)dexRuntime.onInput(screen,token,InputEvent.DOWN,now,deviceId,source,0);
+            }
+            if(next==-1)appAxisDirections.remove(deviceId);else appAxisDirections.put(deviceId,next);
+        }
+        return true;
+    }
+
+    private void syncAppControllers() {
+        dexRuntime.setControllerAvailability(phonePadServer!=null&&phonePadServer.link().connected(),
+                !television&&phonePadOn);
+    }
+    private boolean appKey(String token,int phase,long now,KeyEvent event) {
+        syncAppControllers();
+        int id=event.getDeviceId();
+        String source=isPhonePadEvent(event)?DeviceProfile.PHONE_PAD:
+                id==VirtualPadInput.VIRTUAL_DEVICE?DeviceProfile.VIRTUAL_PAD:
+                GamepadInput.isControllerKeyEvent(event)?DeviceProfile.GAMEPAD:
+                event.getDevice()!=null&&event.getDevice().getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                        ?DeviceProfile.KEYBOARD:DeviceProfile.REMOTE;
+        return dexRuntime.onInput(screen,token,phase,now,id,source,event.getRepeatCount());
+    }
+
     private boolean handleControllerKeyDown(int keyCode,KeyEvent event){
         if (appDialog.visible()) { routeKeyToken(keyCode, event, appDialog); return true; }
         boolean controller=GamepadInput.isControllerKeyEvent(event);
@@ -3857,7 +3898,7 @@ public final class ArcadeView extends View {
             if(action==MenuKeyPolicy.TO_APP&&dexRuntime.isApp(screen)){
                 if(event.getRepeatCount()>0)return true;
                 long menuNow=SystemClock.uptimeMillis();
-                dexRuntime.onKeyDown(screen,token,menuNow);
+                appKey(token,InputEvent.DOWN,menuNow,event);
                 if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
             }
             return true;
@@ -3877,7 +3918,7 @@ public final class ArcadeView extends View {
             if(InputActions.CANCEL.equals(token)||InputActions.PAUSE.equals(token)){
                 if(event.getRepeatCount()>0)return true;
                 if(InputActions.CANCEL.equals(token)&&appSpec.hasAction(token)
-                        &&dexRuntime.onKeyDown(screen,token,appNow)){
+                        &&appKey(token,InputEvent.DOWN,appNow,event)){
                     if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
                     return true;
                 }
@@ -3892,12 +3933,12 @@ public final class ArcadeView extends View {
                 if(!appSpec.repeats(token))return true;
                 if(!token.equals(repeatToken)||appNow-repeatAt>=140){
                     repeatAt=appNow;repeatToken=token;
-                    dexRuntime.onKeyDown(screen,token,appNow);
+                    appKey(token,InputEvent.DOWN,appNow,event);
                     if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
                 }
                 return true;
             }
-            boolean handledApp=dexRuntime.onKeyDown(screen,token,appNow);
+            boolean handledApp=appKey(token,InputEvent.DOWN,appNow,event);
             if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
             return handledApp || true;
         }
@@ -4568,7 +4609,7 @@ public final class ArcadeView extends View {
                     ||(InputActions.CANCEL.equals(token)&&!appSpec.hasAction(token))
                     ||(InputActions.MENU.equals(token)&&(pauseDialog.visible()||!appSpec.hasAction(token)));
             if(token!=null&&!framework){
-                handled=dexRuntime.onKeyUp(screen,token,SystemClock.uptimeMillis())||handled;
+                handled=appKey(token,InputEvent.UP,SystemClock.uptimeMillis(),event)||handled;
                 if(dexRuntime.blocked(screen)){hallWarning=dexRuntime.message(screen);exitToHall();}
             }
             return handled || token!=null || super.onKeyUp(key,event);
@@ -4604,6 +4645,11 @@ public final class ArcadeView extends View {
             return super.onGenericMotionEvent(event);
         }
         if(gamepadInput.onGenericMotionEvent(event)){
+            if(appAxis(event.getDeviceId(),DeviceProfile.GAMEPAD,
+                    event.getAxisValue(MotionEvent.AXIS_X)+event.getAxisValue(MotionEvent.AXIS_HAT_X),
+                    event.getAxisValue(MotionEvent.AXIS_Y)+event.getAxisValue(MotionEvent.AXIS_HAT_Y))) {
+                invalidate(); return true;
+            }
             /* v0.2.5.9: 管理弹窗可见时方向键只用来切按钮，必须在这里先返回；
                否则 MENU 屏的 dispatchAction 会把方向变成大厅移动/切 Tab。 */
             if(cardMenu.visible()){
@@ -4900,6 +4946,7 @@ public final class ArcadeView extends View {
         resetController();invalidate();
     }
     void resetController() {
+        appAxisDirections.clear();
         gamepadInput.reset();input.clear();navigationDirection=-1;pointerDown=false;
         virtualPad.releaseAll(virtualSink);
         menuTapAt=0;
@@ -5294,6 +5341,7 @@ public final class ArcadeView extends View {
     private void applyPhonePadAxis(float x, float y) {
         phonePadAxisX = x;
         phonePadAxisY = y;
+        if(appAxis(PHONE_PAD_DEVICE_ID,DeviceProfile.PHONE_PAD,x,y)){invalidate();return;}
         gamepadInput.setLeftAxis(x, y);
         boolean discrete = !NesGameModule.isNes(screen);
         if (discrete) {

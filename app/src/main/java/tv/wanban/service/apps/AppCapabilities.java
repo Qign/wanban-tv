@@ -20,6 +20,9 @@ final class AppCapabilities {
             case Capabilities.PAUSE_MENU:
             case Capabilities.NETWORK:
             case Capabilities.FILES:
+            case Capabilities.PLAYERS:
+            case Capabilities.DEVICE_INFO:
+            case Capabilities.TASKS:
             case Capabilities.UI:
                 return true;
             case Capabilities.TOAST:

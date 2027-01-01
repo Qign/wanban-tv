@@ -8,6 +8,10 @@ package tv.wanban.sdk;
 public final class InputEvent {
     public static final int DOWN = 0, UP = 1, AXIS = 2;
 
+    /** Connection-local ID, or Integer.MIN_VALUE for unspecified source. */
+    public final int deviceId;
+    /** P1..P4, or 0 if unbound/unavailable. */
+    public final int player;
     public final String action;      // 语义 token，见 InputActions
     public final int phase;          // DOWN / UP / AXIS
     public final String source;      // remote / keyboard / gamepad / phone-pad / virtual-pad / touch / mouse
@@ -16,6 +20,12 @@ public final class InputEvent {
     public final long timeMs;        // 单调时钟
 
     public InputEvent(String action, int phase, String source, float x, float y, int repeat, long timeMs) {
+        this(action, phase, source, x, y, repeat, timeMs, Integer.MIN_VALUE, 0);
+    }
+
+    public InputEvent(String action, int phase, String source, float x, float y, int repeat,
+                      long timeMs, int deviceId, int player) {
+        this.deviceId = deviceId; this.player = player;
         this.action = action == null ? "" : action;
         this.phase = phase;
         this.source = source == null ? "" : source;
@@ -42,7 +52,7 @@ public final class InputEvent {
     }
 
     public InputEvent withPhase(int phase) {
-        return new InputEvent(action, phase, source, x, y, repeat, timeMs);
+        return new InputEvent(action, phase, source, x, y, repeat, timeMs, deviceId, player);
     }
 
     @Override public String toString() {

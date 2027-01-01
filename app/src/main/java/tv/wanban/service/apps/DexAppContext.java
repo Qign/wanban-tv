@@ -38,6 +38,9 @@ final class DexAppContext implements AppContext {
     private final AppAudio audio;
     private final AppSession session;
     private final AppFiles files;
+    private AppDevices devices;
+    private final PlayerBindings players;
+    private Runnable inputReset = () -> { };
     private DexRuntime.UiSink uiSink;
     private AppSession.Failure failure;
     private PauseAction[] actions = new PauseAction[0];
@@ -47,6 +50,7 @@ final class DexAppContext implements AppContext {
     DexAppContext(Context context, SourceIndex.Item item, File appDir,
                   DexRuntime.ToastSink toastSink, boolean soundEnabled) {
         this.item = item;
+        devices = new AppDevices(context);
         this.assetsRoot = new File(appDir, "assets");
         /* 存档按 app id 命名、与版本目录无关：更新换版本时分数与键值原样保留。 */
         this.prefs = AppDataStore.prefs(context, item.id);
@@ -57,6 +61,8 @@ final class DexAppContext implements AppContext {
         session = new AppSession(command -> main.post(command), error -> {
             if (failure != null) failure.failed(error);
         });
+        players = new PlayerBindings(()->devices.controllers(), ()->canIUse(Capabilities.PLAYERS),
+                ()->inputReset.run());
         files = new AppFileStore(AppDataStore.dataDir(context.getFilesDir(), item.id), session);
     }
 
@@ -73,11 +79,22 @@ final class DexAppContext implements AppContext {
         return !session.closed && supportsCapability(name) && item.hasCapability(name);
     }
 
+    void bindDevices(AppDevices devices,Runnable reset) { this.devices=devices; inputReset=reset; }
+    void refreshPlayers() { if(canIUse(Capabilities.PLAYERS))players.controllers(); }
+    int playerFor(int deviceId) { return canIUse(Capabilities.PLAYERS)?players.playerFor(deviceId):0; }
+    @Override public tv.wanban.sdk.AppPlayers players() { return canIUse(Capabilities.PLAYERS)?players:null; }
+    @Override public tv.wanban.sdk.DeviceInfo deviceInfo() {
+        if(!canIUse(Capabilities.DEVICE_INFO))return null;
+        return devices.snapshot(canIUse(Capabilities.PLAYERS)?players.controllers():devices.controllers());
+    }
+    @Override public tv.wanban.sdk.AppJobs jobs() { return canIUse(Capabilities.TASKS)?session:null; }
+
     void setSoundEnabled(boolean enabled) { audio.setEnabled(enabled); }
     void pause() { audio.pause(); }
     void resume() { audio.resume(); }
     void close() {
         session.close();
+        players.clear();
         actions = new PauseAction[0]; actionCallback = null;
         if (uiSink != null) uiSink.close(item.id);
         audio.close();

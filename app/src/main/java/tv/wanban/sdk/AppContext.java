@@ -19,6 +19,13 @@ public interface AppContext {
      * This is an availability query, not the current volume/device state. */
     default boolean canIUse(String name) { return false; }
 
+    /** capability: players. Null when unavailable. */
+    default AppPlayers players() { return null; }
+    /** capability: device.info. Fresh immutable snapshot, or null when unavailable. */
+    default DeviceInfo deviceInfo() { return null; }
+    /** capability: tasks. Null when unavailable. */
+    default AppJobs jobs() { return null; }
+
     /** 设计视口：固定 1280×720，宿主负责缩放到实际画布。 */
     int designWidth();
 

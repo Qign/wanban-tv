@@ -79,3 +79,45 @@ adb shell am instrument -w -e expectAudio true tv.wanban.arcade.test/tv.wanban.t
 ```
 
 0.5.5.10 上参数为 expectAudio false；0.5.5.11 上为 true。覆盖新旧 DEX 加载、绘制/输入/暂停/继续、真实音效解码与播放请求、统一静音和释放、分别更新、存档保留与单独移除。安装调用真实 DexInstaller，隔离夹具写安装记录并刷新库，不替代市场网络下载的完整验收。听感、实际响度和用户音乐并播仍需人工确认。
+
+
+## 0.5.5.14 Beta 联合测试：玩家、设备与后台任务
+
+本轮为 Beta 测试构建，versionCode 92，通过 GitHub Pre-release 分发；DEX SDK v1 以 default 方法增量扩展，Web / NES 仍沿用各自运行时。能力名与入口如下：
+
+| 声明 | AppContext 入口 | 返回值 |
+| --- | --- | --- |
+| players | players() | AppPlayers；未声明或会话结束返回 null |
+| device.info | deviceInfo() | 不可变 DeviceInfo 快照；未声明或会话结束返回 null |
+| tasks | jobs() | AppJobs；未声明或会话结束返回 null |
+
+新类型 AppPlayers、AppController、DeviceInfo、AppJobs 与更新的 AppContext / Capabilities / GameApp / InputEvent 在宿主与分包 SDK 源码完全一致。InputSpec 等宿主适配器保持各仓库原有差异。
+
+### 玩家绑定和输入
+
+- AppPlayers.bind(player, deviceId) 接受玩家位 1～4，仅允许当前在线控制器；成功返回 true，越界、离线设备或被其他设备占用的玩家位返回 false。
+- 同一个设备只能对应一个玩家位；移到空位自动释放旧位。unbind(player) 释放指定玩家位。controllers() 返回新数组，AppController 不可变，player 为 0 表示未绑定。
+- 玩家绑定属于本次 DEX 会话，退出、重开和会话销毁清除；设备热插拔通知和在线快照检查会释放离线设备。设备 ID 仅在连接期间有效，重连需要重新绑定；不保存硬件标识。
+- 新宿主通过 GameApp.onInput(InputEvent) 交付语义输入，事件增加 deviceId 和 player（0 / P1～P4），已有构造函数和 key/pointer/scroll 工厂继续可用。withPhase 保留来源与玩家。
+- GameApp.onInput 默认转发旧 onKeyDown/onKeyUp，所以旧小应用保持输入行为。新增 releaseInputs 默认空实现，应用可实现以清除按住状态；暂停、设备和绑定变化触发清场。宿主仍保留返回与暂停控制。
+- 实体设备、手机手柄与屏幕虚拟手柄保留各自来源。实体/手机摇杆对声明 players 的小应用按设备独立追踪四向按下/抬起，旧小应用继续沿用原导航链路。
+- 目前手机手柄服务仅一个活动连接，不在本轮扩成四手机连接；四玩家可组合实体手柄、键盘、手机手柄和屏幕虚拟手柄。
+
+### 设备快照
+
+DeviceInfo 包含当前默认屏幕物理像素、固定 1280×720 设计坐标、密度、刷新率、CPU 可用核心数、应用内存等级（MiB）、系统总/可用内存、低内存设备标志，以及在线控制器列表。未知刷新/内存信息用 0；控制器数组在构造和读取时均复制。
+
+这些是资源和适配信息，不是 GPU/CPU 跑分、实际渲染帧率或性能保证。不会返回设备序列号、目录或 Android Context。仅声明 device.info 也能查看控制器；只有同时声明 players 才提供玩家绑定信息。
+
+### 后台任务与定时器
+
+- AppJobs.run(Callable<T>, AppCallback<T>) 在线程池执行工作；after(delayMs, callback) 提供一次延时，结果为 1；repeat(initialDelayMs, intervalMs, callback) 从 1 开始递增。
+- 线程池沿用网络/文件队列：全宿主 2 个工作线程、64 个等候任务；每会话最多 16 个在途工作/定时器，共享配额。拒绝通过主线程回调报告 TOO_MANY_TASKS / HOST_BUSY，返回句柄仍可取消。
+- 定时器由宿主调度；不占用睡眠工作线程。周期为主线程交付后的固定延迟，最小 100ms；主线程阻塞期间不积压补发。延时和间隔上限均为 24 小时，参数无效通过 INVALID_TIMER / INVALID_INTERVAL 回调。
+- 正常结果、错误和定时回调都在主线程执行；任务返回值的使用由应用负责。耗时计算写在 Callable 内，回调保持简短。返回的 AppTask 取消会请求中断，并抑制尚未交付的回调；工作代码需配合线程中断，取消不保证强制终止任意第三方代码。
+- 暂停仍可收到结果，游戏模拟保持冻结。退出、重开、更新、卸载和 Activity 销毁关闭会话，取消所有旧任务/定时器并抑制排队中的旧回调。无后台常驻、系统唤醒、进程重启续跑或跨重启定时保证。
+- 工作中的普通异常走错误回调（通用错误 IO_ERROR；规范错误码保留）；致命 Error 与应用回调异常沿用停用实例、清理会话和回大厅边界。
+
+新分包在旧宿主应先 try/catch LinkageError 查询能力，通过后才初始化引用新类型的辅助类；不能只依赖新增 default 方法。平台能力验收包已在缺少 AppJobs 等类型的 0.5.5.13 与缺少查询方法的旧接口夹具上验证升级提示与生命周期。
+
+验收入口、覆盖范围与待测项见 [0.5.5.14 联合测试包](platform-test-0.5.5.14.md)。

@@ -93,6 +93,7 @@ public class DexAppContextTest {
                 tip::append, false);
         assertTrue(none.supportsCapability("save")); assertFalse(none.canIUse("save"));
         none.savePut("key", "value"); none.submitScore(99); none.toast("hidden"); none.playAudio("hit.wav");
+        assertNull(none.players());assertNull(none.deviceInfo());assertNull(none.jobs());
         assertNull(none.saveGet("key")); assertEquals(0, none.bestScore()); assertEquals("", tip.toString());
         SourceIndex.Item declared = item("tv.wanban.tips", "\"toast\",\"audio\"");
         DexAppContext actual = new DexAppContext(host, declared, tmp.newFolder("tips"), tip::append, false);

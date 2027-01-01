@@ -10,6 +10,15 @@ import android.graphics.Canvas;
  * 即永久停用该小应用。
  */
 public interface GameApp {
+    /** New hosts deliver normalized input here. Existing apps retain key callbacks. */
+    default boolean onInput(InputEvent event) {
+        if (event.phase == InputEvent.DOWN) return onKeyDown(event.action, event.timeMs);
+        if (event.phase == InputEvent.UP) return onKeyUp(event.action, event.timeMs);
+        return false;
+    }
+    /** Clear held state on pause, binding/device changes and loss of focus. */
+    default void releaseInputs() { }
+
     void start(long now);
 
     void draw(Canvas canvas, long now);

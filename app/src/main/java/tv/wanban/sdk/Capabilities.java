@@ -17,8 +17,12 @@ public final class Capabilities {
     public static final String FILES = "files";
     public static final String UI = "ui";
 
+    public static final String PLAYERS = "players";
+    public static final String DEVICE_INFO = "device.info";
+    public static final String TASKS = "tasks";
+
     public static final String[] ALL = {
-            INPUT_DPAD, INPUT_SECOND, BESTSCORE, SAVE, PAUSE, AUDIO, OVERLAY_PAD, TOAST, PAUSE_MENU, NETWORK, FILES, UI
+            INPUT_DPAD, INPUT_SECOND, BESTSCORE, SAVE, PAUSE, AUDIO, OVERLAY_PAD, TOAST, PAUSE_MENU, NETWORK, FILES, UI, PLAYERS, DEVICE_INFO, TASKS
     };
 
     private Capabilities() { }

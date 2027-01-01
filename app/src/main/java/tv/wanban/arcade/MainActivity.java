@@ -29,6 +29,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
          * 长时间无交互应由系统按「自动休眠 / 屏保」配置接管（遥控器、键盘、手柄按键都会
          * 刷新系统自己的无操作计时），避免大厅与游戏画面永久亮屏。
          */
+        tv.wanban.service.apps.PlatformTestBundle.install(this);
         arcadeView = new ArcadeView(this);
         arcadeView.setFocusable(true);
         arcadeView.setFocusableInTouchMode(true);

@@ -80,6 +80,27 @@ public final class DexRuntime {
         }
     }
 
+    private final AppDevices devices;
+    public void setControllerAvailability(boolean phonePad, boolean virtualPad) {
+        boolean changed=devices.phonePad!=phonePad||devices.virtualPad!=virtualPad;
+        devices.phonePad=phonePad; devices.virtualPad=virtualPad;
+        if(changed) refreshInputDevices();
+    }
+    public void refreshInputDevices() {
+        for(String slot:new java.util.ArrayList<>(loaded.keySet())) {
+            Loaded entry=loaded.get(slot);
+            if(entry!=null) { entry.context.refreshPlayers(); releaseInputs(slot); }
+        }
+    }
+    public boolean onInput(String slot,String action,int phase,long now,int deviceId,String source,int repeat) {
+        Loaded entry=loaded.get(slot);
+        if(entry==null||blocked.contains(slot)||action==null)return false;
+        try {
+            int player=entry.context.playerFor(deviceId);
+            return entry.app.onInput(new tv.wanban.sdk.InputEvent(action,phase,source,0,0,repeat,now,deviceId,player));
+        } catch(Throwable error) { fail(slot,"onInput",error); return false; }
+    }
+
     private final Context context;
     private final File filesDir;
     private final Handler main;
@@ -96,6 +117,7 @@ public final class DexRuntime {
         Context app = context.getApplicationContext();
         this.context = app == null ? context : app;
         this.filesDir = this.context.getFilesDir();
+        devices=new AppDevices(this.context);
         this.main = new Handler(Looper.getMainLooper());
     }
 
@@ -233,6 +255,7 @@ public final class DexRuntime {
     public void pause(String slot, long now) {
         Loaded entry = loaded.get(slot);
         if (entry == null || blocked.contains(slot)) return;
+        releaseInputs(slot);
         entry.context.pause();
         try {
             entry.app.pause(now);
@@ -253,7 +276,12 @@ public final class DexRuntime {
     }
 
     /** GameApp has no releaseInputs; kept so the hall's reset path reads the same for apps. */
-    public void releaseInputs(String slot) { }
+    public void releaseInputs(String slot) {
+        Loaded entry=loaded.get(slot);
+        if(entry==null||blocked.contains(slot))return;
+        try { entry.app.releaseInputs(); }
+        catch(Throwable error) { fail(slot,"releaseInputs",error); }
+    }
 
     public void stop(String slot) {
         Loaded entry = loaded.remove(slot);
@@ -328,6 +356,7 @@ public final class DexRuntime {
                 return null;
             }
             appContext = new DexAppContext(context, item, dir, toastSink, soundEnabled);
+            appContext.bindDevices(devices,()->releaseInputs(slot));
             appContext.bind(uiSink, failure -> fail(slot, "service callback", failure));
             GameApp app = construct(raw, appContext);
             Loaded result = new Loaded(loader, app, appContext);
