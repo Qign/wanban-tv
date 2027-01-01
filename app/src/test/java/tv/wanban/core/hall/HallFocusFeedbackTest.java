@@ -260,11 +260,9 @@ public class HallFocusFeedbackTest {
         for (int i = 0; i < expected.length; i++) {
             assertEquals("slot " + i, expected[i], PauseDialog.layout()[i]);
         }
-        float colStep1 = PauseDialog.centerX(1) - PauseDialog.centerX(0);
-        float colStep2 = PauseDialog.centerX(2) - PauseDialog.centerX(1);
-        assertEquals("九宫格三列等距", colStep1, colStep2, 0.01f);
-        assertEquals("九宫格水平居中于屏幕", UiTokens.DESIGN_W / 2f,
-                (PauseDialog.centerX(0) + PauseDialog.centerX(2)) / 2f, 0.5f);
+        assertTrue("宿主操作在继续左侧", PauseDialog.centerX(0) < PauseDialog.centerX(4));
+        assertTrue("重新开始在应用区", PauseDialog.centerX(1) > PauseDialog.centerX(4));
+        assertTrue("没有内容的槽位不占空间", Float.isNaN(PauseDialog.centerX(2)));
         float rowStep1 = PauseDialog.centerY(3) - PauseDialog.centerY(0);
         float rowStep2 = PauseDialog.centerY(6) - PauseDialog.centerY(3);
         assertEquals("九宫格三行等距", rowStep1, rowStep2, 0.01f);

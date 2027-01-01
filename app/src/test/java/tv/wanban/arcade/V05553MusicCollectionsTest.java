@@ -355,7 +355,7 @@ public class V05553MusicCollectionsTest {
         String pause = read("app/src/main/java/tv/wanban/core/hall/PauseDialog.java");
         assertTrue("暂停面板不切歌单：无歌单相关入口", !pause.contains("playPlaylist") && !pause.contains("MusicPlaylist"));
         String pauseFocus = read("app/src/main/java/tv/wanban/core/hall/PauseDialogFocus.java");
-        assertTrue("暂停面板焦点 = 九宫格 + 音乐条五键", pauseFocus.contains("MusicBar.ACTION_COUNT"));
+        assertTrue("暂停面板焦点随应用操作数量变化", pauseFocus.contains("dialog.count()"));
     }
 
     /* ---------------- 辅助 ---------------- */

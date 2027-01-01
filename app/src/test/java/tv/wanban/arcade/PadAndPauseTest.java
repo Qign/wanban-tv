@@ -120,29 +120,20 @@ public class PadAndPauseTest {
     @Test public void pausePanelMovesSkipEmptyCellsAndDoNotWrap() {
         PauseDialog dialog = new PauseDialog();
         dialog.open();
-        dialog.move(0, -1);
-        assertEquals(PauseDialog.CELL_RESTART, dialog.selected());
         dialog.move(1, 0);
-        assertEquals("right of 重新开始 is slot 2 placeholder, focus must stay", PauseDialog.CELL_RESTART, dialog.selected());
-        dialog.move(0, 1);
-        assertEquals(PauseDialog.CELL_CONTINUE, dialog.selected());
+        assertEquals("重新开始位于右侧应用区", PauseDialog.CELL_RESTART, dialog.selected());
         dialog.move(1, 0);
+        assertEquals("右侧没有应用按钮时停在边界", PauseDialog.CELL_RESTART, dialog.selected());
+        dialog.move(-1, 0);
         assertEquals(PauseDialog.CELL_FRESH_EXIT, dialog.selected());
-        dialog.move(0, -1);
-        assertEquals("up from 返回大厅 crosses slot 2 placeholder and stops at top edge",
-                PauseDialog.CELL_FRESH_EXIT, dialog.selected());
-        dialog.move(-1, 0);
-        assertEquals(PauseDialog.CELL_CONTINUE, dialog.selected());
-        dialog.move(-1, 0);
-        assertEquals(PauseDialog.CELL_SOUND, dialog.selected());
+        dialog.move(0, 1);
+        assertEquals(PauseDialog.CELL_PAD, dialog.selected());
         dialog.move(0, 1);
         assertEquals(PauseDialog.CELL_PHONE_PAD, dialog.selected());
         dialog.move(0, 1);
-        assertEquals("bottom edge does not wrap", PauseDialog.CELL_PHONE_PAD, dialog.selected());
-        dialog.move(-1, 0);
-        assertEquals("left edge does not wrap to the right edge", PauseDialog.CELL_PHONE_PAD, dialog.selected());
-        dialog.move(1, 0);
-        assertEquals(PauseDialog.CELL_PAD, dialog.selected());
+        assertTrue("底部音乐播放入口始终可达", dialog.musicBarFocused());
+        dialog.move(0, 1);
+        assertTrue("底部不循环", dialog.musicBarFocused());
     }
 
     @Test public void pausePanelActivateReturnsTheMatchingResult() {

@@ -236,8 +236,7 @@ public class V0301PhonePadTest {
     @Test public void bottomRightStyleCellIsRetired() {
         assertNotEquals(PauseDialog.CELL_PHONE_PAD, PauseDialog.CELL_PAD);
         assertEquals("右下角已是空格", "", PauseDialog.layout()[8]);
-        assertEquals(PauseDialog.centerY(PauseDialog.CELL_PHONE_PAD),
-                PauseDialog.centerY(8), 0.0001f);
+        assertTrue("已移除的逻辑槽位没有绘制坐标", Float.isNaN(PauseDialog.centerY(8)));
 
         PauseDialog dialog = new PauseDialog();
         dialog.open();
@@ -259,7 +258,8 @@ public class V0301PhonePadTest {
 
         /* 焦点从中间的「继续游戏」往左下走能落到手机手柄格上。 */
         dialog.select(PauseDialog.CELL_CONTINUE);
-        dialog.move(-1, 1);
+        dialog.move(-1, 0);
+        dialog.move(0, 1);
         assertEquals("左下方向键导航要能到手机手柄", PauseDialog.CELL_PHONE_PAD, dialog.selected());
 
         String activate = methodBody(read(ARCADE_VIEW), "private void activatePauseItem(long now)");

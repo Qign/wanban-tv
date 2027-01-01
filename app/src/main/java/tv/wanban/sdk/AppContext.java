@@ -48,4 +48,15 @@ public interface AppContext {
      * SDK v1 兼容新增：默认空实现，未声明 {@code toast} 能力时静默。
      */
     default void toast(String text) { }
+
+    /** capability: pause.menu. Replaces this session's actions; 1..6 columns. */
+    default void setPauseActions(PauseAction[] actions, int columns, AppCallback<String> callback) { }
+    /** capability: network. Transport errors use callback.error; HTTP status stays in the response. */
+    default AppTask request(HttpRequest request, AppCallback<HttpResponse> callback) { return AppTask.NONE; }
+    /** capability: files. Null when unavailable. */
+    default AppFiles files() { return null; }
+    /** capability: ui. Host owns focus, back, drawing and scrolling. */
+    default void showMessage(String title, String message) { }
+    default void showConfirm(String title, String message, AppCallback<Boolean> callback) { }
+    default void showChoice(String title, String[] options, int selected, AppCallback<Integer> callback) { }
 }

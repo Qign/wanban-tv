@@ -275,7 +275,8 @@ public final class MusicQueue {
         public String statusLine() {
             if (!musicOn) return "背景音乐已关闭";
             if (switching) return "载入歌单中…";
-            if (!hasQueue) return "未播放 · 点音乐源开始";
+            if (state == State.ERROR) return message.isEmpty() ? "播放失败" : message;
+            if (!hasQueue) return "未播放 · 按播放开始";
             if (state == State.RESOLVING) return "加载中…";
             if (state == State.BUFFERING) return "缓冲中…";
             if (state == State.ERROR) return message.isEmpty() ? "播放失败" : message;

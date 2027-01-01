@@ -155,7 +155,7 @@ public class V05551MusicDirectTest {
         assertEquals(MusicQueue.State.PAUSED, q.state());
         assertEquals(1, q.size());
         assertTrue(q.snapshot().hasQueue);
-        assertEquals("未播放 · 点音乐源开始",
+        assertEquals("未播放 · 按播放开始",
                 new MusicQueue.MusicSnapshot(MusicQueue.State.IDLE, "", false, true, false, false, false, "").statusLine());
     }
 
@@ -166,8 +166,8 @@ public class V05551MusicDirectTest {
         dialog.open();
         assertEquals("九宫格仍为 9 格", 9, PauseDialog.CELLS);
         assertEquals(PauseDialog.CELL_CONTINUE, dialog.selected());
-        assertFalse("无队列时音乐条不可用", dialog.musicAvailable());
-        assertFalse(dialog.enterMusicBar());
+        assertTrue("无队列时保留音乐播放入口", dialog.musicAvailable());
+        assertTrue(dialog.enterMusicBar());
 
         MusicTrack a = new MusicTrack("s", "A", "http://a.com/a.mp3", MusicTrack.DIRECT, "");
         MusicQueue q = new MusicQueue();
@@ -182,7 +182,7 @@ public class V05551MusicDirectTest {
         assertEquals(PauseDialog.RESULT_MUSIC_FAV, dialog.activate());
         dialog.leaveMusicBar();
         assertFalse(dialog.musicBarFocused());
-        assertEquals("上移回九宫格底行", 7, dialog.selected());
+        assertEquals("上移回继续", PauseDialog.CELL_CONTINUE, dialog.selected());
         assertTrue(dialog.enterMusicBar());
         dialog.select(PauseDialog.MUSIC_BASE + MusicBar.ACTION_STOP);
         assertEquals("v0.5.5.5 停止键", PauseDialog.RESULT_MUSIC_STOP, dialog.activate());
@@ -199,13 +199,13 @@ public class V05551MusicDirectTest {
             @Override public void changed() { }
         });
         dialog.open();
-        assertEquals(9, focus.count());
+        assertEquals(PauseDialog.APP_BASE, focus.count());
         MusicQueue q = new MusicQueue();
         MusicTrack a = new MusicTrack("s", "A", "http://a.com/a.mp3", MusicTrack.DIRECT, "");
         q.playQueue(Arrays.asList(a), 0);
         q.onPrepared();
         dialog.setMusic(q.snapshot());
-        assertEquals("九宫格 9 + 音乐条五键 5", 14, focus.count());
+        assertEquals("宿主、音乐与动态应用入口", PauseDialog.APP_BASE, focus.count());
         dialog.select(6);
         assertTrue("九宫格底行下移进入音乐条", focus.move(0, 1));
         assertEquals(PauseDialog.MUSIC_BASE + MusicBar.ACTION_TOGGLE, focus.focus());

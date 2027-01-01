@@ -67,7 +67,7 @@ public class V05556PanelFocusTest {
         assertTrue(dialog.musicAvailable());
 
         /* 「返回大厅」(row1 col2) 正下方 cell8 是占位格：↓ 穿透进入音乐条，不能卡住。 */
-        dialog.select(PauseDialog.CELL_FRESH_EXIT);
+        dialog.select(PauseDialog.CELL_CONTINUE);
         assertTrue(focus.move(0, 1));
         assertTrue(dialog.musicBarFocused());
         assertEquals(PauseDialog.MUSIC_BASE + MusicBar.ACTION_TOGGLE, focus.focus());
@@ -77,7 +77,7 @@ public class V05556PanelFocusTest {
         assertEquals(PauseDialog.MUSIC_BASE + MusicBar.ACTION_STOP, focus.focus());
         assertTrue(focus.move(0, -1));
         assertFalse(dialog.musicBarFocused());
-        assertEquals(PauseDialog.CELL_FRESH_EXIT, focus.focus());
+        assertEquals(PauseDialog.CELL_CONTINUE, focus.focus());
 
         /* 音乐条中间「暂停/播放」↑：电视布局下 cell7 不可用 → 继续向上落到 cell4「继续」。 */
         dialog.select(PauseDialog.MUSIC_BASE + MusicBar.ACTION_TOGGLE);
@@ -88,7 +88,7 @@ public class V05556PanelFocusTest {
         /* 音乐条最左「上一首」↑：落到 cell6「手机手柄」。 */
         dialog.select(PauseDialog.MUSIC_BASE + MusicBar.ACTION_PREV);
         assertTrue(focus.move(0, -1));
-        assertEquals(PauseDialog.CELL_PHONE_PAD, focus.focus());
+        assertEquals(PauseDialog.CELL_CONTINUE, focus.focus());
     }
 
     @Test public void pauseMusicBarUpLandsOnBottomRowWhenAvailable() {
@@ -107,14 +107,14 @@ public class V05556PanelFocusTest {
 
         dialog.select(PauseDialog.MUSIC_BASE + MusicBar.ACTION_FAV);
         assertTrue(focus.move(0, -1));
-        assertEquals("底行可用时沿底行落到虚拟按键格", PauseDialog.CELL_PAD, focus.focus());
+        assertEquals("音乐条上移回到中心继续", PauseDialog.CELL_CONTINUE, focus.focus());
 
         /* 无音乐条时九宫格底边不循环、也不凭空冒出音乐焦点。 */
         dialog.setMusic(new MusicQueue.MusicSnapshot(MusicQueue.State.IDLE, "", false, true,
                 false, false, false, ""));
-        dialog.select(PauseDialog.CELL_FRESH_EXIT);
-        assertFalse("下方没有音乐条时停在原格", focus.move(0, 1));
-        assertEquals(PauseDialog.CELL_FRESH_EXIT, focus.focus());
-        assertFalse(dialog.musicBarFocused());
+        dialog.select(PauseDialog.CELL_CONTINUE);
+        assertTrue("没有队列时仍能下移到播放入口", focus.move(0, 1));
+        assertEquals(PauseDialog.MUSIC_BASE + MusicBar.ACTION_TOGGLE, focus.focus());
+        assertTrue(dialog.musicBarFocused());
     }
 }

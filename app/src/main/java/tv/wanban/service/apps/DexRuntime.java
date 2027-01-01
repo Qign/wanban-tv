@@ -47,6 +47,27 @@ public final class DexRuntime {
         void show(String text);
     }
 
+    public interface UiSink {
+        boolean show(String owner, int kind, String title, String message, String[] options,
+                     int selected, tv.wanban.sdk.AppCallback<Integer> callback);
+        void close(String owner);
+        void changed(String owner);
+    }
+    private UiSink uiSink;
+    public void setUiSink(UiSink sink) { uiSink = sink; }
+    public tv.wanban.sdk.PauseAction[] pauseActions(String slot) {
+        Loaded entry = loaded.get(slot);
+        return entry == null ? new tv.wanban.sdk.PauseAction[0] : entry.context.actions();
+    }
+    public int pauseColumns(String slot) {
+        Loaded entry = loaded.get(slot);
+        return entry == null ? 4 : entry.context.columns();
+    }
+    public void activatePauseAction(String slot, String id) {
+        Loaded entry = loaded.get(slot);
+        if (entry != null) entry.context.activate(id);
+    }
+
     private static final class Loaded {
         final DexClassLoader loader;
         final GameApp app;
@@ -307,6 +328,7 @@ public final class DexRuntime {
                 return null;
             }
             appContext = new DexAppContext(context, item, dir, toastSink, soundEnabled);
+            appContext.bind(uiSink, failure -> fail(slot, "service callback", failure));
             GameApp app = construct(raw, appContext);
             Loaded result = new Loaded(loader, app, appContext);
             loaded.put(slot, result);

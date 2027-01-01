@@ -25,7 +25,7 @@ public final class AtomicText {
         return tmp;
     }
 
-    static boolean replace(File tmp, File target) throws IOException {
+    public static boolean replace(File tmp, File target) throws IOException {
         // Android（包括 API 23）私有目录同盘 POSIX rename 支持原子覆盖。
         if (File.separatorChar == '/') return tmp.renameTo(target);
         return WindowsFiles.replace(tmp, target);

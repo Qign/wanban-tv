@@ -2,6 +2,8 @@ package tv.wanban.service.apps;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -11,6 +13,12 @@ import java.io.InputStream;
 
 import tv.wanban.sdk.AppContext;
 import tv.wanban.sdk.Capabilities;
+import tv.wanban.sdk.AppCallback;
+import tv.wanban.sdk.AppFiles;
+import tv.wanban.sdk.AppTask;
+import tv.wanban.sdk.HttpRequest;
+import tv.wanban.sdk.HttpResponse;
+import tv.wanban.sdk.PauseAction;
 import tv.wanban.service.market.SourceIndex;
 
 /**
@@ -28,6 +36,13 @@ final class DexAppContext implements AppContext {
     private final SharedPreferences prefs;
     private final DexRuntime.ToastSink toastSink;
     private final AppAudio audio;
+    private final AppSession session;
+    private final AppFiles files;
+    private DexRuntime.UiSink uiSink;
+    private AppSession.Failure failure;
+    private PauseAction[] actions = new PauseAction[0];
+    private int columns = 4;
+    private AppCallback<String> actionCallback;
 
     DexAppContext(Context context, SourceIndex.Item item, File appDir,
                   DexRuntime.ToastSink toastSink, boolean soundEnabled) {
@@ -38,20 +53,97 @@ final class DexAppContext implements AppContext {
         this.toastSink = toastSink;
         audio = new AppAudio(new File(assetsRoot, "audio"), SoundPoolBackend::new);
         audio.setEnabled(soundEnabled);
+        Handler main = new Handler(Looper.getMainLooper());
+        session = new AppSession(command -> main.post(command), error -> {
+            if (failure != null) failure.failed(error);
+        });
+        files = new AppFileStore(AppDataStore.dataDir(context.getFilesDir(), item.id), session);
+    }
+
+    void bind(DexRuntime.UiSink uiSink, AppSession.Failure failure) {
+        this.uiSink = uiSink; this.failure = failure;
     }
 
     @Override public boolean supportsCapability(String name) {
+        if (Capabilities.UI.equals(name)) return uiSink != null;
         return AppCapabilities.supports(name, toastSink != null);
     }
 
     @Override public boolean canIUse(String name) {
-        return AppCapabilities.canUse(item, name, toastSink != null);
+        return !session.closed && supportsCapability(name) && item.hasCapability(name);
     }
 
     void setSoundEnabled(boolean enabled) { audio.setEnabled(enabled); }
     void pause() { audio.pause(); }
     void resume() { audio.resume(); }
-    void close() { audio.close(); }
+    void close() {
+        session.close();
+        actions = new PauseAction[0]; actionCallback = null;
+        if (uiSink != null) uiSink.close(item.id);
+        audio.close();
+    }
+
+    PauseAction[] actions() { return actions.clone(); }
+    int columns() { return columns; }
+    void activate(String id) {
+        for (PauseAction action : actions) if (action.enabled && action.id.equals(id)) {
+            session.deliver(actionCallback, id, null);
+            return;
+        }
+    }
+
+    @Override public void setPauseActions(PauseAction[] provided, int columns, AppCallback<String> callback) {
+        if (!canIUse(Capabilities.PAUSE_MENU)) return;
+        java.util.ArrayList<PauseAction> valid = new java.util.ArrayList<>();
+        java.util.HashSet<String> ids = new java.util.HashSet<>();
+        if (provided != null) for (PauseAction action : provided) {
+            if (action == null || action.id == null || action.id.trim().isEmpty()
+                    || action.id.length() > 64 || action.label == null || action.label.trim().isEmpty()
+                    || !ids.add(action.id)) continue;
+            String label = action.label.replace('\n', ' ').replace('\r', ' ').trim();
+            valid.add(new PauseAction(action.id, label.substring(0, Math.min(80, label.length())), action.enabled));
+        }
+        this.actions = valid.toArray(new PauseAction[0]);
+        this.columns = Math.max(1, Math.min(6, columns));
+        this.actionCallback = callback;
+        if (uiSink != null) uiSink.changed(item.id);
+    }
+
+    @Override public AppTask request(HttpRequest request, AppCallback<HttpResponse> callback) {
+        return session.submit(job -> {
+            if (!canIUse(Capabilities.NETWORK)) throw new IOException("CAPABILITY_UNAVAILABLE");
+            return AppHttp.execute(request, job);
+        }, callback);
+    }
+    @Override public AppFiles files() { return canIUse(Capabilities.FILES) ? files : null; }
+    @Override public void showMessage(String title, String message) {
+        showUi(0, title, message, null, 0, null);
+    }
+    @Override public void showConfirm(String title, String message, AppCallback<Boolean> callback) {
+        showUi(1, title, message, null, 0,
+                (result, error) -> session.deliver(callback, result != null && result == 1, error));
+    }
+    @Override public void showChoice(String title, String[] options, int selected, AppCallback<Integer> callback) {
+        if (options == null || options.length == 0) {
+            session.deliver(callback, -1, "INVALID_OPTIONS"); return;
+        }
+        String[] copy = options.clone();
+        for (int i = 0; i < copy.length; i++) copy[i] = shortText(copy[i], 120);
+        showUi(2, title, "", copy, selected, callback);
+    }
+    private void showUi(int kind, String title, String message, String[] options, int selected,
+                        AppCallback<Integer> callback) {
+        if (!canIUse(Capabilities.UI)) {
+            session.deliver(callback, -1, "CAPABILITY_UNAVAILABLE"); return;
+        }
+        boolean shown = uiSink.show(item.id, kind, shortText(title, 120), shortText(message, 16384),
+                options, selected, (result, error) -> session.deliver(callback, result, error));
+        if (!shown) session.deliver(callback, -1, "UI_BUSY");
+    }
+    private static String shortText(String value, int max) {
+        if (value == null) return "";
+        return value.substring(0, Math.min(max, value.length()));
+    }
 
     @Override public int designWidth() { return DESIGN_WIDTH; }
 

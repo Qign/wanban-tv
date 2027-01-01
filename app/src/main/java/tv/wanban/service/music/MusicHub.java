@@ -198,6 +198,7 @@ public final class MusicHub {
                             playlistLoading = false;
                             browsingSource = false;
                             libraryMessage = "音乐源载入失败，请重新选择";
+                            if (queue(context).size() == 0) queue(context).fail(libraryMessage);
                             Log.w(TAG, "no playlist from " + url);
                             notifyChanged();
                             return;
@@ -262,6 +263,7 @@ public final class MusicHub {
                         playlistLoading = false;
                         if (tracks == null || tracks.isEmpty()) {
                             libraryMessage = "歌单载入失败，请重试或更换歌单";
+                            if (queue(context).size() == 0) queue(context).fail(libraryMessage);
                             Log.w(TAG, "no playable track from " + playlist.url);
                             notifyChanged();
                             return;
@@ -312,6 +314,25 @@ public final class MusicHub {
                 });
             }
         });
+    }
+
+    /** Explicit user action from the pause panel, including an empty queue. */
+    public static void playFromPause(Context context) {
+        MusicQueue q = queue(context);
+        if (q == null || (playlistLoading && !browsingSource)) return;
+        q.setMusicOn(true);
+        persist(context);
+        if (q.size() > 0) { toggle(context); return; }
+        if (!playlists.isEmpty()) { loadPlaylist(context, 0); return; }
+        for (tv.wanban.service.market.SourceStore.Entry source :
+                tv.wanban.service.market.SourceStore.get(context).list("music")) {
+            if (source.enabled && source.url != null && !source.url.trim().isEmpty()) {
+                playSource(context, source.url, source.id, source.name);
+                return;
+            }
+        }
+        q.fail("没有可用音乐源，请在设置中添加");
+        notifyChanged();
     }
 
     public static void toggle(Context context) {

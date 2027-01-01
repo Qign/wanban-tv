@@ -64,7 +64,7 @@ public final class AppDataStore {
         app.getSharedPreferences(legacy, Context.MODE_PRIVATE).edit().clear().commit();
         deletePrefsFile(app, currentName);
         if (!legacy.equals(currentName)) deletePrefsFile(app, legacy);
-        deleteTree(dataDir(app.getFilesDir(), id));
+        synchronized (AppFileStore.LOCK) { deleteTree(dataDir(app.getFilesDir(), id)); }
         MIGRATED.remove(id);
     }
 

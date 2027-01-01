@@ -52,12 +52,15 @@ public final class MusicBar {
 
     public MusicQueue.MusicSnapshot state() { return state; }
 
-    public boolean available() { return state.playable(); }
+    private boolean emptyPlayEntry;
+    public void setEmptyPlayEntry(boolean enabled) { emptyPlayEntry = enabled; }
+    public boolean available() { return emptyPlayEntry || state.playable(); }
 
     public boolean actionEnabled(int action) {
         if (action == ACTION_STOP) return state.hasQueue || state.switching;
         if (action == ACTION_FAV) return state.hasQueue;
-        if (!available()) return false;
+        if (action == ACTION_TOGGLE && emptyPlayEntry) return !state.busy() && !state.switching;
+        if (!state.playable()) return false;
         if (action == ACTION_TOGGLE) return !state.busy();
         if (action == ACTION_PREV) return state.canPrev;
         if (action == ACTION_NEXT) return state.canNext;

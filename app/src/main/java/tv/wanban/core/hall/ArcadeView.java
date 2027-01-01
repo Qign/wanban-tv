@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Picture;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.SystemClock;
@@ -148,6 +149,11 @@ public final class ArcadeView extends View {
 
     // A2: one pause panel shared by every game. B1-B4: phone-only virtual buttons.
     private final PauseDialog pauseDialog = new PauseDialog();
+    private final AppDialog appDialog = new AppDialog(this::invalidate);
+    private Picture dexFrame;
+    private String dexFrameOwner = "";
+    private float appDialogTouchY;
+    private boolean appDialogDragging;
     private final VirtualPadInput virtualPad = new VirtualPadInput();
     private final VirtualPadInput.Sink virtualSink = new VirtualPadInput.Sink() {
         @Override public void onVirtualKey(int keyCode, boolean down) { injectVirtualKey(keyCode, down); }
@@ -484,6 +490,20 @@ public final class ArcadeView extends View {
         dexRuntime.setToastSink(new DexRuntime.ToastSink() {
             @Override public void show(String text) { showToast(text); }
         });
+        dexRuntime.setUiSink(new DexRuntime.UiSink() {
+            @Override public boolean show(String owner, int kind, String title, String message,
+                                          String[] options, int selected, tv.wanban.sdk.AppCallback<Integer> callback) {
+                if (!screen.equals(owner) || appDialog.visible() || phonePadDialog.visible()) return false;
+                if (!paused) openPause();
+                inputRouter.reset();
+                return appDialog.open(owner, kind, title, message, options, selected, callback);
+            }
+            @Override public void close(String owner) { appDialog.discard(owner); }
+            @Override public void changed(String owner) {
+                if (screen.equals(owner) && pauseDialog.visible()) syncPauseActions();
+                invalidate();
+            }
+        });
         appLibrary.setInstallHook(new AppLibrary.InstallHook() {
             @Override public void onInstalled(String id) {
                 /* 更新 / 重装成功后丢掉旧版本的类与实例缓存，下次启动按新的 active 加载。 */
@@ -699,7 +719,14 @@ public final class ArcadeView extends View {
         else if (dexRuntime.isApp(screen)) {
             /* v0.4.0.8：暂停面板打开时不再整帧重画 DEX 小游戏，避免 31fps 空转。
              * 暂停时由面板交互与音乐状态变化触发刷新。 */
-            if (!paused) dexRuntime.draw(raw, screen, now);
+            if (!paused) {
+                if (dexFrame == null) dexFrame = new Picture();
+                Canvas frame = dexFrame.beginRecording(1280, 720);
+                try { dexRuntime.draw(frame, screen, now); }
+                finally { dexFrame.endRecording(); }
+                dexFrameOwner = screen;
+            }
+            if (dexFrame != null && screen.equals(dexFrameOwner)) raw.drawPicture(dexFrame);
         }
         else {
             drawMenu(raw);
@@ -733,6 +760,7 @@ public final class ArcadeView extends View {
         }
         if (pauseDialog.visible()) pauseDialog.setMusic(MusicHub.snapshot(getContext()));
         pauseDialog.draw(raw);
+        appDialog.draw(raw);
         hallExit.draw(raw);
         /* v0.3.0.2：手机手柄浮层此前只改 visible 却没有绘制，导致"点了没反应、界面像卡死"。
          * 现在固定画在最上层，任何入口点开都立即可见。 */
@@ -3684,6 +3712,7 @@ public final class ArcadeView extends View {
      * 单测可覆盖；本方法只按判定结果分派，每个分支都 invalidate() 并 return true。
      */
     public boolean handleBack() {
+        if (appDialog.visible()) return appDialog.back();
         if (discovery.visible()) { closeDiscovery(); return true; }
         /* v0.3.0.1：扫码浮层是最高一层，返回键先收它，不与游戏内其他弹窗抢焦点。
          * v0.3.0.4：只隐藏浮层，服务与手机连接保持不变，手机继续当手柄。
@@ -3812,6 +3841,7 @@ public final class ArcadeView extends View {
      * 状态、映射动作、按重复规则分派，最后按「动作处理 / 手柄处理 / 系统兜底」返回。
      */
     private boolean handleControllerKeyDown(int keyCode,KeyEvent event){
+        if (appDialog.visible()) { routeKeyToken(keyCode, event, appDialog); return true; }
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean controllerHandled=controller && gamepadInput.onKeyDown(event);
         /* C-03 4.1 / 6：menu 与 pause 切割——大厅为卡片详情；游戏内声明 menu 才交应用，
@@ -3958,6 +3988,11 @@ public final class ArcadeView extends View {
     }
 
     private boolean dispatchAction(int action,long now) {
+        if (appDialog.visible()) {
+            String token = Keymap.legacyToken(action);
+            if (token != null) inputRouter.route(InputEvent.key(token, InputEvent.DOWN, DeviceProfile.REMOTE, now), appDialog);
+            return true;
+        }
         if (inMenu() && searchOpen) return handleSearchKeyDown(action, null);
         if (inMenu() && detailOpen) return handleDetailKeyDown(action, null);
         /* v0.3.0.5：手机来源直通——暂停面板不许把手机按键吞成面板操作。 */
@@ -3997,6 +4032,7 @@ public final class ArcadeView extends View {
     /** 当前最上层可交互模型：扫码浮层 → 退出/卡片/介绍卡 → 暂停面板 → 大厅/设置。 */
     private FocusModel activeFocusModel() {
         if (phonePadDialog.visible()) return phonePadFocus;
+        if (appDialog.visible()) return appDialog;
         if (discovery.visible()) return discovery;
         if (hallExit.isVisible()) return hallExitFocus;
         if (cardMenu.visible()) return cardMenuFocus;
@@ -4520,6 +4556,7 @@ public final class ArcadeView extends View {
 
     /** v0.3.0.5：通用手柄抬手链路（实体手柄 / 手机手柄共用）。 */
     private boolean handleControllerKeyUp(int key,KeyEvent event){
+        if (appDialog.visible()) return true;
         boolean controller=GamepadInput.isControllerKeyEvent(event);
         boolean handled=gamepadInput.onKeyUp(event);
         input.release(event.getDeviceId(),key);
@@ -4545,6 +4582,10 @@ public final class ArcadeView extends View {
             int action=event.getActionMasked();
             /* 步骤 3：滚轮经 InputRouter 的 SCROLL 动词交给当前层（大厅滚动）。 */
             if(action==MotionEvent.ACTION_SCROLL){
+                if(appDialog.visible()){
+                    appDialog.scroll(-event.getAxisValue(MotionEvent.AXIS_VSCROLL));
+                    return true;
+                }
                 if(inMenu()){
                     float dy=-event.getAxisValue(MotionEvent.AXIS_VSCROLL)*70f;
                     if (searchOpen) { if (searchResultsMode) scrollSearch(dy); return true; }
@@ -4642,6 +4683,11 @@ public final class ArcadeView extends View {
             inputRouter.route(move,cardMenuFocus);
             updatePointerIcon(hit>=0);return true;
         }
+        if(appDialog.visible()){
+            int hit=appDialog.hit(x,y);
+            inputRouter.route(move,appDialog);
+            updatePointerIcon(hit>=0);return true;
+        }
         if(pauseDialog.visible()){
             int hit=pauseFocus.hit(x,y);
             inputRouter.route(move,pauseFocus);
@@ -4672,6 +4718,14 @@ public final class ArcadeView extends View {
         float x=viewport.x(event.getX()),y=viewport.y(event.getY());
         /* v0.3.0.1：扫码浮层吃掉全部触摸，点空白不穿透到下面的游戏/浮层。 */
         if(phonePadDialog.visible())return handlePhonePadTouch(event);
+        if(appDialog.visible()){
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN){appDialogTouchY=y;appDialogDragging=false;}
+            if(event.getActionMasked()==MotionEvent.ACTION_MOVE&&Math.abs(y-appDialogTouchY)>30){
+                appDialog.scroll(y<appDialogTouchY?1:-1);appDialogTouchY=y;appDialogDragging=true;inputRouter.reset();return true;
+            }
+            if(appDialogDragging&&event.getActionMasked()==MotionEvent.ACTION_UP){appDialogDragging=false;inputRouter.reset();return true;}
+            routePointer(event,appDialog,x,y);return true;
+        }
         if(hallExit.isVisible()){handleHallExitTouch(event,x,y);return true;}
         if(musicPanel.visible()){handleMusicPanelTouch(event,x,y);return true;}
         if(cardMenu.visible()){handleCardMenuTouch(event,x,y);return true;}
@@ -4839,13 +4893,10 @@ public final class ArcadeView extends View {
         return true;
     }
 
-    public void releaseAppSessions() { dexRuntime.close(); }
+    public void releaseAppSessions() { dexRuntime.close(); dexFrame = null; dexFrameOwner = ""; }
 
     public void pauseForBackground() {
-        long now=SystemClock.uptimeMillis();
-        if(!inMenu()){paused=true;pauseDialog.open();}
-        if(NesGameModule.isNes(screen))nes.pause(now);
-        if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);
+        if(!inMenu()&&!paused)openPause();
         resetController();invalidate();
     }
     void resetController() {
@@ -4973,7 +5024,7 @@ public final class ArcadeView extends View {
 
     /** A2: opening the panel freezes the game and drops every held button. */
     private void openPause() {
-        if(inMenu())return;
+        if(inMenu()||paused)return;
         long now=SystemClock.uptimeMillis();
         syncPadState();
         pauseDialog.setSound(soundOn);
@@ -4982,6 +5033,7 @@ public final class ArcadeView extends View {
         paused=true;
         if(NesGameModule.isNes(screen))nes.pause(now);
         if(dexRuntime.isApp(screen))dexRuntime.pause(screen,now);
+        syncPauseActions();
         resetController();
         invalidate();
     }
@@ -4997,7 +5049,20 @@ public final class ArcadeView extends View {
         invalidate();
     }
 
+    private void syncPauseActions() {
+        pauseDialog.setActions(dexRuntime.isApp(screen) ? dexRuntime.pauseActions(screen) : null,
+                dexRuntime.isApp(screen) ? dexRuntime.pauseColumns(screen) : 4);
+    }
+
+    private void confirmPauseOperation(String title, Runnable action) {
+        final String owner = screen;
+        inputRouter.reset();
+        appDialog.open(owner, 1, title, "当前这一局的进度将丢失，是否继续？", null, 0,
+                (result, error) -> { if (result != null && result == 1 && owner.equals(screen) && paused) action.run(); });
+    }
+
     private void restartGame(long now) {
+        appDialog.discard(screen); dexFrameOwner = "";
         pauseDialog.close();
         paused=false;
         resetController();
@@ -5006,6 +5071,7 @@ public final class ArcadeView extends View {
     }
 
     private void exitToHall() {
+        appDialog.discard(screen); dexFrame = null; dexFrameOwner = "";
         pauseDialog.close();
         if(NesGameModule.isNes(screen))nes.stop();
         else if(dexRuntime.isApp(screen))dexRuntime.stop(screen);
@@ -5024,14 +5090,23 @@ public final class ArcadeView extends View {
     }
 
     private void activatePauseItem(long now) {
-        switch(pauseDialog.activate()){
+        int result = pauseDialog.activate();
+        if (result >= PauseDialog.RESULT_APP_BASE) {
+            String id = pauseDialog.actionId(result);
+            if (id != null) dexRuntime.activatePauseAction(screen, id);
+            if (pauseDialog.visible()) syncPauseActions();
+            invalidate(); return;
+        }
+        switch(result){
             case PauseDialog.RESULT_CONTINUE: closePause(); break;
-            case PauseDialog.RESULT_RESTART: restartGame(now); break;
+            case PauseDialog.RESULT_RESTART: confirmPauseOperation("重新开始", () -> restartGame(SystemClock.uptimeMillis())); break;
             case PauseDialog.RESULT_EXIT_KEEP: exitToHall(); break;
             case PauseDialog.RESULT_EXIT_FRESH:
                 /* 「返回大厅·重新」：先丢存档再退出，下次进游戏从标题画面开始。 */
-                if(NesGameModule.isNes(screen))nes.discardState();
-                exitToHall();
+                confirmPauseOperation("返回大厅", () -> {
+                    if(NesGameModule.isNes(screen))nes.discardState();
+                    exitToHall();
+                });
                 break;
             case PauseDialog.RESULT_TOGGLE_SOUND:
                 setGameSound(!soundOn);
@@ -5059,7 +5134,7 @@ public final class ArcadeView extends View {
                 showToast(MusicHub.snapshot(getContext()).favorite ? "已收藏当前曲目" : "已取消收藏");
                 break;
             case PauseDialog.RESULT_MUSIC_TOGGLE:
-                MusicHub.toggle(getContext());
+                MusicHub.playFromPause(getContext());
                 break;
             case PauseDialog.RESULT_MUSIC_NEXT:
                 MusicHub.next(getContext());

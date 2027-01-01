@@ -12,8 +12,13 @@ public final class Capabilities {
     /** SDK v1 兼容新增：小应用短提示转交宿主左下角 WeakToast（未声明时静默）。 */
     public static final String TOAST = "toast";
 
+    public static final String PAUSE_MENU = "pause.menu";
+    public static final String NETWORK = "network";
+    public static final String FILES = "files";
+    public static final String UI = "ui";
+
     public static final String[] ALL = {
-            INPUT_DPAD, INPUT_SECOND, BESTSCORE, SAVE, PAUSE, AUDIO, OVERLAY_PAD, TOAST
+            INPUT_DPAD, INPUT_SECOND, BESTSCORE, SAVE, PAUSE, AUDIO, OVERLAY_PAD, TOAST, PAUSE_MENU, NETWORK, FILES, UI
     };
 
     private Capabilities() { }

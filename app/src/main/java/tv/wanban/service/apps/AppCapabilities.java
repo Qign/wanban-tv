@@ -17,6 +17,10 @@ final class AppCapabilities {
             case Capabilities.PAUSE:
             case Capabilities.AUDIO:
             case Capabilities.OVERLAY_PAD:
+            case Capabilities.PAUSE_MENU:
+            case Capabilities.NETWORK:
+            case Capabilities.FILES:
+            case Capabilities.UI:
                 return true;
             case Capabilities.TOAST:
                 return toastAvailable;
