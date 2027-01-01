@@ -71,11 +71,13 @@ public final class DexRuntime {
     private static final class Loaded {
         final DexClassLoader loader;
         final GameApp app;
+        final AppInputDispatch input;
         final DexAppContext context;
 
         Loaded(DexClassLoader loader, GameApp app, DexAppContext context) {
             this.loader = loader;
             this.app = app;
+            this.input = new AppInputDispatch(app);
             this.context = context;
         }
     }
@@ -97,7 +99,7 @@ public final class DexRuntime {
         if(entry==null||blocked.contains(slot)||action==null)return false;
         try {
             int player=entry.context.playerFor(deviceId);
-            return entry.app.onInput(new tv.wanban.sdk.InputEvent(action,phase,source,0,0,repeat,now,deviceId,player));
+            return entry.input.onInput(new tv.wanban.sdk.InputEvent(action,phase,source,0,0,repeat,now,deviceId,player));
         } catch(Throwable error) { fail(slot,"onInput",error); return false; }
     }
 
@@ -275,11 +277,11 @@ public final class DexRuntime {
         }
     }
 
-    /** GameApp has no releaseInputs; kept so the hall's reset path reads the same for apps. */
+    /** Old WBA entries have no reset callback; new entries can clear held input here. */
     public void releaseInputs(String slot) {
         Loaded entry=loaded.get(slot);
         if(entry==null||blocked.contains(slot))return;
-        try { entry.app.releaseInputs(); }
+        try { entry.input.releaseInputs(); }
         catch(Throwable error) { fail(slot,"releaseInputs",error); }
     }
 

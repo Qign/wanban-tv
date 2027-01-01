@@ -99,7 +99,7 @@ adb shell am instrument -w -e expectAudio true tv.wanban.arcade.test/tv.wanban.t
 - 同一个设备只能对应一个玩家位；移到空位自动释放旧位。unbind(player) 释放指定玩家位。controllers() 返回新数组，AppController 不可变，player 为 0 表示未绑定。
 - 玩家绑定属于本次 DEX 会话，退出、重开和会话销毁清除；设备热插拔通知和在线快照检查会释放离线设备。设备 ID 仅在连接期间有效，重连需要重新绑定；不保存硬件标识。
 - 新宿主通过 GameApp.onInput(InputEvent) 交付语义输入，事件增加 deviceId 和 player（0 / P1～P4），已有构造函数和 key/pointer/scroll 工厂继续可用。withPhase 保留来源与玩家。
-- GameApp.onInput 默认转发旧 onKeyDown/onKeyUp，所以旧小应用保持输入行为。新增 releaseInputs 默认空实现，应用可实现以清除按住状态；暂停、设备和绑定变化触发清场。宿主仍保留返回与暂停控制。
+- GameApp.onInput 在源码中默认转发旧 onKeyDown/onKeyUp，releaseInputs 默认空实现。**独立 DEX 的二进制兼容必须由宿主补齐**：minSdk 23 的 D8 脱糖会把默认实现移到伴生类，旧分包没有新方法的转发实现；即使运行在 API 31 也不能直接调用新增接口方法。0.5.5.15 起，宿主加载时检查具体实现：旧包转发 onKeyDown/onKeyUp、复位为空操作；新包调用自己的 onInput/releaseInputs。应用回调内部的异常仍按原失败隔离处理，不通过吞掉 AbstractMethodError 掩盖错误。暂停、设备和绑定变化触发清场，宿主保留返回与暂停控制。
 - 实体设备、手机手柄与屏幕虚拟手柄保留各自来源。实体/手机摇杆对声明 players 的小应用按设备独立追踪四向按下/抬起，旧小应用继续沿用原导航链路。
 - 目前手机手柄服务仅一个活动连接，不在本轮扩成四手机连接；四玩家可组合实体手柄、键盘、手机手柄和屏幕虚拟手柄。
 

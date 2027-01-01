@@ -98,7 +98,7 @@ public final class ArcadeView extends View {
     /* v0.4.2：设置模块（设置首页 + 版本与更新页）自绘与遥控器导航。 */
     private SettingsScreen settingsScreen;
 
-    // Hall scroll: the card list is taller than one screen, so it scrolls vertically.
+    // Scroll/focus safe area; the list itself paints to the physical screen edge.
     private static final float MENU_BOTTOM = CONTENT_BOTTOM,
             MENU_DRAG_SLOP = 22f * BOARD_TO_DESIGN;
 
@@ -832,7 +832,7 @@ public final class ArcadeView extends View {
              * 状态提示由全局弱提示 toast 接管。 */
             return;
         }
-        c.clipRect(0f, 0f, W, MENU_BOTTOM);
+        c.clipRect(0f, 0f, W, H);
         /*
          * v2 补充口径：我的 / 市场页往下滑时顶部 Tab 一起收起，不常驻固定。
          * 顶栏按 topBarOffset() 上移（0 → −TOPBAR_H），滚过顶栏高度即完全收起；
@@ -1622,11 +1622,11 @@ public final class ArcadeView extends View {
             drawEmptyHint(c, emptyHint);
             return;
         }
-        /* 0.5.2.8：视口裁剪。画布已被 translate(0, -menuScroll) 且裁剪在 [0, MENU_BOTTOM]，
-         * 内容坐标可见区间即 [menuScroll, menuScroll + MENU_BOTTOM]；屏幕外的卡不绘制。
+        /* 可见列表画满整屏；MENU_BOTTOM 仅用于焦点与滚动安全区，不能当绘制下边界。
+         * 画布已 translate(0, -menuScroll)，可见内容坐标为 [menuScroll, menuScroll + H]。
          * 800+ 条市场里每帧只画约 30 张可见卡，而不是全量 800 张。 */
         float visTop = menuScroll - 12f;
-        float visBottom = menuScroll + MENU_BOTTOM + 12f;
+        float visBottom = menuScroll + H + 12f;
         for (HallModel.Section s : hall.sections()) {
             if (s.hasTitle() && s.titleY + SECTION_TITLE_TYPE.lineHeight() >= visTop
                     && s.titleY <= visBottom) {

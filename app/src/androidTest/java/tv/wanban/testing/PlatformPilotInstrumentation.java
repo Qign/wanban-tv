@@ -71,6 +71,19 @@ public final class PlatformPilotInstrumentation extends Instrumentation {
                 if (expectAudio) DexRuntime.class.getMethod("setSoundEnabled", boolean.class).invoke(runtime, true);
                 canvas = new Canvas(Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888));
             });
+            if (Boolean.parseBoolean(arguments.getString("catalog", "false"))) {
+                String[] assets = getContext().getAssets().list("compat-apps");
+                check(assets != null && assets.length > 0, "catalog WBA fixtures present");
+                for (String asset : assets) {
+                    String id = install("compat-apps/" + asset, false);
+                    onMain(() -> exercise(id));
+                }
+                report.append("PASS ").append(checks).append(" checks; catalog=")
+                        .append(assets.length).append(" WBA packages\n");
+                result.putString("stream", report.toString());
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             install("hextd-old.wba", false);
             install("plane-old.wba", false);
             onMain(() -> {
@@ -134,8 +147,8 @@ public final class PlatformPilotInstrumentation extends Instrumentation {
         }
     }
 
-    private void install(String asset, boolean updating) throws Exception {
-        File part = new File(isolated.getCacheDir(), asset);
+    private String install(String asset, boolean updating) throws Exception {
+        File part = new File(isolated.getCacheDir(), new File(asset).getName());
         try (InputStream input = getContext().getAssets().open(asset); FileOutputStream out = new FileOutputStream(part)) {
             byte[] buffer = new byte[8192]; int n;
             while ((n = input.read(buffer)) != -1) out.write(buffer, 0, n);
@@ -163,13 +176,36 @@ public final class PlatformPilotInstrumentation extends Instrumentation {
             Method register = AppLibrary.class.getDeclaredMethod("ensureMetadata", String.class, SourceIndex.Item.class);
             register.setAccessible(true); register.invoke(library, item.id, item);
         });
+        return item.id;
     }
 
     private void exercise(String id) throws Exception {
         long now = SystemClock.uptimeMillis();
         check(runtime.start(id, now), "start/dex load: " + id);
         runtime.draw(canvas, id, now + 16);
-        runtime.onKeyDown(id, "confirm", now + 17); runtime.onKeyUp(id, "confirm", now + 18);
+        // Exercise the hall's actual dispatch path, not just the legacy key methods.
+        // Reflection keeps this probe runnable on hosts predating normalized input.
+        try {
+            Method input = DexRuntime.class.getMethod("onInput", String.class, String.class,
+                    int.class, long.class, int.class, String.class, int.class);
+            input.invoke(runtime, id, "confirm", 0, now + 17, 11, "gamepad", 0);
+            check(!runtime.blocked(id), "normalized key down compatible: " + id);
+            input.invoke(runtime, id, "confirm", 1, now + 18, 11, "gamepad", 0);
+            check(!runtime.blocked(id), "normalized key up compatible: " + id);
+            if ("tv.wanban.platformprobe".equals(id)) {
+                Object probe = field(field(map(runtime, "loaded").get(id), "app"), "probe");
+                check(((String) field(probe, "last")).contains("gamepad #11 / P0"),
+                        "new callback retains input device metadata");
+            }
+        } catch (NoSuchMethodException legacyHost) {
+            runtime.onKeyDown(id, "confirm", now + 17); runtime.onKeyUp(id, "confirm", now + 18);
+        }
+        runtime.releaseInputs(id);
+        check(!runtime.blocked(id), "input reset compatible: " + id);
+        if ("tv.wanban.platformprobe".equals(id)) {
+            Object probe = field(field(map(runtime, "loaded").get(id), "app"), "probe");
+            check(((String) field(probe, "last")).startsWith("输入已复位"), "new reset callback invoked");
+        }
         runtime.pause(id, now + 20); runtime.resume(id, now + 21);
         runtime.draw(canvas, id, now + 32);
         check(!runtime.blocked(id), "draw/input/pause/resume compatible: " + id);
