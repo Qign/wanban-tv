@@ -38,7 +38,13 @@ final class DetailRenderer {
         } else {
             float side = tv ? 220 : Math.min(156, h * .43f), x = w * .77f - side / 2, y = h * .23f;
             int tint = UiTokens.fallbackPlate(id);
-            ui.fill(c, x - side * .22f, y - side * .22f, side * 1.44f, side * 1.44f, side * .72f, (tint & 0xffffff) | 0x55000000);
+            if("EMU".equals(data.info.kind)){
+                ui.p.setStyle(Paint.Style.STROKE);ui.p.setStrokeWidth(tv?3:2);ui.p.setColor(0x55849eaf);
+                c.drawCircle(x+side/2,y+side/2,side*.80f,ui.p);c.drawCircle(x+side/2,y+side/2,side*.98f,ui.p);ui.p.setStyle(Paint.Style.FILL);
+                for(int i=0;i<6;i++)ui.fill(c,x-side*.3f+i*side*.28f,y+side*1.2f+(i%2)*12,8,8,0,0x77849eaf);
+            }else{
+                for(int i=4;i>=0;i--)ui.fill(c,x-side*.30f-i*8,y-side*.20f-i*6,side*(1.6f)+i*16,side*1.4f+i*12,32,(tint&0xffffff)|0x11000000);
+            }
             ui.fill(c, x, y, side, side, side * .2f, tint);
             Bitmap icon = images.icon(id);
             if (icon != null) images.bitmap(c, icon, new Box(x, y, side, side));
@@ -52,7 +58,7 @@ final class DetailRenderer {
             }
         }
         ui.button(c, g.boxes.get(DetailPage.CELL_CLOSE), "‹", false, showFocus && selected == DetailPage.CELL_CLOSE, tv);
-        ui.text(c, "我的", m + 60, tv ? 70 : 42, tv ? 23 : 17, HostPaint.WHITE, false, 130);
+
         ui.text(c, time, w - m - (tv ? 80 : 50), tv ? 70 : 42, tv ? 24 : 17, HostPaint.WHITE, false, 100);
         ui.text(c, data.breadcrumb(), m, tv ? 145 : 88, tv ? 23 : 14, 0xffb3d0ca, false, g.bodyWidth);
         boolean phonePictures = !tv && images.count(id) > 0;
@@ -61,27 +67,29 @@ final class DetailRenderer {
         for (int i = 0; i < Math.min(phonePictures ? 1 : 2, desc.size()); i++)
             ui.text(c, desc.get(i), m, (tv ? 280 : phonePictures ? 156 : 174) + i * (tv ? 31 : 24), tv ? 23 : 16, HostPaint.MUTED, false, g.bodyWidth);
         // Status remains visible above the actions, including errors and update version pairs.
-        ui.text(c, data.status(), m, g.actionY - (tv ? 14 : 10), tv ? 18 : 12, 0xffe1c58f, false, w * .68f);
+        ui.text(c, data.status()+(!tv&&images.count(id)>0&&"DEX".equals(data.info.kind)?" · 安装包大小 "+data.packageSizeText():""), m, g.actionY - (tv ? 14 : 10), tv ? 18 : 12, 0xffe1c58f, false, w * .68f);
         for (int action : data.actions(false)) {
             Box b = more ? new DetailLayout(w, h, tv, data.actions(false), images.count(id)).boxes.get(action) : g.boxes.get(action);
             ui.button(c, b, data.label(action, favorite), action == DetailPage.CELL_PRIMARY, !more && showFocus && selected == action, tv);
         }
         if (!more) {
-            float col = (w - 2 * m) / 3;
-            String[] labels = {"操作方式", data.releaseYear > 0 ? "发行年份" : "当前版本", "内容分类"};
+            boolean nativeApp="DEX".equals(data.info.kind);
+            int fields=nativeApp?4:3;
+            float col = (w - 2 * m) / fields;
+            String[] labels = {"操作方式", data.releaseYear > 0 ? "发行年份" : "当前版本", "内容分类", "安装包大小"};
             String version = data.currentVersion.isEmpty() ? data.targetVersion : data.currentVersion;
-            String[] values = {devices, data.releaseYear > 0 ? String.valueOf(data.releaseYear) : version.isEmpty() ? "—" : version, data.info.categoryLabel()};
-            for (int i = 0; i < (tv || images.count(id) == 0 ? 3 : 0); i++) {
+            String[] values = {devices, data.releaseYear > 0 ? String.valueOf(data.releaseYear) : version.isEmpty() ? "—" : version, data.info.categoryLabel(),data.packageSizeText()};
+            for (int i = 0; i < (tv || images.count(id) == 0 ? fields : 0); i++) {
                 ui.text(c, labels[i], m + col * i, g.metaY, tv ? 18 : 12, HostPaint.MUTED, false, col - 16);
                 ui.text(c, values[i], m + col * i, g.metaY + (tv ? 30 : 22), tv ? 23 : 15, HostPaint.WHITE, false, col - 16);
             }
+            if(tv&&images.count(id)>0)ui.text(c,"应用截图",m,g.galleryY-16,18,HostPaint.MUTED,false,200);
             for (int i = 0; i < images.count(id); i++) {
                 Box b = g.boxes.get(DetailPresentation.GALLERY + i); if (b == null) continue;
                 ui.fill(c, b.x, b.y, b.w, b.h, 12, HostPaint.PANEL);
                 Bitmap thumb = images.image(id, data.currentVersion, i, false);
                 if (thumb != null) images.bitmap(c, thumb, b);
-                ui.fill(c, b.x, b.y + b.h - 30, b.w, 30, 0, 0xbb101820);
-                ui.text(c, "游戏画面 " + (i + 1), b.x + 10, b.y + b.h - 12, tv ? 18 : 12, HostPaint.WHITE, true, b.w - 20);
+
                 if (showFocus && selected == DetailPresentation.GALLERY + i) ui.ring(c, b, tv ? 3 : 2);
             }
         } else {

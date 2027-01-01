@@ -12,6 +12,12 @@ final class DetailPresentation {
     final int percent;
     final int releaseYear;
     boolean verifying;
+    long packageSize;
+    String packageSizeText() {
+        if(packageSize<=0)return "大小未知";
+        double kb=packageSize/1024d;
+        return kb<1024?String.format(java.util.Locale.US,"%.1f KB",kb):kb<1024*1024?String.format(java.util.Locale.US,"%.1f MB",kb/1024):String.format(java.util.Locale.US,"%.1f GB",kb/1024/1024);
+    }
     DetailPresentation(String title, ContentInfo info, ContentInfo installedInfo, String current, String target, boolean installed,
                        boolean update, boolean downloading, int percent, boolean resumable,
                        boolean removable, boolean help, boolean intro, String error) {
@@ -66,7 +72,7 @@ final class DetailPresentation {
             case DetailPage.CELL_REMOVE: return "移除下载";
             case DetailPage.CELL_CANCEL_DOWNLOAD: return "取消下载";
             case RESTART: return "重新开始";
-            default: return "更多";
+            default: return "···";
         }
     }
     String breadcrumb() {

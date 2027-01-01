@@ -18,6 +18,7 @@ import java.util.Map;
 import tv.wanban.core.hall.ArcadeView;
 import tv.wanban.core.hall.DetailPage;
 import tv.wanban.core.ui.Theme;
+import tv.wanban.core.ui.CompanionLayout.Box;
 import tv.wanban.core.ui.UiTokens;
 import tv.wanban.service.apps.AppLibrary;
 import tv.wanban.service.cache.StorageCache;
@@ -141,6 +142,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private int storagePopupFocus;
     private long[] storageSizes = new long[StorageCache.COUNT];
     /* 主题弹窗（2026-12-29 多色主题）：方向键即时预览，Enter 落盘，Back / 关闭回滚 */
+    private boolean channelPopupOpen,installPermissionOpen;
+    private int installPermissionFocus;
+    private int channelDraft,channelFocus;
+    private int themeDraft;
+    private boolean lightDraft;
     private boolean themePopupOpen;
     private int themePopupFocus;
     private String themePopupOriginal = Theme.DEFAULT.id;
@@ -186,6 +192,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private boolean srcAddKeyOpen;
     private boolean srcAddKeyUrl;
     private int srcAddKeyFocus;
+    private static final int KEY_QR=100050;
     private String srcAddName = "";
     private String srcAddUrl = "";
     private boolean srcAddValid;
@@ -239,6 +246,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     /** Direct route from the music panel, reusing the existing source manager. */
+    public void enterMarketSources(){
+        enterHome();category=SettingsPage.CATEGORY_SOURCES;srcTab=0;refreshSourceList();
+        focus=SettingsPage.focusOfRow(SettingsPage.SRC_ROW_REFRESH);view.invalidate();
+    }
+
     public void enterMusicSources(boolean add) {
         enterHome();
         category = SettingsPage.CATEGORY_SOURCES;
@@ -259,6 +271,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private void closeAllPopups() {
+        channelPopupOpen=false;installPermissionOpen=false;
         sourceDeleteOpen=false;sourceDeleteEntry=null;
         appEntryPopupOpen = false;
         storagePopupOpen = false;
@@ -276,12 +289,14 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private boolean anyPopupOpen() {
-        return sourceDeleteOpen || appEntryPopupOpen || storagePopupOpen || themePopupOpen || notesPopupOpen || pluginPopupRow >= 0
+        return installPermissionOpen || channelPopupOpen || sourceDeleteOpen || appEntryPopupOpen || storagePopupOpen || themePopupOpen || notesPopupOpen || pluginPopupRow >= 0
                 || srcAddOpen || srcQrOpen || phoneHubOpen;
     }
 
     /** 返回键：先收弹窗 → 详情页回设置主页 → 主页交回大厅。 */
     public boolean handleBack() {
+        if(installPermissionOpen){installPermissionOpen=false;view.invalidate();return true;}
+        if(channelPopupOpen){channelPopupOpen=false;view.invalidate();return true;}
         if(sourceDeleteOpen){sourceDeleteOpen=false;sourceDeleteEntry=null;view.invalidate();return true;}
         if (phoneHubOpen) {
             closePhoneHub();
@@ -342,20 +357,24 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- FocusModel 桥接（弹窗打开时映射到弹窗项） ---------------- */
 
     public int itemCount() {
+        if(installPermissionOpen)return 2;
+        if(channelPopupOpen)return 4;
         if(sourceDeleteOpen)return 2;
         if (phoneHubOpen) return 2;
         if (srcQrOpen) return 2;
-        if (srcAddOpen) return srcAddKeyOpen ? SettingsPage.keyCount(srcAddKeyUrl) : SRC_ADD_ITEM_COUNT;
-        if (themePopupOpen) return Theme.ALL.length + 1;
+        if (srcAddOpen) return srcAddKeyOpen ? SettingsPage.keyCount(srcAddKeyUrl)+(adaptiveSurface&&companionTv?1:0) : SRC_ADD_ITEM_COUNT;
+        if (themePopupOpen) return adaptiveSurface?8:Theme.ALL.length + 1;
         if (appEntryPopupOpen) return DetailPage.ENTRY_COUNT;
         if (storagePopupOpen) return 2;
         if (notesPopupOpen) return 1;
-        if (pluginPopupRow >= 0) return pluginPopupRow == SettingsPage.PLUGIN_ROW_CORE ? 1 : 2;
+        if (pluginPopupRow >= 0) return adaptiveSurface ? 3 : pluginPopupRow == SettingsPage.PLUGIN_ROW_CORE ? 1 : 2;
         if (screen == SettingsPage.SCREEN_UPDATE) return SettingsPage.DETAIL_FOCUS_CHANNEL + 1;
         return SettingsPage.CATEGORY_COUNT + rowCount();
     }
 
     public int itemFocus() {
+        if(installPermissionOpen)return installPermissionFocus;
+        if(channelPopupOpen)return channelFocus;
         if(companionHeaderFocus>=0&&!anyPopupOpen()&&screen==SettingsPage.SCREEN_HOME)
             return tv.wanban.core.ui.CompanionSurface.HEADER+companionHeaderFocus;
         if(sourceDeleteOpen)return sourceDeleteFocus;
@@ -372,6 +391,8 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean focusItem(int index) {
+        if(installPermissionOpen){if(index<0||index>1)return false;installPermissionFocus=index;view.invalidate();return true;}
+        if(channelPopupOpen){if(index<0||index>3)return false;channelFocus=index;view.invalidate();return true;}
         if(srcAddOpen&&!srcAddKeyOpen&&index>=FORM_TAB&&index<FORM_TAB+3){
             srcTab=index-FORM_TAB;srcAddFocus=SRC_ADD_FOCUS_TABS;refreshSourceList();validateSrcAdd();view.invalidate();return true;
         }
@@ -396,6 +417,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         }
         if (srcAddOpen) {
             if (srcAddKeyOpen) {
+                if(index==KEY_QR&&adaptiveSurface&&companionTv){srcAddKeyFocus=index;view.invalidate();return true;}
                 if (index < 0 || index >= SettingsPage.keyCount(srcAddKeyUrl) || index == srcAddKeyFocus) return false;
                 srcAddKeyFocus = index;
             } else {
@@ -406,10 +428,10 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return true;
         }
         if (themePopupOpen) {
-            if (index < 0 || index > Theme.ALL.length || themePopupFocus == index) return false;
+            if (index < 0 || index >= (adaptiveSurface?8:Theme.ALL.length+1) || themePopupFocus == index) return false;
             themePopupFocus = index;
             if (index < Theme.ALL.length) Theme.ALL[index].apply();
-            else Theme.byId(themePopupOriginal).apply();
+            else Theme.byIndex(themeDraft).apply();
             view.invalidate();
             return true;
         }
@@ -427,7 +449,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         }
         if (notesPopupOpen) return false;
         if (pluginPopupRow >= 0) {
-            int max = pluginPopupRow == SettingsPage.PLUGIN_ROW_CORE ? 1 : 2;
+            int max = adaptiveSurface ? 3 : pluginPopupRow == SettingsPage.PLUGIN_ROW_CORE ? 1 : 2;
             if (index < 0 || index >= max || pluginPopupFocus == index) return false;
             pluginPopupFocus = index;
             view.invalidate();
@@ -456,6 +478,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean moveItem(int dx, int dy) {
+        if(adaptiveSurface&&(installPermissionOpen||channelPopupOpen||themePopupOpen||pluginPopupRow>=0||screen==SettingsPage.SCREEN_UPDATE&&!anyPopupOpen())){
+            return focusItem(companion.moved(itemFocus(),dx,dy));
+        }
         if(companionHeaderFocus>=0&&!anyPopupOpen()&&screen==SettingsPage.SCREEN_HOME){
             if(dy>0){companionHeaderFocus=-1;focus=category;}
             else if(dx!=0)companionHeaderFocus=Math.max(0,Math.min(4,companionHeaderFocus+dx));
@@ -526,6 +551,16 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean activateItem(int index) {
+        if(installPermissionOpen){
+            installPermissionOpen=false;
+            if(index==1)UpdateInstaller.requestPermission(context);
+            view.invalidate();return true;
+        }
+        if(channelPopupOpen){
+            if(index<2)channelDraft=index;
+            else {if(index==3)switchChannel(channelDraft==0?UpdateChannel.STABLE:UpdateChannel.BETA);channelPopupOpen=false;}
+            view.invalidate();return true;
+        }
         if(srcAddOpen&&!srcAddKeyOpen&&index>=FORM_TAB&&index<FORM_TAB+3){focusItem(index);return true;}
         if(index>=tv.wanban.core.ui.CompanionSurface.HEADER&&index<tv.wanban.core.ui.CompanionSurface.HEADER+5
                 &&!anyPopupOpen()&&screen==SettingsPage.SCREEN_HOME){
@@ -564,6 +599,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return true;
         }
         if (themePopupOpen) {
+            if(adaptiveSurface){
+                if(index<4){themeDraft=index;themePopupFocus=index;Theme.byIndex(index).apply();}
+                else if(index<6){lightDraft=index==5;themePopupFocus=index;}
+                else if(index==6)cancelThemePopup();
+                else if(index==7){themePopupFocus=themeDraft;if(view.lightweightHall()!=lightDraft)view.toggleLightweightHall();commitThemePopup();}
+                view.invalidate();return true;
+            }
             if (index == Theme.ALL.length) { view.toggleLightweightHall(); return true; }
             if (index >= 0 && index < Theme.ALL.length) themePopupFocus = index;
             commitThemePopup();
@@ -588,6 +630,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return true;
         }
         if (pluginPopupRow >= 0) {
+            if (adaptiveSurface && index == 2) { pluginPopupRow=-1;view.invalidate();return true; }
             if (index >= 0) pluginPopupFocus = index;
             activatePluginPopup();
             return true;
@@ -1066,6 +1109,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     private void openThemePopup() {
         themePopupOriginal = view.settingsThemeId();
         themePopupFocus = Theme.indexOf(themePopupOriginal);
+        themeDraft=themePopupFocus;lightDraft=view.lightweightHall();
         themePopupOpen = true;
         view.invalidate();
     }
@@ -1326,6 +1370,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private void pressSrcKey() {
+        if(srcAddKeyFocus==KEY_QR){srcAddKeyOpen=false;openSrcQr();return;}
         String key = SettingsPage.keyLabel(srcAddKeyUrl, srcAddKeyFocus);
         if (SettingsPage.KEY_DONE.equals(key)) {
             srcAddKeyOpen = false;
@@ -1391,6 +1436,11 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
 
     private boolean moveSrcAdd(int dx, int dy) {
         if (srcAddKeyOpen) {
+            if(adaptiveSurface&&companionTv){
+                if(srcAddKeyFocus==KEY_QR){if(dx<0)focusItem(SettingsPage.keyCount(srcAddKeyUrl)-1);return true;}
+                int right=SettingsPage.moveKey(srcAddKeyUrl,srcAddKeyFocus,1,0);
+                if(dx>0&&right==srcAddKeyFocus){focusItem(KEY_QR);return true;}
+            }
             int nextKey = SettingsPage.moveKey(srcAddKeyUrl, srcAddKeyFocus, dx, dy);
             if (nextKey != srcAddKeyFocus) focusItem(nextKey);
             return true;
@@ -1480,6 +1530,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             closePhoneHub();
             return;
         }
+        if(hubQrUrl.isEmpty()){view.settingsRequestHubQr(this);view.invalidate();return;}
         /* 进入手柄：保留当前会话与 token，手机可直接跳到旧手柄页，无需重新扫码 */
         phoneHubOpen = false;
         view.settingsEnterHandheld();
@@ -1610,7 +1661,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 openNotesPopup(state);
                 break;
             case SettingsPage.DETAIL_FOCUS_CHANNEL:
-                switchChannel(center.channel().toggle());
+                channelDraft=center.channel()==UpdateChannel.BETA?1:0;channelFocus=channelDraft;channelPopupOpen=true;
                 break;
             default:
                 break;
@@ -1713,6 +1764,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             return;
         }
         if (UpdateInstaller.needsPermission(context)) {
+            if(adaptiveSurface){installPermissionOpen=true;installPermissionFocus=1;view.invalidate();return;}
             toast(SettingsPage.TEXT_INSTALL_NEED_PERMISSION);
             UpdateInstaller.requestPermission(context);
             return;
@@ -2978,6 +3030,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
     private void drawCompanion(Canvas c){
         refreshSourceList();maybePluginToast();
+        if(installPermissionOpen){drawInstallPermission(c);return;}
+        if(channelPopupOpen){drawChannelCards(c);return;}
+        if(themePopupOpen){drawThemeCards(c);return;}
+        if(storagePopupOpen){drawStorageCards(c);return;}
+        if(pluginPopupRow>=0){drawPluginCards(c);return;}
+        if(phoneHubOpen||srcQrOpen){drawConnectionCards(c);return;}
+        if(screen==SettingsPage.SCREEN_UPDATE&&!anyPopupOpen()){drawUpdateCards(c);return;}
         if(companionTv&&srcAddOpen&&!srcAddKeyOpen&&!srcQrOpen){drawCompanionSourceForm(c);return;}
         boolean popup=anyPopupOpen(),qr=phoneHubOpen||srcQrOpen;
         boolean navigation=screen==SettingsPage.SCREEN_HOME&&!popup;
@@ -3024,7 +3083,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             if(srcQrOpen&&!srcQrMessage.isEmpty())companionRow(-1,srcQrMessage,srcQrName,"",false,false);
         }else if(srcAddOpen){
             title=srcAddKeyOpen?(srcAddKeyUrl?"输入源地址":"输入源名称"):"添加源";
-            subtitle=srcAddKeyOpen?(srcAddKeyUrl?srcAddUrl:srcAddName):srcAddMessage;
+            subtitle=srcAddKeyOpen?"":srcAddMessage;
             if(!srcAddKeyOpen){
                 companion.row(SRC_ADD_FOCUS_TABS,"源类型",srcTab==0?"市场":srcTab==1?"直播":"音乐");
                 companion.row(SRC_ADD_FOCUS_NAME,"名称",srcAddName.isEmpty()?"点击输入":srcAddName);
@@ -3046,7 +3105,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             for(int i=0;i<StorageCache.COUNT;i++)companionRow(-1,StorageCache.LABELS[i],StorageCache.DESCS[i],StorageCache.format(storageSizes[i]),false,false);
         }else if(notesPopupOpen){
             title="玩伴 · 宿主更新说明";ReleaseInfo info=notesRelease();subtitle=info==null?"":info.versionLabel();
-            companion.row(0,"关闭说明", "");
+            Box b=panelBox(940,580);companion.modal(b);
+            companion.bodyArea(b.x+28,b.y+88,b.w-56,b.y+b.h-88,companionTv?38:28);
+            companion.place(0,"关闭说明",false,new Box(b.x+b.w-170,b.y+b.h-68,142,48));
             if(info!=null){
                 if(!info.noteLines.isEmpty())for(ReleaseInfo.NoteLine line:info.noteLines)companion.paragraph(line.text);
                 else for(String note:info.notes)companion.paragraph(note);
@@ -3071,13 +3132,136 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             companion.row(SettingsPage.DETAIL_FOCUS_CHANNEL,"更新通道",center.channel().label());
             if(state.phase==UpdatePhase.DOWNLOADING)companionRow(-1,state.progressText(),state.remainingText(),"",false,false);
         }
+        if(srcAddOpen&&srcAddKeyOpen&&companionTv)companion.place(KEY_QR,"手机扫码输入",false,new Box(companionW-272,520,224,48));
         companion.draw(c,title,subtitle,itemFocus(),companionFocus);
-        if(srcAddOpen&&srcAddKeyOpen)companion.keyboard(c,SettingsPage.keyRows(srcAddKeyUrl),srcAddKeyFocus,companionFocus);
+        if(srcAddOpen&&srcAddKeyOpen){
+            Box input=new Box(companion.layout.margin,companionTv?134:66,companionW-2*companion.layout.margin,companionTv?58:48);
+            companion.fill(c,input.x,input.y,input.w,input.h,0xff344757);
+            String value=srcAddKeyUrl?srcAddUrl:srcAddName;
+            companion.text(c,(value.length()>80?"…"+value.substring(value.length()-80):value)+"▏",input.x+16,input.y+input.h*.66f,companionTv?23:16,UiTokens.Colors.TEXT_PRIMARY,input.w-32,false);
+            companion.keyboard(c,SettingsPage.keyRows(srcAddKeyUrl),srcAddKeyFocus,companionFocus,companionTv?Math.min(724,companionW-400):companion.layout.rightWidth);
+        }
         if(qr){
             tv.wanban.core.ui.CompanionLayout l=companion.layout;
             float size=Math.min(l.leftWidth,Math.min(l.bottom-l.top,companionTv?230:180));
             companion.qr(c,hubQrCode,"正在准备…",l.margin,l.top,size);
         }
+    }
+
+    private Box panelBox(float maxW,float maxH){float w=Math.min(companionW-40,maxW),h=Math.min(companionH-32,maxH);return new Box((companionW-w)/2,(companionH-h)/2,w,h);}
+    private void panelBegin(String key,Box panel){companion.begin(key,companionW,companionH,companionTv,false);companion.modal(panel);}
+    private void panelText(Canvas c,String text,float x,float y,float size,float width,boolean bold){companion.text(c,text,x,y,size,UiTokens.Colors.TEXT_PRIMARY,width,bold);}
+    private void drawUpdateCards(Canvas c){
+        companion.begin("update-cards",companionW,companionH,companionTv,false);
+        UpdateState state=center.state();boolean tv=companionTv;
+        float m=companion.layout.margin,gap=tv?32:16,top=tv?145.333f:100,cardH=Math.max(156,Math.min(tv?382:230,companionH-top-(tv?190:86)));
+        float leftW=(companionW-2*m-gap)*.38f,rightX=m+leftW+gap,rightW=companionW-m-rightX,pad=tv?26:16;
+        companion.plate(new Box(m,top,leftW,cardH));companion.plate(new Box(rightX,top,rightW,cardH));
+        float by=top+cardH-(tv?76:60),bw=Math.min(tv?198:145,leftW-2*pad);
+        companion.place(SettingsPage.DETAIL_FOCUS_CHECK,state.phase==UpdatePhase.CHECKING?"检查中…":"检查更新","","",state.phase!=UpdatePhase.CHECKING,false,new Box(m+pad,by,bw,48));
+        if(SettingsPage.focusable(SettingsPage.DETAIL_FOCUS_ACTION,state,hasCurrentNotes())){
+            String label=state.phase==UpdatePhase.READY&&UpdateInstaller.needsPermission(context)?"允许安装更新":SettingsPage.detailActionLabel(state);
+            companion.place(SettingsPage.DETAIL_FOCUS_ACTION,label,false,new Box(rightX+pad,by,Math.min(tv?198:145,(rightW-3*pad)/2),48));
+        }
+        if(SettingsPage.focusable(SettingsPage.DETAIL_FOCUS_NOTES,state,hasCurrentNotes()))companion.place(SettingsPage.DETAIL_FOCUS_NOTES,"更新说明",false,new Box(rightX+rightW-pad-Math.min(tv?198:126,(rightW-3*pad)/2),by,Math.min(tv?198:126,(rightW-3*pad)/2),48));
+        companion.place(SettingsPage.DETAIL_FOCUS_CHANNEL,"更新通道","",center.channel().label()+"  ›",true,false,new Box(m,top+cardH+(tv?27:14),companionW-2*m,48));
+        companion.draw(c,"版本更新","",updateFocus,companionFocus);
+        panelText(c,"当前安装",m+pad,top+pad+16,tv?19:14,leftW-2*pad,false);
+        panelText(c,"玩伴",m+pad,top+(tv?94:68),tv?30:22,leftW-2*pad,true);
+        panelText(c,"v"+BuildConfig.VERSION_NAME,m+pad,top+(tv?138:100),tv?25:17,leftW-2*pad,false);
+        if(tv)panelText(c,"Beta 测试版",m+pad,top+182,18,leftW-2*pad,false);
+        panelText(c,state.release==null?"更新状态":"新版本",rightX+pad,top+pad+16,tv?19:14,rightW-2*pad,false);
+        panelText(c,state.release==null?SettingsPage.statusLine(state,center.lastCheckText()):state.versionLabel(),rightX+pad,top+(tv?96:68),tv?30:22,rightW-2*pad,true);
+        if(tv&&state.release!=null){int i=0;for(String note:state.release.previewNotes()){if(i>=2)break;panelText(c,note,rightX+pad,top+150+i++*29,19,rightW-2*pad,false);}}
+        if(state.phase==UpdatePhase.DOWNLOADING){
+            float y=by-(tv?68:26);panelText(c,state.progressText()+" · "+state.percent()+"%",rightX+pad,y,tv?19:13,rightW-2*pad,false);
+            companion.progress(c,rightX+pad,y+18,rightW-2*pad,state.percent()/100f);
+        }else if(tv){
+            String detail=state.phase==UpdatePhase.FAILED?state.detail:state.phase==UpdatePhase.READY&&UpdateInstaller.needsPermission(context)?"允许玩伴安装应用后，返回此页继续安装":state.release!=null?state.sizeText():"通道："+center.channel().label();
+            panelText(c,detail,rightX+pad,by-40,18,rightW-2*pad,false);
+        }
+    }
+    private void drawInstallPermission(Canvas c){
+        Box b=panelBox(820,400);panelBegin("install-permission",b);float pad=28;
+        companion.place(0,"稍后",false,new Box(b.x+pad,b.y+b.h-74,150,48));
+        companion.place(1,"前往系统授权",false,new Box(b.x+b.w-pad-220,b.y+b.h-74,220,48));
+        companion.draw(c,"允许安装更新","",installPermissionFocus,companionFocus);
+        panelText(c,"更新包已准备好，需要先允许玩伴安装应用",b.x+pad,b.y+116,companionTv?25:18,b.w-2*pad,true);
+        panelText(c,"在系统页面开启安装授权，再返回这里继续安装",b.x+pad,b.y+170,companionTv?20:15,b.w-2*pad,false);
+        panelText(c,"现有版本和下载好的更新包都会保留",b.x+pad,b.y+218,companionTv?18:13,b.w-2*pad,false);
+    }
+    private void drawChannelCards(Canvas c){
+        Box b=panelBox(760,440);panelBegin("update-channel",b);float pad=28,w=b.w-56;
+        companion.place(0,"仅正式版","仅接收经过验收的正式版本","",true,channelDraft==0,new Box(b.x+pad,b.y+90,w,72));
+        companion.place(1,"正式版 + Beta","同时接收测试版本，便于提前体验","",true,channelDraft==1,new Box(b.x+pad,b.y+178,w,72));
+        companion.place(2,"取消",false,new Box(b.x+pad,b.y+b.h-72,150,48));
+        companion.place(3,"确认保存",false,new Box(b.x+b.w-pad-180,b.y+b.h-72,180,48));
+        companion.draw(c,"更新通道","",channelFocus,companionFocus);
+    }
+    private void drawThemeCards(Canvas c){
+        Box b=panelBox(1080,580);panelBegin("theme-cards",b);float pad=28,gap=16,cw=(b.w-2*pad-3*gap)/4,ch=companionTv?184:90;
+        for(int i=0;i<4;i++)companion.place(i,"","","",true,i==themeDraft,new Box(b.x+pad+i*(cw+gap),b.y+90,cw,ch));
+        float modeY=b.y+90+ch+(companionTv?40:22);
+        companion.place(4,"标准动效",false,new Box(b.x+pad,modeY,Math.min(210,(b.w-3*pad)/2),48));
+        companion.place(5,"轻量模式",false,new Box(b.x+pad+Math.min(210,(b.w-3*pad)/2)+16,modeY,Math.min(210,(b.w-3*pad)/2),48));
+        companion.place(6,"取消",false,new Box(b.x+pad,b.y+b.h-72,132,48));
+        companion.place(7,"保存",false,new Box(b.x+b.w-pad-160,b.y+b.h-72,160,48));
+        companion.draw(c,"主题与动效","",themePopupFocus,companionFocus);
+        for(int i=0;i<4;i++){
+            float x=b.x+pad+i*(cw+gap)+12,y=b.y+106;
+            panelText(c,Theme.ALL[i].label+(Theme.ALL[i].id.equals(themePopupOriginal)?" · 使用中":""),x,b.y+90+ch-16,companionTv?18:13,cw-24,i==themeDraft);
+            companion.fill(c,x,y,cw-24,ch-66,Theme.ALL[i].bgSelected);
+            companion.fill(c,x+10,y+12,cw-44,8,Theme.ALL[i].primary);
+            for(int j=0;j<3;j++)companion.fill(c,x+10+j*(cw-44)/3,y+38,(cw-56)/3,Math.max(12,ch-122),Theme.ALL[i].bgFocus);
+        }
+        panelText(c,lightDraft?"已选：轻量模式":"已选：标准动效",b.x+pad,modeY-12,companionTv?18:13,b.w-2*pad,false);
+    }
+    private void drawStorageCards(Canvas c){
+        Box b=panelBox(940,584);panelBegin("storage-cards",b);float pad=28;
+        companion.place(0,"清理缓存",false,new Box(b.x+pad,b.y+b.h-74,180,48));
+        companion.place(1,"关闭",false,new Box(b.x+b.w-pad-150,b.y+b.h-74,150,48));
+        companion.draw(c,SettingsPage.STORAGE_TITLE,"",storagePopupFocus,companionFocus);
+        panelText(c,StorageCache.format(StorageCache.total(storageSizes))+" 可清理",b.x+pad,b.y+(companionTv?106:90),companionTv?34:24,b.w-2*pad,true);
+        float y=b.y+(companionTv?136:112),step=companionTv?66:38;
+        for(int i=0;i<StorageCache.COUNT;i++){
+            companion.fill(c,b.x+pad,y+i*step,b.w-2*pad,step-6,0xff2d3d4c);
+            panelText(c,StorageCache.LABELS[i],b.x+pad+16,y+i*step+step*.6f,companionTv?19:14,b.w*.5f,false);
+            if(companionTv)companion.text(c,StorageCache.DESCS[i],b.x+pad+220,y+i*step+step*.6f,16,UiTokens.Colors.TEXT_SECONDARY,b.w-500,false);
+            panelText(c,StorageCache.format(storageSizes[i]),b.x+b.w-180,y+i*step+step*.6f,companionTv?19:14,140,false);
+        }
+        panelText(c,"保留已安装内容、存档和源配置",b.x+pad,b.y+b.h-92,companionTv?17:12,b.w-2*pad,false);
+    }
+    private void drawPluginCards(Canvas c){
+        Box b=panelBox(940,500);panelBegin("plugin-cards-"+pluginPopupRow,b);float pad=28,gap=20,cw=(b.w-2*pad-gap)/2;
+        boolean core=pluginPopupRow==SettingsPage.PLUGIN_ROW_CORE,layout=pluginPopupRow==SettingsPage.PLUGIN_ROW_LAYOUT;
+        boolean busy=plugins!=null&&(layout?plugins.layoutIsDownloading():plugins.isDownloading());
+        boolean update=plugins!=null&&(layout?PluginIndex.newer(plugins.layoutLatestVersion(),plugins.layoutVersion()):PluginIndex.newer(plugins.latestVersion(),plugins.currentVersion()));
+        String current=plugins==null?"不可用":layout?plugins.layoutVersion():plugins.currentVersion();
+        String latest=plugins==null?"":layout?plugins.layoutLatestVersion():plugins.latestVersion();
+        companion.plate(new Box(b.x+pad,b.y+94,cw,Math.max(92,b.h-256)));companion.plate(new Box(b.x+pad+cw+gap,b.y+94,cw,Math.max(92,b.h-256)));
+        companion.place(0,core?"暂未开放":busy?"下载中…":update?"下载更新":"检查更新","","",!core&&!busy,false,new Box(b.x+pad,b.y+b.h-74,Math.min(210,cw),48));
+        if(!core)companion.place(1,layout?"恢复内置布局":"恢复内置手柄页","","",!busy,false,new Box(b.x+b.w-pad-Math.min(210,cw),b.y+b.h-74,Math.min(210,cw),48));
+        companion.place(2,"关闭",false,new Box(b.x+b.w-pad-72,b.y+18,72,48));
+        companion.draw(c,SettingsPage.pluginRowTitle(pluginPopupRow),"",pluginPopupFocus,companionFocus);
+        panelText(c,"当前版本",b.x+pad+18,b.y+130,18,cw-36,false);
+        panelText(c,core?"随宿主提供":"v"+current,b.x+pad+18,b.y+174,24,cw-36,true);
+        panelText(c,"线上版本",b.x+pad+cw+gap+18,b.y+130,18,cw-36,false);
+        panelText(c,core?"暂未开放":latest==null||latest.isEmpty()?"待检查":"v"+latest,b.x+pad+cw+gap+18,b.y+174,24,cw-36,true);
+        panelText(c,pluginDetailLine(pluginPopupRow),b.x+pad,b.y+b.h-124,companionTv?18:13,b.w-2*pad,false);
+        if(busy)companion.progress(c,b.x+pad,b.y+b.h-100,b.w-2*pad,(layout?plugins.layoutPercent():plugins.percent())/100f);
+    }
+    private void drawConnectionCards(Canvas c){
+        Box b=panelBox(980,520);panelBegin(srcQrOpen?"source-qr-cards":"connection-cards",b);
+        float pad=28,size=Math.min(companionTv?220:154,b.h-140),rx=b.x+pad+size+32,rw=b.x+b.w-pad-rx;
+        companion.place(0,srcQrOpen?"返回添加源":"关闭",false,new Box(rx,b.y+b.h-74,Math.min(176,(rw-16)/2),48));
+        companion.place(1,srcQrOpen?"完成":hubQrUrl.isEmpty()?"重新连接":"进入手机手柄",false,new Box(rx+rw-Math.min(190,(rw-16)/2),b.y+b.h-74,Math.min(190,(rw-16)/2),48));
+        companion.draw(c,srcQrOpen?"手机添加源":"连接手机","",itemFocus(),companionFocus);
+        companion.qr(c,hubQrCode,"正在准备…",b.x+pad,b.y+90,size);
+        String status=srcQrOpen&&!srcQrName.isEmpty()?"已接收 · "+srcQrName:hubConnected?"手机已连接":hubQrCode!=null?"等待手机扫码连接":hubStatus.isEmpty()?"正在准备连接…":hubStatus;
+        panelText(c,status,rx,b.y+126,companionTv?28:20,rw,true);
+        panelText(c,"手机和电视连接同一局域网",rx,b.y+176,companionTv?19:14,rw,false);
+        if(companionTv)panelText(c,srcQrOpen?"扫码打开源配置，保存后自动回传":"扫码打开通用入口，可进入游戏手柄",rx,b.y+216,18,rw,false);
+        panelText(c,hubQrUrl,rx,b.y+b.h-114,companionTv?18:12,rw,false);
     }
 
     private void drawCompanionSourceForm(Canvas c){

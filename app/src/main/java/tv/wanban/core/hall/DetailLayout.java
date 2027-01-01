@@ -22,6 +22,13 @@ final class DetailLayout {
         float bw = (span - gap * (columns - 1)) / columns;
         for (int i = 0; i < actions.length; i++)
             boxes.put(actions[i], new Box(margin + (i % columns) * (bw + gap), actionY + (i / columns) * (bh + gap), bw, bh));
+        if(actions.length<=5){
+            float moreW=bh,secondary=tv?148:96,primary=tv?228:140;
+            float needed=gap*(actions.length-1);for(int action:actions)needed+=action==DetailPage.CELL_PRIMARY?primary:action==DetailPresentation.MORE?moreW:secondary;
+            float factor=Math.min(1,span/Math.max(1,needed));float x=margin;
+            for(int action:actions){float a=(action==DetailPage.CELL_PRIMARY?primary:action==DetailPresentation.MORE?moreW:secondary)*factor;
+                boxes.put(action,new Box(x,actionY,a,bh));x+=a+gap;}
+        }
         // Extra actions occupy a modal sheet; they never overlap metadata or picture targets.
         if (actions.length > 5) {
             float sheetW = Math.min(w - 2 * margin, tv ? 740 : 650);

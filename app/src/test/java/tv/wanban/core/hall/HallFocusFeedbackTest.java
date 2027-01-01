@@ -252,7 +252,7 @@ public class HallFocusFeedbackTest {
 
     @Test public void pauseDialogGridGeometryAndLabelsMatchDs05() {
         String[] expected = {
-                "返回大厅·保留", "重新开始", "",
+                "保留并返回", "重新开始", "",
                 "音效", "继续", "返回大厅",
                 "游戏手柄", "虚拟按键", ""
         };

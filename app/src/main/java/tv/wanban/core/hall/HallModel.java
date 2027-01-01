@@ -186,8 +186,8 @@ public final class HallModel {
     }
 
     boolean offerMarket() {
-        return tab == TAB_MINE && grid() != null && (cardCount() == 0 || (!managing && sectionCount() == 1
-                && cardCount() <= 2 && cardCount() < columns()));
+        return grid()!=null&&(tab==TAB_MARKET&&cardCount()==0||tab == TAB_MINE && (cardCount() == 0 || (!managing && sectionCount() == 1
+                && cardCount() <= 2 && cardCount() < columns())));
     }
 
     public void setRecentIds(String[] ids) {

@@ -571,7 +571,7 @@ public final class ArcadeView extends View {
             @Override public int sourceTabAt(float x, float y) { return marketSourceTabAt(x, y); }
             @Override public int sourceTabCount() {
                 if (hall.tab() != HallModel.TAB_MARKET) return 0;
-                if (!tv.wanban.arcade.BuildConfig.LEGACY_HALL) return 2;
+                if (!tv.wanban.arcade.BuildConfig.LEGACY_HALL) return 6;
                 MarketLayout.Tab[] tabs = currentSourceTabs();
                 return tabs == null ? 0 : tabs.length;
             }
@@ -581,6 +581,21 @@ public final class ArcadeView extends View {
             }
             @Override public int cardAt(float x, float y) { return cardAtHall(x, y); }
             @Override public void activateTab(int tab) { selectHallTab(tab); }
+            @Override public boolean emptySecondary(){return hall.tab()==HallModel.TAB_MARKET&&marketFailed()&&contentFilter.empty()&&marketQuick==0;}
+            @Override public void activateEmptySecondary(){
+                selectHallTab(HallModel.TAB_SETTINGS);settingsScreen().enterMarketSources();invalidate();
+            }
+            @Override public boolean resetEmpty(){return !contentFilter.empty();}
+            @Override public void activateEmpty(){
+                if(!contentFilter.empty()){
+                    boolean favorite="favorite".equals(contentFilter.type);
+                    contentFilter=new DiscoveryFilter.Selection();discoveryFilter=0;prefs.edit().putInt("discovery_filter",0).apply();
+                    if(favorite)selectHallTab(HallModel.TAB_MARKET);
+                }
+                else if(marketQuick!=0)marketQuick=0;
+                else refreshMarket();
+                hallDirty=true;hallRefresh();menuScroll=0;invalidate();
+            }
             @Override public void activateSearch() { openSearchPage(); }
             @Override public void activateCard(int card) { activateHallCard(card); }
             @Override public boolean scrollBy(float dy) { return scrollMenu(dy); }
@@ -720,7 +735,11 @@ public final class ArcadeView extends View {
                 bottom = insets.getSystemWindowInsetBottom();
             }
         }
+        // Gesture exclusions belong to the game pad. Hall content only avoids hardware
+        // cutouts/corners; transient system bars must not shrink the hall after a game.
+        int padLeft = left, padRight = right, padTop = top, padBottom = bottom;
         if (!tv.wanban.arcade.BuildConfig.LEGACY_HALL) {
+            left = right = top = bottom = 0;
             if (insets != null && Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
                 android.view.DisplayCutout cutout = insets.getDisplayCutout();
                 left = Math.max(left, cutout.getSafeInsetLeft());
@@ -756,7 +775,7 @@ public final class ArcadeView extends View {
             if (homeActive() && showHomeFocus) scrollToSelected();
         }
         virtualPad.updateLayout(w, h, getResources().getDisplayMetrics().density,
-                left, right, top, bottom, virtualSink);
+                Math.max(left,padLeft), Math.max(right,padRight), Math.max(top,padTop), Math.max(bottom,padBottom), virtualSink);
     }
 
     private final GameViewport legacyHost = new GameViewport();
@@ -774,7 +793,11 @@ public final class ArcadeView extends View {
         public int state(String id) { return cardState(id); }
         public int percent(String id) { return cardPercent(id); }
         public boolean recent(String id) { return tv.wanban.service.market.MarketRefresh.shared.ledger.recent(id); }
-        public String marketStatus() { return tv.wanban.service.market.MarketRefresh.shared.summary(); }
+        public String marketStatus() { return (marketQuick==1?"最近新增 · "+hall.cardCount()+" 项  |  ":marketQuick==2?"可更新 · "+hall.cardCount()+" 项  |  ":"")+tv.wanban.service.market.MarketRefresh.shared.summary(); }
+        public int quick(){return marketQuick;}
+        public int emptyKind(){if("favorite".equals(contentFilter.type))return 1;return hall.tab()==HallModel.TAB_MARKET?marketFailed()&&contentFilter.empty()&&marketQuick==0?3:2:!contentFilter.empty()?2:0;}
+        public String emptySecondary(){return emptyKind()==3?"源管理":"";}
+        public String emptyAction(){return "favorite".equals(contentFilter.type)?"去市场收藏":!contentFilter.empty()?"重置筛选":hall.tab()!=HallModel.TAB_MARKET?"去市场":marketQuick!=0?"查看全部":"重试检查更新";}
         public String sourceName() { return (MarketLayout.ALL.equals(marketSourceId)?"全部来源":marketSourceName())+" ▾"; }
         public void bitmap(Canvas c, android.graphics.Bitmap image, float x, float y, float size, float r) {
             drawBitmapInRoundRect(c, image, x, y, size, size, r, true);
@@ -820,8 +843,8 @@ public final class ArcadeView extends View {
         c.translate(g.left, g.top);
         c.scale(g.scale, g.scale);
         c.clipRect(0, 0, g.width, g.height);
-        String filter = hall.tab()==HallModel.TAB_MARKET ? contentFilter.empty()?"筛选 · 全部":"筛选 · 已选" : discoveryFilter == DiscoveryFilter.ALL ? "筛选与管理" : DiscoveryFilter.LABELS[discoveryFilter] + " · 管理";
-        String hint = hall.tab()==HallModel.TAB_MARKET ? "没有符合条件的内容" : updatesOnly && managingApps ? "没有可更新的小应用" : discoveryFilter != DiscoveryFilter.ALL
+        String filter = hall.tab()==HallModel.TAB_MARKET ? contentFilter.empty()?"筛选 · 全部":"筛选 · 已选" : contentFilter.empty() ? "筛选与管理" : "筛选 · 已选";
+        String hint = "favorite".equals(contentFilter.type)?"还没有符合条件的收藏":hall.tab()==HallModel.TAB_MARKET ? marketQuick==1?"暂无最近新增":marketQuick==2?"暂无可更新内容":!contentFilter.empty()?"没有符合筛选条件的内容":marketFailed()?"暂时无法连接市场":"市场暂无内容" : updatesOnly && managingApps ? "没有可更新的小应用" : !contentFilter.empty()
                 ? "没有符合筛选条件的应用" : "从第一款应用开始";
         home.draw(c, hall, hallFocus, showHomeFocus && homeActive(), cardHoldArmed,
                 menuScroll, now, Theme.byId(settingsThemeId()), lightweightHall(),
@@ -877,6 +900,7 @@ public final class ArcadeView extends View {
             } else if (migratedSearch()) {
                 beginLayer(raw,surface.space); drawAdaptiveSearch(raw); raw.restore(); beginLayer(raw,overlaySpace());
             } else if (contentPanel.visible() || filters.visible()) {
+                if (filters.visible()) drawHome(raw, now);
                 beginLayer(raw,surface.space);
                 if(panelKind==1&&contentPanel.visible()) contentPanel.update(taskRows());
                 if(panelKind==3&&contentPanel.visible()) contentPanel.update(refreshRows());
@@ -960,7 +984,11 @@ public final class ArcadeView extends View {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         removeCallbacks(redraw);
-        if (focused) invalidate();
+        if (focused) {
+            requestApplyInsets();
+            syncVirtualPadLayout(getRootWindowInsets());
+            invalidate();
+        }
         else resetController();
     }
 
@@ -1563,7 +1591,8 @@ public final class ArcadeView extends View {
         RomEntry rom = RomLibrary.entry(id);
         if (rom != null) spec = rom.input;
         boolean matches=DiscoveryFilter.matches(discoveryFilter, available, phone, metaOf(id), spec);
-        if(!matches||!market)return matches;
+        if(!matches)return false;
+        if("favorite".equals(contentFilter.type)&&!hall.favorites().contains(id))return false;
         tv.wanban.service.market.ContentInfo info=detailContent(id);
         String[] sources=appLibrary.item(id)!=null?appLibrary.sourcesOf(id):rom==null?new String[0]:rom.sourceIds.toArray(new String[0]);
         if(rom!=null){java.util.List<String> all=new ArrayList<>(java.util.Arrays.asList(sources));all.add(rom.sourceId);sources=all.toArray(new String[0]);}
@@ -2227,9 +2256,16 @@ public final class ArcadeView extends View {
     private void closeContentPanel(){contentPanel.close();inputRouter.reset();invalidate();}
     private void activateMarketTool(int index){
         clearCardHold();inputRouter.reset();
-        if(index==0){refreshMarket();openRefreshPanel();}
+        if(index==0)refreshMarket();
         else if(index==1)openTaskPanel();
+        else if(index==5)openRefreshPanel();
+        else {marketQuick=index==2?1:index==3?2:0;hallDirty=true;hallRefresh();menuScroll=0;invalidate();}
     }
+    private boolean marketFailed(){
+        java.util.List<tv.wanban.service.market.MarketRefresh.Row> rows=tv.wanban.service.market.MarketRefresh.shared.rows();
+        if(rows.isEmpty())return false;for(tv.wanban.service.market.MarketRefresh.Row row:rows)if(row.running||row.error.isEmpty())return false;return true;
+    }
+    private int marketQuick;
     private void refreshMarket(){
         tv.wanban.service.market.MarketRefresh report=tv.wanban.service.market.MarketRefresh.shared;
         if(report.running()||appLibrary.checking())return;
@@ -2283,13 +2319,33 @@ public final class ArcadeView extends View {
     }
     private ContentListPanel.Item taskRow(String id,String state,String version){
         String subtitle=state+(version==null||version.isEmpty()||version.startsWith("rom:")?"":" · v"+version)+" · 查看详情";
-        return new ContentListPanel.Item(id,entryDisplayName(id),subtitle,()->{
+        ContentListPanel.Item item=new ContentListPanel.Item(id,entryDisplayName(id),subtitle,()->{
             if(metaOf(id)==null){showToast("请先启用原来源并刷新清单，再重试此任务");return;}
             contentPanel.close();detailFromTasks=true;openDetailPage(id);
         });
+        tv.wanban.service.market.ContentTasks.Snapshot task=tv.wanban.service.market.ContentTasks.shared.get(id);
+        boolean active=task!=null&&task.active(),verifying=task!=null&&task.phase==tv.wanban.service.market.ContentTasks.VERIFYING;
+        boolean failed=task!=null&&(task.phase==tv.wanban.service.market.ContentTasks.FAILED||task.phase==tv.wanban.service.market.ContentTasks.CANCELLED);
+        boolean update=isUpdatableEntry(id);
+        item.group=active?1:update?2:!failed&&isInstalledEntry(id)?3:0;item.icon=marketIconBitmap(id);
+        item.percent=active?task.percent:-1;
+        item.primary=active?"后台下载":update?"立即更新":failed?"失败重试":isInstalledEntry(id)?"立即开始":"获取";
+        if(verifying)item.primary="后台安装";
+        item.secondary=task!=null&&task.cancellable()?"取消下载":"查看详情";
+        item.runPrimary=()->{
+            if(active){closeContentPanel();return;}
+            if(metaOf(id)==null){showToast("请先启用原来源并刷新清单");return;}
+            if(update||failed||!isInstalledEntry(id))startDetailDownload(id);
+            else {closeContentPanel();startGame(id);}
+            contentPanel.update(taskRows());invalidate();
+        };
+        item.runSecondary=task!=null&&task.cancellable()?()->{cancelDetailDownload(id);contentPanel.update(taskRows());invalidate();}:item.action;
+        return item;
     }
-    private void openTaskPanel(){panelKind=1;cShowFocus=showHomeFocus;contentPanel.open("下载与更新","详情中可获取、重试、后台下载或取消；更新失败仍可进入旧版",taskRows());invalidate();}
-    private SearchSurface adaptiveSearch(){return new SearchSurface(surface.width,surface.height,television);}
+    private void openTaskPanel(){panelKind=1;cShowFocus=showHomeFocus;
+        contentPanel.taskActions(()->{closeContentPanel();selectHallTab(HallModel.TAB_MARKET);},(c,image,b)->drawBitmapInRoundRect(c,image,b.x,b.y,b.w,b.h,b.w*.2f,true));
+        contentPanel.open("下载与更新","下载离页后继续，更新失败可保留旧版",taskRows());invalidate();}
+    private SearchSurface adaptiveSearch(){SearchSurface l=new SearchSurface(surface.width,surface.height,television);return searchModel!=null&&searchModel.hasQuery()?l.groups(searchInstalledMatches.size()):l;}
     private final SearchRenderer searchRenderer = new SearchRenderer();
     private void drawAdaptiveSearch(Canvas canvas) {
         ensureHallFresh();
@@ -2299,6 +2355,8 @@ public final class ArcadeView extends View {
         searchRenderer.draw(canvas, layout, searchModel, searchInstalledMatches.size(), searchMarketMatches.size(),
                 searchResultsMode, searchFocus, searchCloseFocus, cShowFocus, searchResultsScroll,
                 Theme.byId(settingsThemeId()), new SearchRenderer.Content() {
+                    public android.graphics.Bitmap icon(int index){return marketIconBitmap(searchResultId(index));}
+                    public void bitmap(Canvas c,android.graphics.Bitmap image,HostLayout.Box b){drawBitmapInRoundRect(c,image,b.x,b.y,b.w,b.h,b.w*.2f,true);}
                     public String name(int index) {
                         return searchDisplayName(searchResultId(index), index >= searchInstalledMatches.size());
                     }
@@ -2518,9 +2576,10 @@ public final class ArcadeView extends View {
             cShowFocus=true;
             if(searchCloseFocus){searchCloseFocus=false;searchResultsMode=false;searchFocus=searchChipCount()+searchLastKey;invalidate();return;}
             if(searchResultsMode){
-                if(dx<0){searchResultsMode=false;searchFocus=searchChipCount()+searchLastKey;}
-                else if(dy!=0){searchFocus=Math.max(0,Math.min(searchTotalResults()-1,searchFocus+dy));searchResultsScroll=adaptiveSearch().reveal(searchFocus,searchResultsScroll,searchTotalResults());}
-                else if(dx>0)searchCloseFocus=true;
+                int next=adaptiveSearch().moved(searchFocus,dx,dy,searchTotalResults());
+                if(dx<0&&next==searchFocus){searchResultsMode=false;searchFocus=searchChipCount()+searchLastKey;}
+                else if(dy<0&&next==searchFocus)searchCloseFocus=true;
+                else {searchFocus=next;searchResultsScroll=adaptiveSearch().reveal(searchFocus,searchResultsScroll,searchTotalResults());}
             }else if(searchFocus<searchChipCount()){
                 if(dx<0){searchFocus=searchChipCount()+searchLastKey;}
                 else if(dy!=0)searchFocus=Math.max(0,Math.min(searchChipCount()-1,searchFocus+dy));
@@ -3034,6 +3093,7 @@ public final class ArcadeView extends View {
                 target, installed, update, detailDownloading(id), detailPercent(id),
                 nes.hasSavedSession(id), installed && (dexRuntime.isApp(id) || RomLibrary.isFc(id)),
                 !contentHelp(id).isEmpty(), intro, error, rom == null ? 0 : rom.releaseYear());
+        data.packageSize=appLibrary.targetPackageSize(id);
         data.verifying=task!=null&&task.phase==tv.wanban.service.market.ContentTasks.VERIFYING;
         return data;
     }
@@ -4972,7 +5032,9 @@ public final class ArcadeView extends View {
         java.util.List<MarketLayout.Entry> all = new java.util.ArrayList<>();
         int available = currentDeviceBits(); boolean phone = currentPhonePad();
         for (MarketLayout.Entry entry : marketEntries()) {
-            if (discoveryMatches(entry.id, true, available, phone)) all.add(entry);
+            if (discoveryMatches(entry.id, true, available, phone)
+                    &&(marketQuick!=1||tv.wanban.service.market.MarketRefresh.shared.ledger.recent(entry.id))
+                    &&(marketQuick!=2||isUpdatableEntry(entry.id))) all.add(entry);
         }
         MarketLayout.Plan plan;
         MarketLayout.Tab[] tabs = currentSourceTabs();
@@ -4993,7 +5055,7 @@ public final class ArcadeView extends View {
             appliedSourceTab = hall.sourceTab();
             plan = MarketLayout.buildSingle(sub, marketSourceName(), tabs, tv.wanban.arcade.BuildConfig.LEGACY_HALL?hall.sourceTab():sourceCategoryTab);
         }
-        if(!tv.wanban.arcade.BuildConfig.LEGACY_HALL)hall.setMarketTabs(new String[]{"检查更新","下载与更新"},0);
+        if(!tv.wanban.arcade.BuildConfig.LEGACY_HALL)hall.setMarketTabs(new String[]{"检查更新","下载与更新","最近新增","可更新","全部","检查报告"},0);
         hall.setMarketSections(plan.ids, plan.titles, plan.counts, tabs != null && tabs.length > 0);
         hall.setReadyIds(plan.ids);
         return plan.ids;

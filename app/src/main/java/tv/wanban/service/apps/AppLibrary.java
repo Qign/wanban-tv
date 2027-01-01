@@ -271,6 +271,8 @@ public final class AppLibrary {
     }
 
     /** 索引里的最新版本；条目不存在返回 null。 */
+    public long targetPackageSize(String id) { SourceIndex.Item target=item(id);return target==null?0:target.size; }
+
     public String latestVersion(String id) {
         SourceIndex.Item item = item(id);
         return item == null ? null : item.version;

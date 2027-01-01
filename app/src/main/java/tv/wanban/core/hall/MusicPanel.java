@@ -59,6 +59,11 @@ public final class MusicPanel {
     }
     private int visibleRows(){return adaptive==null?VISIBLE_ROWS:adaptive.visibleRows;}
     String rowTitle(int i){return sourceMode?sources.get(i).name:tracksMode?browse.tracks.get(i).displayTitle():playlists.get(i).title;}
+    String rowDetail(int i){
+        if(sourceMode)return "";
+        if(tracksMode)return sourceName;
+        return playlists.get(i).subtitle;
+    }
     boolean rowPlaying(int i){
         if(sourceMode)return false;
         return bar.state().hasQueue&&(tracksMode?browse.tracks.get(i).key().equals(playingKey):i==current);

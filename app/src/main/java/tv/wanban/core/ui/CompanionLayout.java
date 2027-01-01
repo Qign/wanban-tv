@@ -14,7 +14,7 @@ public final class CompanionLayout {
         width=w; height=h; tv=television; margin=tv?74.667f:28; top=tv&&navigation?205.333f:tv?144:94; bottom=h-(tv?28:16);
         row=tv?58.667f:52; gap=tv?13.333f:6; leftWidth=navigation?(tv?288:Math.min(225,w*.29f)):0;
         rightX=margin+(navigation?leftWidth+(tv?58.667f:26):0); rightWidth=w-margin-rightX;
-        back=new Box(margin,tv?36:8,tv?64:48,tv?52:48);
+        back=new Box(tv?72:margin,tv?44:8,tv?42.667f:48,tv?42.667f:48);
     }
     public Box nav(int index,float scroll) { return new Box(margin,top+index*(row+(tv?18.667f:gap))-scroll,leftWidth,row); }
     public Box row(int index,float scroll) { return new Box(rightX,top+index*(row+gap)-scroll,rightWidth,row); }

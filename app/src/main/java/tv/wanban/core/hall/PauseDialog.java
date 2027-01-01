@@ -72,7 +72,7 @@ public final class PauseDialog {
     private int pageSize() {
         return adaptive ? 6 : columns * 4;
     }
-    private int actionOffset() { return adaptive ? (helpAvailable ? 2 : 1) : 1; }
+    private int actionOffset() { return 1; }
     public void setActions(PauseAction[] provided, int columns) {
         String active = selected >= APP_BASE && selected - APP_BASE < actions.length ? actions[selected - APP_BASE].id : null;
         actions = provided == null ? new PauseAction[0] : provided.clone();
@@ -153,7 +153,7 @@ public final class PauseDialog {
         }
     }
     public boolean cellEnabled(int cell) {
-        if (cell == HOST_HELP) return helpAvailable && page == 0;
+        if (cell == HOST_HELP) return helpAvailable;
         if (cell >= MUSIC_BASE && cell < MUSIC_BASE + MusicBar.ACTION_COUNT) return musicBar.actionEnabled(cell - MUSIC_BASE);
         if (cell == PAGE_PREV) return page > 0;
         if (cell == PAGE_NEXT) return page + 1 < pages();
@@ -161,7 +161,7 @@ public final class PauseDialog {
         return cell < APP_BASE || actions[cell - APP_BASE].enabled;
     }
     private boolean shown(int cell) {
-        if (cell == HOST_HELP) return helpAvailable && page == 0;
+        if (cell == HOST_HELP) return helpAvailable;
         if (cell == PAGE_PREV || cell == PAGE_NEXT) return cellEnabled(cell);
         if (cell == CELL_RESTART) return page == 0;
         if (cell >= APP_BASE) {
@@ -173,7 +173,7 @@ public final class PauseDialog {
     }
     public static String label(int cell) {
         switch (cell) {
-            case CELL_SAVE_EXIT : return "返回大厅·保留";
+            case CELL_SAVE_EXIT : return "保留并返回";
             case CELL_RESTART : return "重新开始";
             case CELL_SOUND : return "音效";
             case CELL_CONTINUE : return "继续";
@@ -239,7 +239,7 @@ public final class PauseDialog {
         if (musicBarFocused()) return RESULT_MUSIC_PREV + selected - MUSIC_BASE;
         if (selected == PAGE_PREV || selected == PAGE_NEXT) {
             page += selected == PAGE_NEXT ? 1 : -1;
-            selected = page == 0 ? (adaptive && helpAvailable ? HOST_HELP : CELL_RESTART) : APP_BASE + page * pageSize() - actionOffset();
+            selected = page == 0 ? CELL_RESTART : APP_BASE + page * pageSize() - actionOffset();
             if (!cellEnabled(selected)) selected = CELL_CONTINUE;
             return RESULT_NONE;
         }
@@ -282,12 +282,12 @@ public final class PauseDialog {
         return cell == CELL_RESTART || cell >= APP_BASE;
     }
     private int slot(int cell) {
-        return(cell == CELL_RESTART ? (adaptive && helpAvailable ? 1 : 0) : cell - APP_BASE + actionOffset()) % pageSize();
+        return(cell == CELL_RESTART ? 0 : cell - APP_BASE + actionOffset()) % pageSize();
     }
     private float adaptiveLeft() { return (surfaceWidth - adaptiveW()*5 - (television ? 18 : 12)*4) / 2; }
-    private float adaptiveTop() { return television ? 150 : Math.min(60, surfaceHeight * .16f); }
-    private float adaptiveW() { return television ? 180 : Math.min(142, (surfaceWidth - 56 - 48)/5); }
-    private float adaptiveH() { return television ? 72 : 48; }
+    private float adaptiveTop() { return television ? 224 : Math.min(60, surfaceHeight * .16f); }
+    private float adaptiveW() { return television ? 170.667f : Math.min(142, (surfaceWidth - 56 - 48)/5); }
+    private float adaptiveH() { return television ? 66.667f : 48; }
     private float width(int cell) {
         if (adaptive) {
             if (isMusic(cell)) return UiTokens.fromBoard(64)*musicScale();
@@ -311,9 +311,10 @@ public final class PauseDialog {
             float start = adaptiveLeft(), pitch = adaptiveW() + (television ? 18 : 12);
             if (isMusic(cell)) return musicX() + UiTokens.fromBoard(248 + (cell - MUSIC_BASE) * 72)*musicScale();
             if (cell == PAGE_PREV || cell == PAGE_NEXT) return start + pitch * 3 + (cell == PAGE_NEXT ? (television ? 120 : 90) : 0);
-            if (cell == HOST_HELP) return start + pitch * 3;
+            if (cell == HOST_HELP) return start + pitch;
             if (isApp(cell)) return start + pitch * (3 + slot(cell) % 2);
-            if (cell == CELL_SAVE_EXIT || cell == CELL_SOUND || cell == CELL_PAD) return start + pitch;
+            if (cell == CELL_PAD) return start;
+            if (cell == CELL_SAVE_EXIT || cell == CELL_SOUND) return start + pitch;
             return start + pitch * 2;
         }
         if (cell == HOST_HELP) return 620;
@@ -323,10 +324,10 @@ public final class PauseDialog {
     }
     private float top(int cell) {
         if (adaptive) {
-            float start = adaptiveTop(), pitch = adaptiveH() + (television ? 18 : 8);
+            float start = adaptiveTop(), pitch = adaptiveH() + (television ? 46 : 8);
             if (isMusic(cell)) return musicY() + UiTokens.fromBoard(16)*musicScale();
-            if (cell == PAGE_PREV || cell == PAGE_NEXT) return start + pitch * 3;
-            if (cell == HOST_HELP) return start;
+            if (cell == PAGE_PREV || cell == PAGE_NEXT) return start + pitch * 2 + adaptiveH() + (television?14:8);
+            if (cell == HOST_HELP) return start+pitch*2;
             if (isApp(cell)) return start + slot(cell) / 2 * pitch;
             if (cell == CELL_SOUND || cell == CELL_FRESH_EXIT) return start;
             if (cell == CELL_SAVE_EXIT || cell == CELL_CONTINUE) return start + pitch;
@@ -431,10 +432,16 @@ public final class PauseDialog {
         for (int cell = 0; cell < count(); cell++) {
             if (!shown(cell) || isMusic(cell)) continue;
             HostLayout.Box b = new HostLayout.Box(left(cell), top(cell), width(cell), height(cell));
-            ui.button(c, b, labelOf(cell), cell == CELL_CONTINUE, selected == cell, television);
+            boolean host=!isApp(cell)&&cell!=PAGE_PREV&&cell!=PAGE_NEXT;
+            ui.button(c, b, host?"":labelOf(cell), cell == CELL_CONTINUE, selected == cell, television);
+            if(host){
+                int color=cell==CELL_CONTINUE?0xff172331:HostPaint.WHITE;
+                drawHostIcon(c,cell,b.x+(television?23:17),b.cy(),color);
+                ui.text(c,labelOf(cell),b.x+(television?47:32),b.cy()+(television?8:5),television?19:13,color,cell==CELL_CONTINUE,b.w-(television?54:38));
+            }
             if (!cellEnabled(cell)) ui.fill(c, b.x, b.y, b.w, b.h, 12, 0x88303e4e);
         }
-        if (pages() > 1) ui.text(c, (page + 1) + " / " + pages(), surfaceWidth - 95, surfaceHeight - 16, television ? 20 : 14, HostPaint.MUTED, false, 85);
+        if (pages() > 1) ui.text(c, (page + 1) + " / " + pages(), left(PAGE_PREV), top(PAGE_PREV)-10, television ? 20 : 14, HostPaint.MUTED, false, 85);
         c.save(); c.translate(musicX(), musicY()); c.scale(musicScale(), musicScale());
         musicBar.draw(c, 0, 0, musicBarFocused() ? selected - MUSIC_BASE : -1);
         c.restore();
@@ -446,6 +453,8 @@ public final class PauseDialog {
         if (cell == CELL_CONTINUE) {
             paint.setStyle(Paint.Style.FILL);
             icon.moveTo(x - 4, y - 7); icon.lineTo(x + 7, y); icon.lineTo(x - 4, y + 7); icon.close();
+        } else if (cell == HOST_HELP) {
+            c.drawRect(x-9,y-7,x,y+7,paint);c.drawRect(x,y-7,x+9,y+7,paint);
         } else if (cell == CELL_FRESH_EXIT) {
             icon.moveTo(x - 8, y); icon.lineTo(x, y - 8); icon.lineTo(x + 8, y);
             icon.moveTo(x - 5, y - 2); icon.lineTo(x - 5, y + 8); icon.lineTo(x + 5, y + 8); icon.lineTo(x + 5, y - 2);

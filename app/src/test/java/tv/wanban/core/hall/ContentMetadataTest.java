@@ -99,7 +99,7 @@ public class ContentMetadataTest {
     }
     @Test public void helpDoesNotCollideWithPagedAppActions() {
         PauseDialog dialog=new PauseDialog();dialog.open();dialog.setHelpAvailable(true);PauseAction[] actions=new PauseAction[100];for(int i=0;i<actions.length;i++)actions[i]=new PauseAction("a"+i,"操作");
-        dialog.setActions(actions,4);dialog.select(PauseDialog.HOST_HELP);assertEquals(PauseDialog.RESULT_HELP,dialog.activate());dialog.select(PauseDialog.APP_BASE+80);assertEquals("a80",dialog.actionId(dialog.activate()));assertFalse(dialog.cellEnabled(PauseDialog.HOST_HELP));
+        dialog.setActions(actions,4);dialog.select(PauseDialog.HOST_HELP);assertEquals(PauseDialog.RESULT_HELP,dialog.activate());dialog.select(PauseDialog.APP_BASE+80);assertEquals("a80",dialog.actionId(dialog.activate()));assertTrue(dialog.cellEnabled(PauseDialog.HOST_HELP));dialog.select(PauseDialog.HOST_HELP);assertEquals(PauseDialog.RESULT_HELP,dialog.activate());
     }
     @Test public void canonicalCategoriesGroupWithoutUsingTags() {
         List<MarketLayout.Entry> rows=Arrays.asList(new MarketLayout.Entry("a","s","strategy",false),new MarketLayout.Entry("b","s","puzzle",false),new MarketLayout.Entry("c","s","unknown",false));

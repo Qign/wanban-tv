@@ -96,7 +96,7 @@ public class PadAndPauseTest {
         assertEquals("default focus must sit on 继续", PauseDialog.CELL_CONTINUE, dialog.selected());
         assertEquals("继续", dialog.label(PauseDialog.CELL_CONTINUE));
         assertEquals("重新开始", dialog.label(PauseDialog.CELL_RESTART));
-        assertEquals("返回大厅·保留", dialog.label(PauseDialog.CELL_SAVE_EXIT));
+        assertEquals("保留并返回", dialog.label(PauseDialog.CELL_SAVE_EXIT));
         assertEquals("返回大厅", dialog.label(PauseDialog.CELL_FRESH_EXIT));
         assertEquals("虚拟按键", dialog.label(PauseDialog.CELL_PAD));
         assertFalse("音效 is a cell, not a gap", dialog.isEmpty(PauseDialog.CELL_SOUND));

@@ -42,7 +42,7 @@ final class HostLayout {
         columns = tv ? 6 : Math.max(1, Math.min(7, (int) ((span + 12) / (preferred + 12))));
         icon = Math.min(span, preferred);
         pitch = columns == 1 ? 0 : (span - icon) / (columns - 1);
-        firstTitle = market ? (tv ? 354 : 124) : tv ? 266 : 56;
+        firstTitle = market ? (tv ? 354 : 192) : tv ? 266 : 56;
         head = market ? (tv ? 72 : 38) : tv ? 74 : 52;
         nameBaseline = icon + (tv ? 58 : 19) * font;
         cardHeight = nameBaseline + (market ? (tv ? 46 : 24) : tv ? 10 : 5) * font;
@@ -71,12 +71,14 @@ final class HostLayout {
     private static Box box(tv.wanban.core.ui.CompanionLayout.Box b) { return new Box(b.x,b.y,b.w,b.h); }
 
     private Box marketSlot(int slot) {
-        float gap=tv?20:8, w=tv?244:Math.min(148,(width-2*margin-gap*3)/4);
-        float x=slot<2?margin+slot*(w+gap):width-margin-(4-slot)*(w+gap)+gap;
-        return new Box(x,tv?190:56,w,tv?64:48);
+        float gap=tv?16:8;int cols=tv?8:4;
+        float bw=(width-2*margin-gap*(cols-1))/cols;
+        return new Box(margin+(slot%cols)*(bw+gap),(tv?190:56)+(slot/cols)*(tv?80:56),bw,tv?64:48);
     }
     Box tool(int index) { return marketSlot(index+2); }
 
+    Box emptyPrimary(boolean secondary) { return secondary ? new Box(empty.x-(empty.w+(tv?36:16))/2,empty.y,empty.w,empty.h) : empty; }
+    Box emptyOther() { return new Box(empty.x+(empty.w+(tv?36:16))/2,empty.y,empty.w,empty.h); }
     float x(float raw) { return (raw - left) / scale; }
     float y(float raw) { return (raw - top) / scale; }
     boolean inside(float x, float y) { return x >= 0 && x < width && y >= 0 && y < height; }

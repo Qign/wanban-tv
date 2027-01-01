@@ -104,6 +104,14 @@ public final class MainActivity extends Activity implements InputManager.InputDe
             attrs.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(attrs);
         }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(android.view.WindowInsets.Type.systemBars());
+            }
+        } else {
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -111,6 +119,8 @@ public final class MainActivity extends Activity implements InputManager.InputDe
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        if (arcadeView != null) arcadeView.post(arcadeView::requestApplyInsets);
     }
 
     @Override
@@ -137,6 +147,7 @@ public final class MainActivity extends Activity implements InputManager.InputDe
     @Override protected void onResume() {
         super.onResume();
         clearWindowAwakeBit();
+        immersive();
         if (inputManager != null) inputManager.registerInputDeviceListener(this, null);
         if (arcadeView != null) arcadeView.onGamepadChanged();
     }

@@ -15,7 +15,7 @@ public final class DiscoveryFilter {
         public Selection copy(){Selection s=new Selection();s.type=type;s.origin=origin;s.category=category;s.device=device;s.installed=installed;return s;}
         public boolean empty(){return type.isEmpty()&&origin.isEmpty()&&category.isEmpty()&&device==0&&installed==0;}
         public boolean matches(String contentType,String kind,String platform,String category,String[] sources,boolean local,boolean update){
-            if(!type.isEmpty()&&!type.equals(contentType))return false;
+            if(!type.isEmpty()&&!"favorite".equals(type)&&!type.equals(contentType))return false;
             if(!this.category.isEmpty()&&!this.category.equals(category))return false;
             if(installed==1&&!local||installed==2&&local||installed==3&&!update)return false;
             if(origin.isEmpty())return true;

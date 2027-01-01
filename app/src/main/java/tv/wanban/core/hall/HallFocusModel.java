@@ -25,6 +25,10 @@ public final class HallFocusModel implements FocusModel {
         int sourceTabCount();
         int cardAt(float x, float y);
         void activateTab(int tab);
+        default void activateEmpty(){}
+        default boolean resetEmpty(){return false;}
+        default boolean emptySecondary(){return false;}
+        default void activateEmptySecondary(){}
         void activateSearch();
         void activateCard(int cardIndex);
         boolean scrollBy(float dy);
@@ -46,10 +50,11 @@ public final class HallFocusModel implements FocusModel {
 
     private final HallModel hall;
     private final Host host;
-    private boolean marketShortcut;
+    private boolean marketShortcut,emptyOther;
+    boolean emptyOtherFocused(){return emptyOther&&hall.cardCount()==0&&host.emptySecondary();}
     private int marketIndex() { return cardBase() + hall.cardCount() + (hasDiscovery() ? 1 : 0); }
     boolean marketFocused() {
-        return hall.offerMarket() && !hall.tabFocused() && !hall.liveButtonFocused()
+        return !emptyOtherFocused() && hall.offerMarket() && !hall.tabFocused() && !hall.liveButtonFocused()
                 && !discoveryFocused() && (marketShortcut || hall.cardCount() == 0);
     }
     void focusCard(int index) { focus(cardBase() + index); }
@@ -83,10 +88,11 @@ public final class HallFocusModel implements FocusModel {
     private int cardBase() { return sourceTabBase() + host.sourceTabCount(); }
 
     @Override public int count() {
-        return marketIndex() + (hall.offerMarket() ? 1 : 0);
+        return marketIndex() + (hall.offerMarket() ? 1 : 0) + (hall.cardCount()==0&&host.emptySecondary()?1:0);
     }
 
     @Override public int focus() {
+        if(emptyOtherFocused())return marketIndex()+1;
         if (marketFocused()) return marketIndex();
         if (discoveryFocused()) return discoveryIndex();
         if (hall.tabFocused()) {
@@ -107,8 +113,12 @@ public final class HallFocusModel implements FocusModel {
         if (index < 0 || index >= count()) return;
         int before = focus();
         discoveryFocused = false;
+        emptyOther=hall.cardCount()==0&&host.emptySecondary()&&index==marketIndex()+1;
         marketShortcut = hall.offerMarket() && index == marketIndex();
-        if (marketShortcut) { hall.setTabFocused(false); host.changed(); return; }
+        if (marketShortcut||emptyOther) {
+            hall.setSourceTabFocused(false);hall.setSourceButtonFocused(false);hall.setLiveButtonFocused(false);
+            hall.setTabFocused(false);host.changed();return;
+        }
         if (hasDiscovery() && index == discoveryIndex()) {
             focusDiscovery(); host.changed(); return;
         }
@@ -137,15 +147,16 @@ public final class HallFocusModel implements FocusModel {
         HostLayout g=hall.grid();
         if(g!=null&&g.market&&(discoveryFocused()||hall.sourceButtonFocused()||hall.sourceTabFocused())){
             int visual=hall.sourceButtonFocused()?0:discoveryFocused()?1:hall.focusedSourceTab()+2;
-            if(dy<0)focus(hall.tab());
+            if(dy<0){if(!g.tv&&visual>=4)focusControl(visual-4);else focus(hall.tab());}
+            else if(dy>0&&!g.tv&&visual<4&&visual+4<2+host.sourceTabCount())focusControl(visual+4);
             else if(dy>0){
                 if(hall.cardCount()>0){
                     HostLayout.Box box=marketControl(g,visual);
                     int col=g.pitch<=0?0:Math.round((box.cx()-g.margin-g.icon/2)/g.pitch);
                     focusCard(Math.min(hall.cardCount()-1,Math.max(0,Math.min(hall.columns()-1,col))));
-                }else focus(hall.tab());
+                }else focus(marketIndex());
             }
-            else if(dx!=0){int next=Math.max(0,Math.min(3,visual+dx));
+            else if(dx!=0){int next=Math.max(0,Math.min(1+host.sourceTabCount(),visual+dx));
                 if(next==0)focus(TOP_ITEM_COUNT);else if(next==1)focusDiscovery();else focus(sourceTabBase()+next-2);
             }
             host.changed();return focus()!=before;
@@ -153,11 +164,15 @@ public final class HallFocusModel implements FocusModel {
         if(g!=null&&g.market&&dy<0&&!hall.tabFocused()&&!marketFocused()&&hall.cardCount()>0
                 &&hall.cardIndex()<Math.min(hall.columns(),hall.section(0).count)){
             float x=hall.cardX(hall.cardIndex())+g.icon/2,distance=Float.MAX_VALUE;int nearest=0;
-            for(int i=0;i<4;i++){float d=Math.abs(marketControl(g,i).cx()-x);if(d<distance){distance=d;nearest=i;}}
+            for(int i=(!g.tv&&host.sourceTabCount()>2?4:0);i<2+host.sourceTabCount();i++){float d=Math.abs(marketControl(g,i).cx()-x);if(d<distance){distance=d;nearest=i;}}
             if(nearest==0)focus(TOP_ITEM_COUNT);else if(nearest==1)focusDiscovery();else focus(sourceTabBase()+nearest-2);
             host.changed();return true;
         }
+        if(emptyOtherFocused()){
+            if(dx<0)focus(marketIndex());else if(dy<0)focus(TOP_ITEM_COUNT);else return false;return true;
+        }
         if (marketFocused()) {
+            if(dx>0&&hall.cardCount()==0&&host.emptySecondary()){focus(marketIndex()+1);return true;}
             if (dy < 0) focus(TOP_ITEM_COUNT);
             else if (dx < 0 && hall.cardCount() > 0) focusCard(hall.cardCount() - 1);
             else return false;
@@ -189,6 +204,7 @@ public final class HallFocusModel implements FocusModel {
         host.changed();
         return true;
     }
+    private void focusControl(int visual){if(visual==0)focus(TOP_ITEM_COUNT);else if(visual==1)focusDiscovery();else focus(sourceTabBase()+visual-2);host.changed();}
     private HostLayout.Box marketControl(HostLayout layout,int visual) {
         return visual==0?layout.live:visual==1?layout.filter:layout.tool(visual-2);
     }
@@ -199,8 +215,9 @@ public final class HallFocusModel implements FocusModel {
             focusDiscovery(); host.activateDiscovery(); return true;
         }
         marketShortcut = false;
+        if(hall.cardCount()==0&&host.emptySecondary()&&index==marketIndex()+1){host.activateEmptySecondary();host.changed();return true;}
         if (hall.offerMarket() && index == marketIndex()) {
-            host.activateTab(HallModel.TAB_MARKET); host.changed(); return true;
+            if(hall.tab()==HallModel.TAB_MARKET||host.resetEmpty())host.activateEmpty();else host.activateTab(HallModel.TAB_MARKET); host.changed(); return true;
         }
         discoveryFocused = false;
         if (index < HallModel.TAB_COUNT) {
@@ -254,7 +271,10 @@ public final class HallFocusModel implements FocusModel {
             if (hasDiscovery() && g.filter.hit(x, contentY)) return discoveryIndex();
             if (g.live.hit(x, contentY)) return TOP_ITEM_COUNT;
             if (g.market) for(int i=0;i<host.sourceTabCount();i++) if(g.tool(i).hit(x,contentY)) return sourceTabBase()+i;
-            if (hall.offerMarket() && g.market(hall.cardCount()).hit(x, contentY)) return marketIndex();
+            if(hall.cardCount()==0&&host.emptySecondary()){
+                if(g.emptyPrimary(true).hit(x,contentY))return marketIndex();
+                if(g.emptyOther().hit(x,contentY))return marketIndex()+1;
+            }else if (hall.offerMarket() && g.market(hall.cardCount()).hit(x, contentY)) return marketIndex();
             int card = host.cardAt(x, y);
             return card >= 0 ? cardBase() + card : -1;
         }

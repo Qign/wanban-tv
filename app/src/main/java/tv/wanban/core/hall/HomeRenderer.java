@@ -22,6 +22,10 @@ final class HomeRenderer {
         int percent(String id);
         default boolean recent(String id) { return false; }
         default String marketStatus() { return ""; }
+        default int quick(){return 0;}
+        default String emptyAction(){return "去市场";}
+        default int emptyKind(){return 0;}
+        default String emptySecondary(){return "";}
         default String sourceName() { return "来源"; }
         void bitmap(Canvas c, Bitmap bitmap, float x, float y, float size, float radius);
     }
@@ -49,7 +53,7 @@ final class HomeRenderer {
         selected = theme == Theme.NEUTRAL ? 0xff46596d : theme.bgSelected;
         int current = show ? focus.focus() : -1;
         int card = show && !hall.tabFocused() && !hall.liveButtonFocused() && !focus.discoveryFocused()
-                && !focus.marketFocused() && !hall.sourceButtonFocused() && !hall.sourceTabFocused() ? hall.cardIndex() : -1;
+                && !focus.marketFocused() && !focus.emptyOtherFocused() && !hall.sourceButtonFocused() && !hall.sourceTabFocused() ? hall.cardIndex() : -1;
         String id = card >= 0 ? hall.selectedId() : null;
         motion.focus(card, id, now);
         int bg = theme == Theme.GREEN ? 0xff1e3936 : theme == Theme.PINK ? 0xff3a2936
@@ -64,9 +68,9 @@ final class HomeRenderer {
             button(c, g.filter, filter, show && focus.discoveryFocused(), false);
             button(c, g.live, g.market ? content.sourceName() : "直播", show && (hall.liveButtonFocused() || hall.sourceButtonFocused()), false);
             if (g.market) {
-                String[] tools={"检查更新","下载与更新"};
-                for(int i=0;i<tools.length;i++) button(c,g.tool(i),tools[i],show&&hall.sourceTabFocused()&&hall.focusedSourceTab()==i,false);
-                label(c,content.marketStatus(),g.margin,g.tv?304:112,g.tv?25:12,MUTED,false,g.width-2*g.margin,false);
+                String[] tools={"检查更新","下载与更新","最近新增","可更新","全部","检查报告"};
+                for(int i=0;i<tools.length;i++) button(c,g.tool(i),tools[i],show&&hall.sourceTabFocused()&&hall.focusedSourceTab()==i,(i==2&&content.quick()==1)||(i==3&&content.quick()==2)||(i==4&&content.quick()==0));
+                label(c,content.marketStatus(),g.margin,g.tv?304:180,g.tv?25:12,MUTED,false,g.width-2*g.margin,false);
             }
             if (g.tv && !g.market) {
                 String headline = hall.cardCount() == 0 ? "我的" : hall.cardCount() <= 2 ? "新游戏装好了，试试吧。"
@@ -81,9 +85,18 @@ final class HomeRenderer {
             }
         }
         if (hall.cardCount() == 0) {
-            label(c, emptyHint, g.width / 2, g.height * .55f, g.tv ? 38 : 21,
+            float symbol=g.tv?90:42,cx=g.width/2,sy=g.height*(g.market?.57f:.39f);
+            fill(c,cx-symbol/2,sy-symbol/2,symbol,symbol,symbol*.25f,PANEL);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(g.tv?4:2);p.setColor(MUTED);
+            if(content.emptyKind()==3){
+                for(int i=0;i<2;i++){float y=sy-symbol*.28f+i*symbol*.34f;c.drawRect(cx-symbol*.3f,y,cx+symbol*.3f,y+symbol*.2f,p);c.drawCircle(cx-symbol*.18f,y+symbol*.1f,1.5f,p);}
+            }else if(content.emptyKind()==1){
+                for(int i=0;i<5;i++){double a=-Math.PI/2+i*Math.PI*.4,b=a+Math.PI*.8;c.drawLine(cx+(float)Math.cos(a)*symbol*.3f,sy+(float)Math.sin(a)*symbol*.3f,cx+(float)Math.cos(b)*symbol*.3f,sy+(float)Math.sin(b)*symbol*.3f,p);}
+            }else if(content.emptyKind()==0){c.drawLine(cx-symbol*.22f,sy,cx+symbol*.22f,sy,p);c.drawLine(cx,sy-symbol*.22f,cx,sy+symbol*.22f,p);}
+            else{c.drawCircle(cx-(g.tv?4:2),sy-(g.tv?4:2),symbol*.2f,p);c.drawLine(cx+symbol*.1f,sy+symbol*.1f,cx+symbol*.28f,sy+symbol*.28f,p);}p.setStyle(Paint.Style.FILL);
+            label(c, emptyHint, g.width / 2, g.height * (g.market?.66f:.55f), g.tv ? 38 : 21,
                     WHITE, true, g.width * .8f, true);
-            label(c, g.market ? "可重置筛选、切换来源或重试检查更新" : "去市场挑一款，下载后会出现在这里", g.width / 2, g.height * .61f,
+            label(c, content.emptyKind()==3?"已安装的应用仍可从“我的”进入":g.market ? "可重置筛选、切换来源或重试检查更新" : "去市场挑一款，下载后会出现在这里", g.width / 2, g.height * (g.market?.71f:.61f),
                     g.tv ? 26 : 14, MUTED, false, g.width * .8f, true);
         }
         for (HallModel.Section s : hall.sections()) {
@@ -103,8 +116,11 @@ final class HomeRenderer {
                 card(c, hall.ids()[i], hall.cardX(i), y, i == card, pressed, now);
             }
         }
-        if (hall.offerMarket()) button(c, g.market(hall.cardCount()), "去市场",
-                show && focus.marketFocused(), hall.cardCount() == 0);
+        if (hall.offerMarket()) {
+            boolean second=hall.cardCount()==0&&!content.emptySecondary().isEmpty();
+            button(c,hall.cardCount()==0?g.emptyPrimary(second):g.market(hall.cardCount()),hall.cardCount()==0?content.emptyAction():"去市场",show&&focus.marketFocused(),hall.cardCount()==0);
+            if(second)button(c,g.emptyOther(),content.emptySecondary(),show&&focus.emptyOtherFocused(),false);
+        }
         c.restore();
         float limit = g.limit(hall.contentHeight());
         if (limit > 0) {

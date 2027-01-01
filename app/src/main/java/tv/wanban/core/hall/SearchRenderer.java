@@ -9,6 +9,8 @@ final class SearchRenderer {
     interface Content {
         String name(int index);
         String status(int index);
+        default android.graphics.Bitmap icon(int index){return null;}
+        default void bitmap(Canvas c,android.graphics.Bitmap image,HostLayout.Box b){}
     }
     private final HostPaint paint = new HostPaint();
 
@@ -17,12 +19,13 @@ final class SearchRenderer {
               float scroll, Theme theme, Content content) {
         boolean tv = layout.tv;
         paint.background(canvas, layout.w, layout.h, theme);
-        paint.text(canvas, "搜索", layout.margin, tv ? 76 : 35, tv ? 38 : 23,
+        paint.text(canvas, "搜索", layout.margin+(tv?54:64), tv ? 78 : 35, tv ? 29.333f : 23,
                 HostPaint.WHITE, true, layout.w * .5f);
-        paint.button(canvas, layout.close(), "返回", false, showFocus && closeFocused, tv);
-        paint.fill(canvas, layout.margin, tv ? 106 : 48, layout.leftWidth, tv ? 66 : 48, 12, HostPaint.PANEL);
+        paint.button(canvas, layout.close(), "‹", false, showFocus && closeFocused, tv);
+        if(tv)paint.text(canvas,new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(new java.util.Date()),layout.w-124,73,21.333f,HostPaint.WHITE,false,80);
+        paint.fill(canvas, layout.margin, tv ? 114 : 48, layout.leftWidth, tv ? 58 : 48, 12, HostPaint.PANEL);
         paint.text(canvas, model.hasQuery() ? model.query() : "输入名称 / 拼音首字母 / 标签",
-                layout.margin + 14, tv ? 148 : 79, tv ? 27 : 14,
+                layout.margin + 14, tv ? 152 : 79, tv ? 27 : 14,
                 model.hasQuery() ? HostPaint.WHITE : HostPaint.MUTED, false, layout.leftWidth - 28);
         int recentCount = model.recent().size();
         for (int key = 0; key < SearchModel.KEY_COUNT; key++) {
@@ -43,12 +46,24 @@ final class SearchRenderer {
             String status = model.hasQuery()
                     ? (i < installed ? "已安装" : "市场") + " · " + content.status(i)
                     : "点击再次搜索";
-            paint.text(canvas, title, box.x + 14, box.y + (tv ? 35 : 25), tv ? 25 : 17,
-                    HostPaint.WHITE, true, box.w - 28);
-            paint.text(canvas, status, box.x + 14, box.y + (tv ? 66 : 48), tv ? 20 : 12,
-                    HostPaint.MUTED, false, box.w - 28);
+            boolean marketCard=model.hasQuery()&&i>=installed;
+            float side=marketCard?(tv?106:62):(tv?58:42),ix=marketCard?box.cx()-side/2:box.x+14,iy=box.y+(tv?16:10);
+            if(model.hasQuery()){
+                paint.fill(canvas,ix,iy,side,side,side*.2f,0xff43596e);
+                android.graphics.Bitmap icon=content.icon(i);
+                if(icon!=null)content.bitmap(canvas,icon,new HostLayout.Box(ix,iy,side,side));
+                else if(!title.isEmpty())paint.text(canvas,title.substring(0,title.offsetByCodePoints(0,1)),ix+side*.25f,iy+side*.73f,side*.55f,HostPaint.WHITE,true,side*.65f);
+            }
+            float tx=model.hasQuery()&&!marketCard?box.x+side+30:box.x+14;
+            float ty=marketCard?box.y+side+(tv?51:37):box.y+(tv?35:25),textW=box.w-(tx-box.x)-14-(model.hasQuery()&&!marketCard?(tv?116:76):0);
+            paint.text(canvas,title,tx,ty,tv?23:16,HostPaint.WHITE,true,textW);
+            paint.text(canvas,status,tx,ty+(tv?30:22),tv?18:12,HostPaint.MUTED,false,textW);
+            if(model.hasQuery()&&!marketCard)paint.button(canvas,new HostLayout.Box(box.x+box.w-(tv?124:90),box.y+(box.h-48)/2,tv?110:76,48),"开始",false,false,tv);
             boolean focused = model.hasQuery() ? resultsFocused && focus == i : !resultsFocused && focus == i;
             if (showFocus && !closeFocused && focused) paint.ring(canvas, box, tv ? 3 : 2);
+        }
+        if(model.hasQuery()&&market>0&&installed>0){float y=layout.marketTop()-scroll-18;
+            if(y>layout.resultTop-32)paint.text(canvas,"市场 · "+market,layout.resultX,y,tv?23:14,HostPaint.MUTED,false,layout.resultWidth);
         }
         canvas.restore();
         if (total == 0) {
