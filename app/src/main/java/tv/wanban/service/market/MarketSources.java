@@ -21,6 +21,7 @@ import java.util.Map;
  */
 public final class MarketSources {
     public static final String SCHEMA_FC = "fc-rom-v1";
+    public static final String SCHEMA_FC_V3 = "fc-rom-v3";
     public static final String SCHEMA_APPS = "wanban-v2";
 
     private static final String TAG = "WanbanMarket";
@@ -71,7 +72,7 @@ public final class MarketSources {
 
         public boolean isAppSource() { return SCHEMA_APPS.equals(schema); }
 
-        public boolean isFcSource() { return SCHEMA_FC.equals(schema); }
+        public boolean isFcSource() { return SCHEMA_FC.equals(schema) || SCHEMA_FC_V3.equals(schema); }
 
         /** {@code asset:<path under assets/>} vs remote https URL. */
         public boolean isAsset() { return manifest.startsWith("asset:"); }
@@ -217,7 +218,7 @@ public final class MarketSources {
             String schema = MiniJson.str(row, "schema", "");
             String manifest = MiniJson.str(row, "manifest", "");
             if (id.isEmpty() || name.isEmpty() || manifest.isEmpty()
-                    || !(SCHEMA_FC.equals(schema) || SCHEMA_APPS.equals(schema))
+                    || !(SCHEMA_FC.equals(schema) || SCHEMA_FC_V3.equals(schema) || SCHEMA_APPS.equals(schema))
                     || !(manifest.startsWith("asset:") || manifest.startsWith("https://"))) {
                 warnings.add("source row skipped: " + id);
                 continue;

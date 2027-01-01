@@ -41,6 +41,7 @@ public final class SourceIndex {
         public final String id;
         public final String name;
         public final String desc;
+        public final ContentInfo content;
         public final String type;
         public final List<String> tags;
         public final String kind;
@@ -80,6 +81,18 @@ public final class SourceIndex {
              List<String> capabilities, InputSpec input, String backPolicy, String layout,
              String file, long size, String sha256, String url, String urlFallback,
              String cover, String iconUrl, String iconUrlFallback, String coverUrl, String coverUrlFallback) {
+            this(sourceId, id, name, desc, type, tags, kind, version, apiVersion, entry, icon, publisher,
+                    capabilities, input, backPolicy, layout, file, size, sha256, url, urlFallback,
+                    cover, iconUrl, iconUrlFallback, coverUrl, coverUrlFallback, null);
+        }
+
+        Item(String sourceId, String id, String name, String desc, String type, List<String> tags,
+             String kind, String version, int apiVersion, String entry, String icon, String publisher,
+             List<String> capabilities, InputSpec input, String backPolicy, String layout,
+             String file, long size, String sha256, String url, String urlFallback,
+             String cover, String iconUrl, String iconUrlFallback, String coverUrl, String coverUrlFallback,
+             ContentInfo content) {
+            this.content = content == null ? ContentInfo.EMPTY : content;
             this.sourceId = sourceId == null ? "" : sourceId;
             this.id = id;
             this.name = name;
@@ -114,8 +127,7 @@ public final class SourceIndex {
 
         /** Card subtitle before installation: type / size / version, matching the hall tone. */
         public String label() {
-            return (tags.isEmpty() ? (type == null ? "" : type) : tags.get(0))
-                    + " · v" + version;
+            return content.categoryLabel() + " · v" + version;
         }
     }
 
@@ -210,7 +222,8 @@ public final class SourceIndex {
         if (apiVersion < 1) throw new MiniJson.ParseException("bad apiVersion: " + id);
 
         List<String> capabilities = MiniJson.strings(MiniJson.list(row, "capabilities"));
-        List<String> tags = MiniJson.strings(MiniJson.list(row, "tags"));
+        ContentInfo content = new ContentInfo(row, warnings);
+        List<String> tags = content.tags;
         InputSpec input = buildInput(MiniJson.obj(row, "input"), warnings);
         String backPolicy = BackPolicy.parse(MiniJson.str(row, "backPolicy", "")).value;
         String layout = "immersive".equals(MiniJson.str(row, "layout", "")) ? "immersive" : "centered";
@@ -241,7 +254,7 @@ public final class SourceIndex {
         return new Item(sourceId, id, name, MiniJson.str(row, "desc", ""), type, tags, kind, version,
                 apiVersion, entry, iconPath, MiniJson.str(row, "publisher", ""),
                 capabilities, input, backPolicy, layout, file, size, sha256, url, urlFallback,
-                coverPath, iconUrls[0], iconUrls[1], coverUrls[0], coverUrls[1]);
+                coverPath, iconUrls[0], iconUrls[1], coverUrls[0], coverUrls[1], content);
     }
 
     /**
@@ -274,7 +287,7 @@ public final class SourceIndex {
         return root + prefix + encodePath(file == null ? "" : file);
     }
 
-    private static boolean safeRelative(String path) {
+    public static boolean safeRelative(String path) {
         if (path == null || path.isEmpty() || path.length() > 200) return false;
         if (path.startsWith("/") || path.indexOf('\\') >= 0 || path.indexOf(':') >= 0) return false;
         for (String part : path.split("/")) {

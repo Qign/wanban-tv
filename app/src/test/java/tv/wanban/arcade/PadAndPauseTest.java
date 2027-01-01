@@ -106,7 +106,7 @@ public class PadAndPauseTest {
                 dialog.isEmpty(PauseDialog.CELL_PHONE_PAD));
         assertTrue("手机手柄 entry is always clickable",
                 dialog.cellEnabled(PauseDialog.CELL_PHONE_PAD));
-        assertEquals("手机手柄", dialog.labelOf(PauseDialog.CELL_PHONE_PAD));
+        assertEquals("游戏手柄", dialog.labelOf(PauseDialog.CELL_PHONE_PAD));
         assertFalse("bottom right is empty placeholder", dialog.cellEnabled(8));
         assertTrue("bottom right is empty now", dialog.isEmpty(8));
         assertFalse("音乐控制 is gone from the panel",
@@ -118,22 +118,14 @@ public class PadAndPauseTest {
     }
 
     @Test public void pausePanelMovesSkipEmptyCellsAndDoNotWrap() {
-        PauseDialog dialog = new PauseDialog();
-        dialog.open();
-        dialog.move(1, 0);
-        assertEquals("重新开始位于右侧应用区", PauseDialog.CELL_RESTART, dialog.selected());
-        dialog.move(1, 0);
-        assertEquals("右侧没有应用按钮时停在边界", PauseDialog.CELL_RESTART, dialog.selected());
-        dialog.move(-1, 0);
-        assertEquals(PauseDialog.CELL_FRESH_EXIT, dialog.selected());
-        dialog.move(0, 1);
-        assertEquals(PauseDialog.CELL_PAD, dialog.selected());
-        dialog.move(0, 1);
-        assertEquals(PauseDialog.CELL_PHONE_PAD, dialog.selected());
-        dialog.move(0, 1);
-        assertTrue("底部音乐播放入口始终可达", dialog.musicBarFocused());
-        dialog.move(0, 1);
-        assertTrue("底部不循环", dialog.musicBarFocused());
+        PauseDialog dialog = new PauseDialog(); dialog.open(); dialog.setResumeSupported(true);
+        dialog.move(0, -1); assertEquals(PauseDialog.CELL_FRESH_EXIT, dialog.selected());
+        dialog.move(-1, 0); assertEquals(PauseDialog.CELL_SOUND, dialog.selected());
+        dialog.move(0, 1); assertEquals(PauseDialog.CELL_SAVE_EXIT, dialog.selected());
+        dialog.move(1, 0); assertEquals(PauseDialog.CELL_CONTINUE, dialog.selected());
+        dialog.move(0, 1); assertEquals(PauseDialog.CELL_PHONE_PAD, dialog.selected());
+        dialog.move(0, 1); assertTrue(dialog.musicBarFocused());
+        dialog.move(0, 1); assertTrue(dialog.musicBarFocused());
     }
 
     @Test public void pausePanelActivateReturnsTheMatchingResult() {
@@ -143,6 +135,7 @@ public class PadAndPauseTest {
         assertEquals(PauseDialog.RESULT_CONTINUE, dialog.activate());
         dialog.select(PauseDialog.CELL_RESTART);
         assertEquals(PauseDialog.RESULT_RESTART, dialog.activate());
+        dialog.setResumeSupported(true);
         dialog.select(PauseDialog.CELL_SAVE_EXIT);
         assertEquals(PauseDialog.RESULT_EXIT_KEEP, dialog.activate());
         dialog.select(PauseDialog.CELL_FRESH_EXIT);
@@ -180,6 +173,7 @@ public class PadAndPauseTest {
     @Test public void pausePanelHitTestsTheGridCentres() {
         PauseDialog dialog = new PauseDialog();
         dialog.open();
+        dialog.setResumeSupported(true);
         assertEquals(PauseDialog.CELL_SAVE_EXIT, dialog.itemAt(PauseDialog.centerX(0), PauseDialog.centerY(0)));
         assertEquals(PauseDialog.CELL_RESTART, dialog.itemAt(PauseDialog.centerX(1), PauseDialog.centerY(1)));
         assertEquals(PauseDialog.CELL_SOUND, dialog.itemAt(PauseDialog.centerX(3), PauseDialog.centerY(3)));

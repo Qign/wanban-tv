@@ -26,10 +26,11 @@ public final class DetailPage {
     public static final int CELL_OPEN = 4;
     /** 0.5.2.7 反馈：下载中右侧（右中位）新增「取消下载」，主键改为「后台下载」。 */
     public static final int CELL_CANCEL_DOWNLOAD = 5;
+    public static final int CELL_INFO = 6, CELL_HELP = 7, CELL_NOTES = 8;
 
     /** 面板内格左上角（画板 px），索引与 CELL_* 对应。 */
-    public static final float[] CELL_X = {244f, 32f, 456f, 244f, 244f, 456f};
-    public static final float[] CELL_Y = {96f, 272f, 96f, 272f, 448f, 272f};
+    public static final float[] CELL_X = {244f, 32f, 456f, 244f, 244f, 456f, 32f, 456f, 32f};
+    public static final float[] CELL_Y = {96f, 272f, 96f, 272f, 448f, 272f, 448f, 448f, 96f};
     public static final float CELL_W = 196f;
     public static final float CELL_H = 160f;
 
@@ -165,12 +166,16 @@ public final class DetailPage {
     }
 
     public static int cellCol(int cell) {
+        if (cell == CELL_INFO || cell == CELL_NOTES) return 0;
+        if (cell == CELL_HELP) return 2;
         if (cell == CELL_CLOSE) return 0;
         if (cell == CELL_REMOVE || cell == CELL_CANCEL_DOWNLOAD) return 2;
         return 1;
     }
 
     public static int cellRow(int cell) {
+        if (cell == CELL_INFO || cell == CELL_HELP) return 2;
+        if (cell == CELL_NOTES) return 0;
         if (cell == CELL_FAVORITE || cell == CELL_REMOVE) return 0;
         if (cell == CELL_OPEN) return 2;
         return 1;
@@ -193,6 +198,32 @@ public final class DetailPage {
     }
 
     /* ---------------- 文案 ---------------- */
+
+    public static boolean contentCellVisible(int cell, boolean hasRemove, boolean hasOpen,
+            boolean downloading, boolean intro, boolean help, boolean notes) {
+        if (cell == CELL_INFO) return intro;
+        if (cell == CELL_HELP) return help;
+        if (cell == CELL_NOTES) return notes;
+        return cellVisible(cell, hasRemove, hasOpen, downloading);
+    }
+
+    /** Spatial navigation includes only existing text sections; missing metadata leaves no dead focus. */
+    public static int moveContentCell(int current, int dx, int dy, boolean hasRemove, boolean hasOpen,
+            boolean downloading, boolean intro, boolean help, boolean notes) {
+        if (!contentCellVisible(current, hasRemove, hasOpen, downloading, intro, help, notes)) return CELL_PRIMARY;
+        float best = Float.MAX_VALUE;
+        int target = current;
+        for (int cell = 0; cell < CELL_X.length; cell++) {
+            if (cell == current || !contentCellVisible(cell, hasRemove, hasOpen, downloading, intro, help, notes)) continue;
+            float vx = CELL_X[cell] - CELL_X[current], vy = CELL_Y[cell] - CELL_Y[current];
+            float primary = dx != 0 ? vx * dx : vy * dy;
+            float secondary = dx != 0 ? Math.abs(vy) : Math.abs(vx);
+            if (primary <= 0) continue;
+            float score = primary + secondary * 3;
+            if (score < best) { best = score; target = cell; }
+        }
+        return target;
+    }
 
     public static String favoriteLabel(boolean favorite) {
         return favorite ? "已收藏" : "收藏";

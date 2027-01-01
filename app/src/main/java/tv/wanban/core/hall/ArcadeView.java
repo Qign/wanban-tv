@@ -2051,6 +2051,16 @@ public final class ArcadeView extends View {
 
     private int searchTotalResults() { return searchInstalledMatches.size() + searchMarketMatches.size(); }
 
+    private boolean searchMatchesContent(String id, boolean market) {
+        String query = searchModel.query();
+        if (SearchModel.matches(searchDisplayName(id, market), id, query)) return true;
+        tv.wanban.service.market.ContentInfo info = detailContent(id);
+        if (!info.category.isEmpty() && (SearchModel.matches(info.categoryLabel(), "", query)
+                || SearchModel.matches(info.category, "", query))) return true;
+        for (String tag : info.tags) if (SearchModel.matches(tag, "", query)) return true;
+        return false;
+    }
+
     /** 计算命中结果：已安装（「我的」可玩清单）在前、市场（全部源且未安装）在后。 */
     private void searchRefreshMatches() {
         String focusedId = searchResultsMode ? searchResultId(searchFocus) : null;
@@ -2063,14 +2073,14 @@ public final class ArcadeView extends View {
             int available = currentDeviceBits(); boolean phone = currentPhonePad();
             for (String id : installedIds) {
                 if (discoveryMatches(id, false, available, phone)
-                        && SearchModel.matches(searchDisplayName(id, false), id, searchModel.query())) searchInstalledMatches.add(id);
+                        && searchMatchesContent(id, false)) searchInstalledMatches.add(id);
             }
             java.util.Set<String> marketSet = new java.util.HashSet<>();
             for (MarketLayout.Entry entry : marketEntries()) {
                 String id = entry.id;
                 if (installedSet.contains(id) || !marketSet.add(id)) continue;
                 if (discoveryMatches(id, true, available, phone)
-                        && SearchModel.matches(searchDisplayName(id, true), id, searchModel.query())) searchMarketMatches.add(id);
+                        && searchMatchesContent(id, true)) searchMarketMatches.add(id);
             }
             sortSearchMatches(searchInstalledMatches, false);
             sortSearchMatches(searchMarketMatches, true);
@@ -2732,15 +2742,47 @@ public final class ArcadeView extends View {
         return 0L;
     }
 
-    private String detailIntroText(String id) {
-        if (appLibrary != null) {
-            SourceIndex.Item it = appLibrary.item(id);
-            if (it != null && it.desc != null && !it.desc.isEmpty()) return it.desc;
+    private tv.wanban.service.market.ContentInfo detailContent(String id) {
+        SourceIndex.Item item = appLibrary == null ? null : appLibrary.item(id);
+        if (item == null && appLibrary != null) item = appLibrary.localItem(id);
+        if (item != null) return item.content;
+        RomEntry rom = RomLibrary.entry(id);
+        return rom == null ? tv.wanban.service.market.ContentInfo.EMPTY : rom.content;
+    }
+
+    private tv.wanban.service.market.ContentInfo runtimeContent(String id) {
+        SourceIndex.Item item = appLibrary == null ? null : appLibrary.localItem(id);
+        if (item == null && appLibrary != null) item = appLibrary.item(id);
+        if (item != null) return item.content;
+        RomEntry rom = library.runtimeEntry(id);
+        return rom == null ? tv.wanban.service.market.ContentInfo.EMPTY : rom.content;
+    }
+
+    private String detailIntroText(String id) { return detailContent(id).desc; }
+
+    private String contentHelp(String id) {
+        return ContentHelp.text(runtimeContent(id), InputSpec.of(id));
+    }
+
+    private boolean detailCellVisible(int cell, boolean remove, boolean open, boolean downloading) {
+        return DetailPage.contentCellVisible(cell, remove, open, downloading,
+                !detailIntroText(detailGameId).isEmpty(), !contentHelp(detailGameId).isEmpty(),
+                !detailContent(detailGameId).releaseNotes.isEmpty());
+    }
+
+    private void showContentText(String id, int section) {
+        tv.wanban.service.market.ContentInfo info = detailContent(id);
+        String title = section == DetailPage.CELL_INFO ? "简介" : section == DetailPage.CELL_NOTES ? "更新说明" : "操作说明";
+        String message = section == DetailPage.CELL_INFO ? info.desc
+                : section == DetailPage.CELL_NOTES ? info.releaseNotes : contentHelp(id);
+        if (message.isEmpty()) return;
+        if (section == DetailPage.CELL_NOTES && !info.version.isEmpty()) title += " · v" + info.version;
+        if (section == DetailPage.CELL_HELP) {
+            String installed = appLibrary.installedVersion(id);
+            if (installed != null && !installed.isEmpty()) title += " · v" + installed;
         }
-        GameMetadata meta = metaOf(id);
-        if (meta != null && meta.controls != null && !meta.controls.isEmpty()) return meta.controls;
-        String sub = cardSubtitle(id);
-        return sub == null || sub.isEmpty() ? "打开详情，查看支持的操作方式与版本状态。" : sub;
+        inputRouter.reset();
+        appDialog.open(screen, 0, title, message, null, 0, (result, error) -> { resetController(); invalidate(); });
     }
 
     /**
@@ -2827,8 +2869,12 @@ public final class ArcadeView extends View {
         boolean downloading = detailDownloading(id);
         boolean hasRemove = detailHasRemove(id, mode);
         boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
-        if (!DetailPage.cellVisible(detailCell, hasRemove, hasOpen, downloading)) detailCell = DetailPage.CELL_PRIMARY;
+        if (!detailCellVisible(detailCell, hasRemove, hasOpen, downloading)) detailCell = DetailPage.CELL_PRIMARY;
         switch (detailCell) {
+            case DetailPage.CELL_INFO: case DetailPage.CELL_HELP: case DetailPage.CELL_NOTES:
+                detailRemoveConfirm = false;
+                showContentText(id, detailCell);
+                return;
             case DetailPage.CELL_FAVORITE:
                 detailRemoveConfirm = false;
                 hallToggleFavorite(id);
@@ -2897,7 +2943,8 @@ public final class ArcadeView extends View {
             boolean downloading = detailDownloading(id);
             boolean hasRemove = detailHasRemove(id, mode);
             boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
-            int next = DetailPage.moveCell(detailCell, dx, dy, hasRemove, hasOpen, downloading);
+            int next = DetailPage.moveContentCell(detailCell, dx, dy, hasRemove, hasOpen, downloading,
+                    !detailIntroText(id).isEmpty(), !contentHelp(id).isEmpty(), !detailContent(id).releaseNotes.isEmpty());
             if (next != detailCell) detailRemoveConfirm = false;
             detailCell = next;
             invalidate();
@@ -2919,7 +2966,12 @@ public final class ArcadeView extends View {
         boolean downloading = detailDownloading(id);
         boolean hasRemove = detailHasRemove(id, mode);
         boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
-        int hit = DetailPage.cellAt(DETAIL_PANEL_X, DETAIL_PANEL_Y, bx, by, hasRemove, hasOpen, downloading);
+        int hit = -1;
+        for (int cell = 0; cell < DetailPage.CELL_X.length; cell++) {
+            if (!detailCellVisible(cell, hasRemove, hasOpen, downloading)) continue;
+            float left = DETAIL_PANEL_X + DetailPage.CELL_X[cell], top = DETAIL_PANEL_Y + DetailPage.CELL_Y[cell];
+            if (bx >= left && bx <= left + DetailPage.CELL_W && by >= top && by <= top + DetailPage.CELL_H) hit = cell;
+        }
         if (hit >= 0) {
             detailCell = hit;
             detailActivateCell();
@@ -2938,7 +2990,7 @@ public final class ArcadeView extends View {
         int percent = detailPercent(id);
         boolean hasRemove = detailHasRemove(id, mode);
         boolean hasOpen = !downloading && mode == DetailPage.MODE_UPDATE;
-        if (!DetailPage.cellVisible(detailCell, hasRemove, hasOpen, downloading)) detailCell = DetailPage.CELL_PRIMARY;
+        if (!detailCellVisible(detailCell, hasRemove, hasOpen, downloading)) detailCell = DetailPage.CELL_PRIMARY;
 
         c.drawColor(Colors.BG_BASE);
         UiTokens.TypeToken titleType = UiTokens.Type.TV_HEADLINE_L;
@@ -3083,10 +3135,14 @@ public final class ArcadeView extends View {
         /* 元信息行 @y664：类型胶囊已上移到 Hero（0.5.2.9 反馈 1），这里恢复纯元信息。 */
         float metaCursor = CONTENT_LEFT;
         long bytes = detailSizeBytes(id);
-        StringBuilder metaLine = new StringBuilder("1 人");
-        if (bytes > 0L) metaLine.append(" · ").append(HallCardText.sizeHint(bytes).replace("未下载 ", ""));
-        metaLine.append(" · 兼容 1080p / 720p");
-        text(c, metaLine.toString(), metaCursor, UiTokens.Type.TV_BODY_S.baseline(664f * BOARD_TO_DESIGN),
+        tv.wanban.service.market.ContentInfo info = detailContent(id);
+        StringBuilder metaLine = new StringBuilder(info == tv.wanban.service.market.ContentInfo.EMPTY ? "" : info.categoryLabel());
+        if (bytes > 0L) {
+            if (metaLine.length() > 0) metaLine.append(" · ");
+            metaLine.append(HallCardText.sizeHint(bytes).replace("未下载 ", ""));
+        }
+        for (String tag : info.tags) metaLine.append(" · ").append(tag);
+        text(c, fitTextTypeface(metaLine.toString(), UiTokens.Type.TV_BODY_S, hw), metaCursor, UiTokens.Type.TV_BODY_S.baseline(664f * BOARD_TO_DESIGN),
                 UiTokens.Type.TV_BODY_S, Colors.TEXT_SECONDARY, 400);
 
         /* 介绍卡（v0.5.4.2）：简介最多 200 字，卡片随行数加高，超出以「…」收尾；输入方式行随卡片下移。 */
@@ -3100,7 +3156,8 @@ public final class ArcadeView extends View {
         float cy = 714f * BOARD_TO_DESIGN;
         float ch = introPadTop + Math.max(0, introLines.size() - 1) * introStep
                 + UiTokens.Type.TV_BODY_S.lineHeight() + introPadBottom;
-        ch = Math.max(ch, 196f * BOARD_TO_DESIGN);
+        ch = introLines.isEmpty() ? 0f : Math.max(ch, 196f * BOARD_TO_DESIGN);
+        if (!introLines.isEmpty()) {
         p.setStyle(Paint.Style.FILL);
         p.setColor(Colors.BG_SURFACE);
         c.drawRoundRect(hx, cy, hx + hw, cy + ch, UiTokens.Shape.SHEET, UiTokens.Shape.SHEET, p);
@@ -3112,6 +3169,7 @@ public final class ArcadeView extends View {
                     Colors.TEXT_SECONDARY, 400);
         }
 
+        }
         /* 输入方式行：标题 + 4 枚 chip 144×56 r10（x=292 / 448 / 604 / 760） */
         float rowY = cy + ch + 16f * BOARD_TO_DESIGN, rowH = 56f * BOARD_TO_DESIGN;
         UiTokens.TypeToken labelType = UiTokens.Type.TV_BODY_S;
@@ -3147,6 +3205,8 @@ public final class ArcadeView extends View {
     private String detailTypeLabel(String id) {
         GameMetadata meta = metaOf(id);
         SourceIndex.Item item = appLibrary == null ? null : appLibrary.item(id);
+        tv.wanban.service.market.ContentInfo info = detailContent(id);
+        if ("EMU".equals(info.kind)) return info.platformLabel();
         return DetailTypeLabel.of(
                 meta == null ? null : meta.kind,
                 item == null ? null : item.kind,
@@ -3203,9 +3263,10 @@ public final class ArcadeView extends View {
 
         /* 格 196×160 r14；下载中主键为「后台下载」，其右侧（右中位 456,272）新增「取消下载」 */
         int[] cells = {DetailPage.CELL_FAVORITE, DetailPage.CELL_REMOVE, DetailPage.CELL_CLOSE,
-                DetailPage.CELL_PRIMARY, DetailPage.CELL_OPEN, DetailPage.CELL_CANCEL_DOWNLOAD};
+                DetailPage.CELL_PRIMARY, DetailPage.CELL_OPEN, DetailPage.CELL_CANCEL_DOWNLOAD,
+                DetailPage.CELL_INFO, DetailPage.CELL_HELP, DetailPage.CELL_NOTES};
         for (int cell : cells) {
-            if (!DetailPage.cellVisible(cell, hasRemove, hasOpen, downloading)) continue;
+            if (!detailCellVisible(cell, hasRemove, hasOpen, downloading)) continue;
             float left = px0 + DetailPage.CELL_X[cell] * BOARD_TO_DESIGN;
             float top = py0 + DetailPage.CELL_Y[cell] * BOARD_TO_DESIGN;
             float w = DetailPage.CELL_W * BOARD_TO_DESIGN, h = DetailPage.CELL_H * BOARD_TO_DESIGN;
@@ -3214,7 +3275,10 @@ public final class ArcadeView extends View {
             boolean fav = hall.isFavorite(id);
             String label;
             String glyph;
-            if (cell == DetailPage.CELL_FAVORITE) {
+            if (cell == DetailPage.CELL_INFO || cell == DetailPage.CELL_HELP || cell == DetailPage.CELL_NOTES) {
+                label = cell == DetailPage.CELL_INFO ? "简介" : cell == DetailPage.CELL_HELP ? "操作说明" : "更新说明";
+                glyph = "info";
+            } else if (cell == DetailPage.CELL_FAVORITE) {
                 label = DetailPage.favoriteLabel(fav); glyph = "fav";
             } else if (cell == DetailPage.CELL_CLOSE) {
                 label = DetailPage.CLOSE_LABEL; glyph = "close";
@@ -3302,7 +3366,6 @@ public final class ArcadeView extends View {
             }
             lines.set(lastIdx, line + "…");
         }
-        if (lines.isEmpty()) lines.add("");
         return lines;
     }
 
@@ -3344,6 +3407,11 @@ public final class ArcadeView extends View {
             p.setStyle(Paint.Style.STROKE);
             c.drawCircle(cx, cy, 19f * s, p);
             c.drawLine(cx - 10f * s, cy, cx + 10f * s, cy, p);
+        } else if ("info".equals(kind)) {
+            p.setStyle(Paint.Style.STROKE);
+            c.drawRoundRect(cx - 16f * s, cy - 20f * s, cx + 16f * s, cy + 20f * s, 3f * s, 3f * s, p);
+            for (int row = -1; row <= 1; row++)
+                c.drawLine(cx - 9f * s, cy + row * 10f * s, cx + 9f * s, cy + row * 10f * s, p);
         } else if ("fav".equals(kind)) {
             android.graphics.Path path = new android.graphics.Path();
             path.moveTo(cx, cy + 18f * s);
@@ -3796,6 +3864,7 @@ public final class ArcadeView extends View {
         if(isPhonePadEvent(event))return handlePhonePadKeyDown(keyCode,event);
         /* v0.3.0.1：手机手柄扫码浮层是最高优先级模态层，先于一切浮层吃键。 */
         if(phonePadDialog.visible())return handlePhonePadOverlayKey(keyCode,event);
+        if (appDialog.visible()) { routeKeyToken(keyCode, event, appDialog); return true; }
         if(hallExit.isVisible()){handleHallExitKey(keyCode,event);return true;}
         if(cardMenu.visible()){handleCardMenuKey(keyCode,event);return true;}
         if(discovery.visible())return handleDiscoveryKey(keyCode,event);
@@ -4239,14 +4308,14 @@ public final class ArcadeView extends View {
         for (String id : appLibrary.entryIds()) {
             SourceIndex.Item it = appLibrary.item(id);
             String type = it == null || it.type == null ? "game" : it.type;
-            out.add(new MarketLayout.Entry(id, appSourceId(), type, "app".equals(type)));
+            out.add(new MarketLayout.Entry(id, appSourceId(), it == null ? "" : it.content.category, "app".equals(type)));
         }
         for (String id : library.ids()) {
             RomEntry re = RomLibrary.entry(id);
             String[] members = re == null || re.sourceIds.isEmpty() ? null
                     : re.sourceIds.toArray(new String[0]);
             String primary = re == null || re.sourceId.isEmpty() ? fcSourceId() : re.sourceId;
-            out.add(new MarketLayout.Entry(id, primary, re == null ? "" : re.type(), false, members));
+            out.add(new MarketLayout.Entry(id, primary, re == null ? "" : re.content.category, false, members));
         }
         return out;
     }
@@ -5097,6 +5166,8 @@ public final class ArcadeView extends View {
     }
 
     private void syncPauseActions() {
+        pauseDialog.setResumeSupported(NesGameModule.isNes(screen));
+        pauseDialog.setHelpAvailable(!contentHelp(screen).isEmpty());
         pauseDialog.setActions(dexRuntime.isApp(screen) ? dexRuntime.pauseActions(screen) : null,
                 dexRuntime.isApp(screen) ? dexRuntime.pauseColumns(screen) : 4);
     }
@@ -5145,15 +5216,14 @@ public final class ArcadeView extends View {
             invalidate(); return;
         }
         switch(result){
+            case PauseDialog.RESULT_HELP: showContentText(screen, DetailPage.CELL_HELP); break;
             case PauseDialog.RESULT_CONTINUE: closePause(); break;
             case PauseDialog.RESULT_RESTART: confirmPauseOperation("重新开始", () -> restartGame(SystemClock.uptimeMillis())); break;
             case PauseDialog.RESULT_EXIT_KEEP: exitToHall(); break;
             case PauseDialog.RESULT_EXIT_FRESH:
                 /* 「返回大厅·重新」：先丢存档再退出，下次进游戏从标题画面开始。 */
-                confirmPauseOperation("返回大厅", () -> {
-                    if(NesGameModule.isNes(screen))nes.discardState();
-                    exitToHall();
-                });
+                if(NesGameModule.isNes(screen))nes.discardState();
+                exitToHall();
                 break;
             case PauseDialog.RESULT_TOGGLE_SOUND:
                 setGameSound(!soundOn);
@@ -5267,6 +5337,7 @@ public final class ArcadeView extends View {
      * 其他屏走通用手柄链路；全程不做"浮层先吃键"这类自定义处理。
      */
     private boolean handlePhonePadKeyDown(int keyCode, KeyEvent event) {
+        if (inMenu() && appDialog.visible()) { routeKeyToken(keyCode, event, appDialog); return true; }
         if (inMenu() && searchOpen) return handleSearchKeyDown(keyCode, event);
         if (inMenu() && detailOpen) return handleDetailKeyDown(keyCode, event);
         if (discovery.visible()) return handleDiscoveryKey(keyCode, event);

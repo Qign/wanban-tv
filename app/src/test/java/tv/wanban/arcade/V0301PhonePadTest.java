@@ -216,10 +216,10 @@ public class V0301PhonePadTest {
         assertEquals("左下角格位", 6, PauseDialog.CELL_PHONE_PAD);
         assertTrue("必须在第三行（左下角）",
                 PauseDialog.centerY(PauseDialog.CELL_PHONE_PAD) > PauseDialog.centerY(PauseDialog.CELL_CONTINUE));
-        assertTrue("必须在最左列",
-                PauseDialog.centerX(PauseDialog.CELL_PHONE_PAD) < PauseDialog.centerX(PauseDialog.CELL_CONTINUE));
-        assertEquals("手机手柄", PauseDialog.label(PauseDialog.CELL_PHONE_PAD));
-        assertEquals("手机手柄", PauseDialog.layout()[PauseDialog.CELL_PHONE_PAD]);
+        assertEquals("游戏手柄与继续对齐",
+                PauseDialog.centerX(PauseDialog.CELL_PHONE_PAD), PauseDialog.centerX(PauseDialog.CELL_CONTINUE), 0.01f);
+        assertEquals("游戏手柄", PauseDialog.label(PauseDialog.CELL_PHONE_PAD));
+        assertEquals("游戏手柄", PauseDialog.layout()[PauseDialog.CELL_PHONE_PAD]);
         assertEquals(PauseDialog.CELL_PHONE_PAD,
                 PauseDialog.cellAt(2, 0));
 
@@ -258,9 +258,8 @@ public class V0301PhonePadTest {
 
         /* 焦点从中间的「继续游戏」往左下走能落到手机手柄格上。 */
         dialog.select(PauseDialog.CELL_CONTINUE);
-        dialog.move(-1, 0);
         dialog.move(0, 1);
-        assertEquals("左下方向键导航要能到手机手柄", PauseDialog.CELL_PHONE_PAD, dialog.selected());
+        assertEquals("下方向键导航要能到游戏手柄", PauseDialog.CELL_PHONE_PAD, dialog.selected());
 
         String activate = methodBody(read(ARCADE_VIEW), "private void activatePauseItem(long now)");
         assertTrue("暂停面板点击要打开扫码浮层",

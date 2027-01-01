@@ -120,7 +120,7 @@ public class V024ChangesTest {
                 .contains("99%"));
 
         String ready = HallCardText.online(entry, HallCardText.ST_READY, 100, null);
-        assertTrue(ready.contains("ACT \u00b7 1988"));
+        assertTrue(ready.contains("动作 \u00b7 1988"));
         assertTrue(ready.contains("128K"));
         assertTrue(ready.contains("\u5934\u90e8\u672a\u8bc6\u522b"));
 

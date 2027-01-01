@@ -136,6 +136,12 @@ public final class RomLibrary {
         return e != null ? e : instance.local.get(gameId);
     }
 
+    /** Installed input/help follow the actual local content, independently of a newer channel row. */
+    public RomEntry runtimeEntry(String id) {
+        RomEntry installed = local.get(id);
+        return installed != null ? installed : entry(id);
+    }
+
     /** 全部市场 FC 条目 id（合并去重后），按清单顺序。 */
     public String[] ids() {
         return entries.keySet().toArray(new String[0]);
@@ -228,59 +234,19 @@ public final class RomLibrary {
      */
     private ParsedIndex parseIndex(String text) {
         if (text == null || text.trim().isEmpty()) return null;
-        ParsedIndex parsed = new ParsedIndex();
-        String nextRepo;
-        String nextBase;
-        String nextProxy;
-        Map<String, RomEntry> next = new LinkedHashMap<String, RomEntry>();
         try {
-            JSONObject root = new JSONObject(text);
-            nextRepo = root.optString("repo", "");
-            nextBase = root.optString("base", "");
-            nextProxy = root.optString("proxy", "");
-            /* 根级 input 块：通用输入声明（当前用 turbo 默认 / 核心连发键），随分发清单更新。 */
-            tv.wanban.sdk.InputSpec rootInput = null;
-            org.json.JSONObject inputObj = root.optJSONObject("input");
-            if (inputObj != null) {
-                java.util.List<String> inputWarnings = new java.util.ArrayList<String>();
-                try {
-                    Map<String, Object> rawInput = tv.wanban.service.market.MiniJson.parseObject(inputObj.toString());
-                    rootInput = tv.wanban.service.market.SourceIndex.buildInput(rawInput, inputWarnings, "");
-                } catch (Exception bad) {
-                    Log.w(TAG, "fc-rom input block ignored: " + bad.getMessage());
-                }
-                for (String warning : inputWarnings) Log.w(TAG, "fc-rom input: " + warning);
-            }
-            JSONArray items = root.optJSONArray("items");
-            if (items == null || root.optInt("version", 0) != 1) return null;
-            int total = items.length();
-            for (int i = 0; i < total; i++) {
-                JSONObject row = items.optJSONObject(i);
-                if (row == null || row.optString("id", "").trim().isEmpty()
-                        || row.optString("file", "").trim().isEmpty()
-                        || row.optString("name", "").trim().isEmpty()) continue;
-                /* v0.2.5.9: controls / remote 跟着 fc-rom.json 走，遥控器可玩只在人工确认过的条目上标。 */
-                boolean remote = row.optBoolean("remote", false);
-                RomEntry item = new RomEntry(row.optString("id", "rom" + i),
-                        row.optString("name", ""), row.optString("file", ""),
-                        row.optLong("size", 0), row.optString("type", ""), row.optInt("year", 0),
-                        row.optString("controls", ""), remote, rootInput);
-                /* C-01：身份就是清单 slug，重复 slug 只认第一条。 */
-                if (next.containsKey(item.slug)) continue;
-                next.put(item.slug, item);
-            }
-            if (total > 0 && next.isEmpty()) return null;
+            RomIndex index = RomIndex.parse(text);
+            for (String warning : index.warnings) Log.w(TAG, warning);
+            ParsedIndex parsed = new ParsedIndex();
+            parsed.repo = index.repo; parsed.base = index.base; parsed.proxy = index.proxy;
+            parsed.entries = index.entries;
+            parsed.metas = new ArrayList<GameMetadata>(index.entries.size());
+            for (RomEntry item : index.entries.values()) parsed.metas.add(metadata(item));
+            return parsed;
         } catch (Exception error) {
-            Log.e(TAG, "fc-rom.json rejected: " + error);
+            Log.w(TAG, "ROM index rejected; retaining previous catalog", error);
             return null;
         }
-        parsed.repo = nextRepo;
-        parsed.base = nextBase;
-        parsed.proxy = nextProxy;
-        parsed.entries = next;
-        parsed.metas = new ArrayList<GameMetadata>(next.size());
-        for (RomEntry item : next.values()) parsed.metas.add(metadata(item));
-        return parsed;
     }
 
     /** 主线程轻量提交单个源的结果：保存该源解析结果 → 重建合并目录 → 更新注册表。 */
@@ -326,10 +292,15 @@ public final class RomLibrary {
         GameRegistry registry = GameRegistry.get();
         Map<String, RomEntry> catalog = entries;
         for (RomEntry item : catalog.values()) {
-            registry.upsert(metadata(item), null);
+            RomEntry active = local.containsKey(item.slug) ? local.get(item.slug) : item;
+            GameMetadata metadata = metadata(active);
+            registry.upsert(metadata, RomIndex.runtimeInput(active, metadata));
         }
         for (RomEntry item : local.values()) {
-            if (!catalog.containsKey(item.slug)) registry.upsert(metadata(item), null);
+            if (!catalog.containsKey(item.slug)) {
+                GameMetadata metadata = metadata(item);
+                registry.upsert(metadata, RomIndex.runtimeInput(item, metadata));
+            }
         }
         List<GameMetadata> all = registry.all();
         for (GameMetadata meta : all) {
@@ -399,10 +370,11 @@ public final class RomLibrary {
             for (int i = 0; i < items.length(); i++) {
                 JSONObject row = items.optJSONObject(i);
                 if (row == null) continue;
-                RomEntry item = new RomEntry(row.optString("id", ""), row.optString("name", ""),
-                        row.optString("file", ""), row.optLong("size", 0), row.optString("type", ""),
-                        row.optInt("year", 0), row.optString("controls", ""),
-                        row.optBoolean("remote", false), null);
+                RomEntry item;
+                try {
+                    item = RomIndex.readEntry(tv.wanban.service.market.MiniJson.parseObject(row.toString()),
+                            root.optInt("formatVersion", 1), null, new ArrayList<>());
+                } catch (Exception bad) { Log.w(TAG, "ignoring invalid local ROM record", bad); continue; }
                 if (item.slug.isEmpty() || item.file == null || item.file.isEmpty()) continue;
                 File target = RomStore.target(dir, item.file);
                 if (!RomStore.ready(target, item.bytes)) continue;
@@ -421,22 +393,12 @@ public final class RomLibrary {
 
     private void persistInstalled() {
         try {
-            StringBuilder sb = new StringBuilder("{\"items\":[");
-            boolean first = true;
-            for (RomEntry it : local.values()) {
-                if (!first) sb.append(',');
-                first = false;
-                sb.append("{\"id\":\"").append(json(it.slug))
-                        .append("\",\"name\":\"").append(json(it.name))
-                        .append("\",\"file\":\"").append(json(it.file))
-                        .append("\",\"size\":").append(it.bytes)
-                        .append(",\"type\":\"").append(json(it.type))
-                        .append("\",\"year\":").append(it.year)
-                        .append(",\"controls\":\"").append(json(it.controls))
-                        .append("\",\"remote\":").append(it.remote).append('}');
-            }
-            sb.append("]}");
-            writeText(installedFile, sb.toString());
+            java.util.Map<String, Object> snapshot = new LinkedHashMap<>();
+            snapshot.put("formatVersion", 3);
+            java.util.List<Object> rows = new ArrayList<>();
+            for (RomEntry item : local.values()) rows.add(RomIndex.snapshot(item));
+            snapshot.put("items", rows);
+            writeText(installedFile, tv.wanban.service.market.MiniJson.stringify(snapshot));
         } catch (Exception error) {
             Log.w(TAG, "installed rom persist failed: " + error);
         }
@@ -631,7 +593,7 @@ public final class RomLibrary {
         String fallback = item.url(repo, base, proxy, !accelerator);
         synchronized (item) { item.probed = false; }
         item.readyCheckAt = 0L;
-        downloader.start(gameId, primary, fallback, out, item.bytes, watch);
+        downloader.start(gameId, primary, fallback, out, item.bytes, item.sha256, watch);
         refresh();
     }
 

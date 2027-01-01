@@ -254,7 +254,7 @@ public class HallFocusFeedbackTest {
         String[] expected = {
                 "返回大厅·保留", "重新开始", "",
                 "音效", "继续", "返回大厅",
-                "手机手柄", "虚拟按键", ""
+                "游戏手柄", "虚拟按键", ""
         };
         assertEquals(expected.length, PauseDialog.layout().length);
         for (int i = 0; i < expected.length; i++) {
@@ -263,8 +263,8 @@ public class HallFocusFeedbackTest {
         assertTrue("宿主操作在继续左侧", PauseDialog.centerX(0) < PauseDialog.centerX(4));
         assertTrue("重新开始在应用区", PauseDialog.centerX(1) > PauseDialog.centerX(4));
         assertTrue("没有内容的槽位不占空间", Float.isNaN(PauseDialog.centerX(2)));
-        float rowStep1 = PauseDialog.centerY(3) - PauseDialog.centerY(0);
-        float rowStep2 = PauseDialog.centerY(6) - PauseDialog.centerY(3);
+        float rowStep1 = PauseDialog.centerY(4) - PauseDialog.centerY(5);
+        float rowStep2 = PauseDialog.centerY(6) - PauseDialog.centerY(4);
         assertEquals("九宫格三行等距", rowStep1, rowStep2, 0.01f);
         assertEquals(6, PauseDialog.cellAt(2, 0));
         assertEquals(-1, PauseDialog.cellAt(0, 2));

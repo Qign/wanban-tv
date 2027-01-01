@@ -193,6 +193,44 @@ public final class MiniJson {
         return new ParseException(message + " at offset " + pos);
     }
 
+    /** Serialize JSON values for offline snapshots, preserving structured input declarations. */
+    public static String stringify(Object value) {
+        if (value == null) return "null";
+        if (value instanceof String) {
+            StringBuilder out = new StringBuilder("\"");
+            for (char ch : ((String) value).toCharArray()) {
+                switch (ch) {
+                    case '"': out.append("\\\""); break;
+                    case '\\': out.append("\\\\"); break;
+                    case '\n': out.append("\\n"); break;
+                    case '\r': out.append("\\r"); break;
+                    case '\t': out.append("\\t"); break;
+                    default:
+                        if (ch < 32) out.append(String.format(java.util.Locale.US, "\\u%04x", (int) ch));
+                        else out.append(ch);
+                }
+            }
+            return out.append('"').toString();
+        }
+        if (value instanceof Boolean || value instanceof Number) return value.toString();
+        StringBuilder out = new StringBuilder(value instanceof Map ? "{" : "[");
+        boolean first = true;
+        if (value instanceof Map) {
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) value).entrySet()) {
+                if (!first) out.append(','); first = false;
+                out.append(stringify(e.getKey().toString())).append(':').append(stringify(e.getValue()));
+            }
+            return out.append('}').toString();
+        }
+        if (value instanceof Iterable) {
+            for (Object item : (Iterable<?>) value) {
+                if (!first) out.append(','); first = false; out.append(stringify(item));
+            }
+            return out.append(']').toString();
+        }
+        throw new IllegalArgumentException("Not a JSON value");
+    }
+
     /* ---------------- typed helpers used by manifest readers ---------------- */
 
     public static String str(Map<String, Object> map, String key, String fallback) {

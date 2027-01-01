@@ -32,6 +32,7 @@ public class PlatformPauseTest {
     @Test public void emptyAndDisabledMusicStillHaveAnExplicitPlayEntry(){
         PauseDialog dialog=new PauseDialog();dialog.open();
         dialog.setMusic(new MusicQueue.MusicSnapshot(MusicQueue.State.IDLE,"",false,false,false,false,false,""));
+        dialog.move(0,1);assertEquals(PauseDialog.CELL_PHONE_PAD,dialog.selected());
         dialog.move(0,1);assertTrue(dialog.musicBarFocused());
         assertEquals(PauseDialog.RESULT_MUSIC_TOGGLE,dialog.activate());
         assertFalse(dialog.musicBar().actionEnabled(MusicBar.ACTION_PREV));

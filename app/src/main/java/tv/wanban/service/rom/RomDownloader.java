@@ -58,6 +58,11 @@ final class RomDownloader {
     /** Starts {@code gameId}; a second call while it is in flight is ignored. */
     void start(final String gameId, final String primary, final String fallback, final File target,
                final long expected, final Watch watch) {
+        start(gameId, primary, fallback, target, expected, "", watch);
+    }
+
+    void start(final String gameId, final String primary, final String fallback, final File target,
+               final long expected, final String expectedHash, final Watch watch) {
         if (running.contains(gameId)) return;
         running.add(gameId);
         cancelled.remove(gameId);
@@ -74,7 +79,7 @@ final class RomDownloader {
                         if (attempt > 0 && url.equals(primary)) break;
                         if (cancelled.contains(gameId)) { error = "已取消"; break; }
                         try {
-                            transfer(gameId, url, target, expected);
+                            transfer(gameId, url, target, expected, expectedHash);
                             ok = true;
                         } catch (IOException failure) {
                             error = failure.getMessage() == null
@@ -96,7 +101,7 @@ final class RomDownloader {
         });
     }
 
-    private void transfer(String gameId, String url, File target, long expected) throws IOException {
+    private void transfer(String gameId, String url, File target, long expected, String expectedHash) throws IOException {
         File dir = target.getParentFile();
         if (dir != null && !dir.exists()) dir.mkdirs();
         File part = RomStore.part(target);
@@ -133,6 +138,7 @@ final class RomDownloader {
             out.close();
             out = null;
             if (done < MIN_BYTES) throw new IOException("文件过小 " + done + "B");
+            if (!RomStore.verified(part, expected, expectedHash)) throw new IOException("文件大小或校验值不符");
             if (target.exists() && !target.delete()) throw new IOException("目标文件被占用");
             if (!part.renameTo(target)) throw new IOException("落盘失败");
             percent.put(gameId, 100);
@@ -140,7 +146,7 @@ final class RomDownloader {
             if (out != null) try { out.close(); } catch (IOException ignored) { }
             if (in != null) try { in.close(); } catch (IOException ignored) { }
             if (connection != null) connection.disconnect();
-            if (part.exists() && !target.exists()) part.delete();
+            if (part.exists()) part.delete();
         }
     }
 }

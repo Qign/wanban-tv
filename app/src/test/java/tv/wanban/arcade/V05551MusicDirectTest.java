@@ -182,7 +182,7 @@ public class V05551MusicDirectTest {
         assertEquals(PauseDialog.RESULT_MUSIC_FAV, dialog.activate());
         dialog.leaveMusicBar();
         assertFalse(dialog.musicBarFocused());
-        assertEquals("上移回继续", PauseDialog.CELL_CONTINUE, dialog.selected());
+        assertEquals("上移回游戏手柄", PauseDialog.CELL_PHONE_PAD, dialog.selected());
         assertTrue(dialog.enterMusicBar());
         dialog.select(PauseDialog.MUSIC_BASE + MusicBar.ACTION_STOP);
         assertEquals("v0.5.5.5 停止键", PauseDialog.RESULT_MUSIC_STOP, dialog.activate());

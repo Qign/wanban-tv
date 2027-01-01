@@ -8,7 +8,7 @@ import java.util.Locale;
  *
  * <p>取值口径：
  * <ul>
- *   <li>{@code fc-rom} / {@code EMU} → FC 经典</li>
+ *   <li>已知 FC/NES → FC 经典；未知 EMU 只标模拟器游戏，具体平台由内容元数据提供</li>
  *   <li>内置离线 H5 → H5</li>
  *   <li>在线网页应用（{@code WEB} / {@code kind=web}）→ Web</li>
  *   <li>{@code DEX} + {@code type=game} → 小游戏；{@code DEX} + {@code type=app} → 小应用</li>
@@ -34,7 +34,8 @@ public final class DetailTypeLabel {
         String mk = metaKind == null ? "" : metaKind.trim().toLowerCase(Locale.US);
         String ik = itemKind == null ? "" : itemKind.trim().toUpperCase(Locale.US);
         String it = itemType == null ? "" : itemType.trim().toLowerCase(Locale.US);
-        if ("fc".equals(mk) || "nes".equals(mk) || "EMU".equals(ik)) return FC;
+        if ("fc".equals(mk) || "nes".equals(mk)) return FC;
+        if ("EMU".equals(ik)) return "模拟器游戏";
         if (offlineWeb) return H5;
         if ("WEB".equals(ik) || "web".equals(mk)) return WEB;
         if ("DEX".equals(ik) || "app".equals(mk)) return "game".equals(it) ? MINI_GAME : MINI_APP;

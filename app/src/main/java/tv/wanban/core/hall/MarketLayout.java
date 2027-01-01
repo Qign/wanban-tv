@@ -29,7 +29,7 @@ public final class MarketLayout {
             "动作", "射击", "解谜", "竞速", "角色扮演", "动作角色扮演", "格斗", "体育", "棋牌",
     };
     /** 未知 type 归入的兜底分类（排最后）。 */
-    public static final String OTHER = "其他";
+    public static final String OTHER = "未分类";
 
     public static final String SECTION_APP = "应用";
     public static final String SECTION_GAME = "游戏";
@@ -113,6 +113,10 @@ public final class MarketLayout {
     /** FC type → 中文分类名；不是已知分类（app / game / 空 / 未知）返回 null。 */
     public static String categoryLabel(String type) {
         if (type == null) return null;
+        String label = tv.wanban.service.market.ContentInfo.categoryLabel("game", type);
+        if (!"未分类".equals(label)) return label;
+        label = tv.wanban.service.market.ContentInfo.categoryLabel("app", type);
+        if (!"未分类".equals(label)) return label;
         String t = type.trim().toUpperCase(java.util.Locale.US);
         for (int i = 0; i < CATEGORY_TYPES.length; i++) {
             if (CATEGORY_TYPES[i].equals(t)) return CATEGORY_LABELS[i];
@@ -201,15 +205,18 @@ public final class MarketLayout {
         List<String> titles = new ArrayList<String>();
         List<Integer> counts = new ArrayList<Integer>();
         List<Entry> others = new ArrayList<Entry>();
-        for (int c = 0; c < CATEGORY_TYPES.length; c++) {
+        java.util.LinkedHashSet<String> categories = new java.util.LinkedHashSet<>();
+        java.util.Collections.addAll(categories, tv.wanban.service.market.ContentInfo.GAME_CATEGORIES);
+        java.util.Collections.addAll(categories, tv.wanban.service.market.ContentInfo.APP_CATEGORIES);
+        for (String category : categories) {
             List<Entry> bucket = new ArrayList<Entry>();
             for (Entry e : entries) {
                 if (e == null || e.id.isEmpty()) continue;
-                String t = e.type.trim().toUpperCase(java.util.Locale.US);
-                if (CATEGORY_TYPES[c].equals(t)) bucket.add(e);
+                String legacy = tv.wanban.service.market.ContentInfo.legacyCategory(e.type);
+                if (category.equals(legacy.isEmpty() ? e.type : legacy)) bucket.add(e);
             }
             if (bucket.isEmpty()) continue;
-            titles.add(CATEGORY_LABELS[c]);
+            titles.add(categoryLabel(category));
             counts.add(bucket.size());
             for (Entry e : bucket) ids.add(e.id);
         }

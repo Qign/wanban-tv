@@ -13,6 +13,8 @@ public final class PauseDialog {
     public static final int PAGE_PREV = 14, PAGE_NEXT = 15, APP_BASE = 16;
     public static final int RESULT_NONE = 0, RESULT_CONTINUE = 1, RESULT_RESTART = 2, RESULT_EXIT_KEEP = 3, RESULT_EXIT_FRESH = 4, RESULT_TOGGLE_SOUND = 5, RESULT_TOGGLE_PAD = 6, RESULT_OPEN_PHONE_PAD = 8, RESULT_MUSIC_PREV = 10, RESULT_MUSIC_FAV = 11, RESULT_MUSIC_TOGGLE = 12, RESULT_MUSIC_NEXT = 13, RESULT_MUSIC_STOP = 14, RESULT_APP_BASE = 100;
     static final int EMPTY = -1;
+    public static final int HOST_HELP = 2, RESULT_HELP = 96;
+    private boolean resumeSupported, helpAvailable;
     public static final String TITLE = "游戏已暂停", PLACEHOLDER_LABEL = "", FOOT_HINT = "方向键 选择 · 确认 · 返回继续游戏";
     private static final float MUSIC_X = (1280f - UiTokens.fromBoard(MusicBar.BAR_W_B)) / 2f, MUSIC_Y = 558f;
     private final MusicBar musicBar = new MusicBar();
@@ -101,7 +103,7 @@ public final class PauseDialog {
         return true;
     }
     public void leaveMusicBar() {
-        selected = CELL_CONTINUE;
+        selected = CELL_PHONE_PAD;
     }
     public void setMusicButtonFocus(int index) {
         select(MUSIC_BASE + index);
@@ -129,6 +131,8 @@ public final class PauseDialog {
     void setKeyDebug(boolean on) {
     }
     public boolean isEmpty(int cell) {
+        if (cell == HOST_HELP) return !helpAvailable;
+        if (cell == CELL_SAVE_EXIT) return !resumeSupported;
         if (cell >= APP_BASE) return cell - APP_BASE >= actions.length;
         switch (cell) {
             case CELL_SAVE_EXIT : case CELL_RESTART : case CELL_SOUND : case CELL_CONTINUE : case CELL_FRESH_EXIT : case CELL_PHONE_PAD : return false;
@@ -137,6 +141,7 @@ public final class PauseDialog {
         }
     }
     public boolean cellEnabled(int cell) {
+        if (cell == HOST_HELP) return helpAvailable && page == 0;
         if (cell >= MUSIC_BASE && cell < MUSIC_BASE + MusicBar.ACTION_COUNT) return musicBar.actionEnabled(cell - MUSIC_BASE);
         if (cell == PAGE_PREV) return page > 0;
         if (cell == PAGE_NEXT) return page + 1 < pages();
@@ -144,6 +149,7 @@ public final class PauseDialog {
         return cell < APP_BASE || actions[cell - APP_BASE].enabled;
     }
     private boolean shown(int cell) {
+        if (cell == HOST_HELP) return helpAvailable && page == 0;
         if (cell == PAGE_PREV || cell == PAGE_NEXT) return cellEnabled(cell);
         if (cell == CELL_RESTART) return page == 0;
         if (cell >= APP_BASE) {
@@ -160,7 +166,7 @@ public final class PauseDialog {
             case CELL_SOUND : return "音效";
             case CELL_CONTINUE : return "继续";
             case CELL_FRESH_EXIT : return "返回大厅";
-            case CELL_PHONE_PAD : return "手机手柄";
+            case CELL_PHONE_PAD : return "游戏手柄";
             case CELL_PAD : return "虚拟按键";
             default : return "";
         }
@@ -176,6 +182,7 @@ public final class PauseDialog {
         return row >= 0 && row < 3 && col >= 0 && col < 3 && !label(id).isEmpty() ? id : -1;
     }
     public String labelOf(int cell) {
+        if (cell == HOST_HELP) return "操作说明";
         if (cell == CELL_SOUND) return "音效 " + (sound ? "开" : "关");
         if (cell == CELL_PAD) return "虚拟按键 " + (padOn ? "开" : "关");
         if (cell == PAGE_PREV) return "上一页";
@@ -215,6 +222,7 @@ public final class PauseDialog {
     }
     public int activate() {
         if (!cellEnabled(selected)) return RESULT_NONE;
+        if (selected == HOST_HELP) return RESULT_HELP;
         if (musicBarFocused()) return RESULT_MUSIC_PREV + selected - MUSIC_BASE;
         if (selected == PAGE_PREV || selected == PAGE_NEXT) {
             page += selected == PAGE_NEXT ? 1 : -1;
@@ -238,23 +246,21 @@ public final class PauseDialog {
         return center - width / 2;
     }
     private static float baseLeft(int cell) {
-        if (cell == CELL_CONTINUE) return 424;
         if (cell == CELL_RESTART) return 620;
-        return cell == CELL_FRESH_EXIT || cell == CELL_PAD ? 234 : 70;
+        return cell == CELL_FRESH_EXIT || cell == CELL_CONTINUE || cell == CELL_PHONE_PAD ? 266 : 70;
     }
     private static float baseTop(int cell) {
         switch (cell) {
-            case CELL_SAVE_EXIT : case CELL_FRESH_EXIT : case CELL_RESTART : return 146;
-            case CELL_CONTINUE : return 256;
-            case CELL_SOUND : case CELL_PAD : return 260;
-            default : return 374;
+            case CELL_SOUND : case CELL_FRESH_EXIT : case CELL_RESTART : return 146;
+            case CELL_SAVE_EXIT : case CELL_CONTINUE : return 256;
+            default : return 366;
         }
     }
     public static float centerX(int cell) {
-        return label(cell).isEmpty() ? Float.NaN : baseLeft(cell) + (cell == CELL_RESTART ? 70 : 76);
+        return label(cell).isEmpty() ? Float.NaN : baseLeft(cell) + (cell == CELL_RESTART ? 70 : 256f / 3f);
     }
     public static float centerY(int cell) {
-        return label(cell).isEmpty() ? Float.NaN : baseTop(cell) + (cell == CELL_CONTINUE ? 88 : 47);
+        return label(cell).isEmpty() ? Float.NaN : baseTop(cell) + (cell == CELL_RESTART ? 39 : 100f / 3f);
     }
     private boolean isMusic(int cell) {
         return cell >= MUSIC_BASE && cell < MUSIC_BASE + MusicBar.ACTION_COUNT;
@@ -268,19 +274,23 @@ public final class PauseDialog {
     private float width(int cell) {
         if (isMusic(cell)) return UiTokens.fromBoard(64);
         if (cell == PAGE_PREV || cell == PAGE_NEXT) return 140;
-        return isApp(cell) ? (590 - (columns -1) * 10f) / columns : 152;
+        if (cell == HOST_HELP) return 170;
+        return isApp(cell) ? (590 - (columns -1) * 10f) / columns : 512f / 3f;
     }
     private float height(int cell) {
+        if (cell == HOST_HELP) return 34;
         if (isMusic(cell)) return UiTokens.fromBoard(64);
         if (cell == PAGE_PREV || cell == PAGE_NEXT) return 34;
-        return isApp(cell) ? 78 : cell == CELL_CONTINUE ? 176 : 94;
+        return isApp(cell) && cell != HOST_HELP ? 78 : 200f / 3f;
     }
     private float left(int cell) {
+        if (cell == HOST_HELP) return 620;
         if (isMusic(cell)) return MUSIC_X + UiTokens.fromBoard(248 + (cell - MUSIC_BASE) * 72);
         if (cell == PAGE_PREV || cell == PAGE_NEXT) return cell == PAGE_PREV ? 920 : 1070;
         return isApp(cell) ? 620 + (slot(cell) % columns) * (width(cell) + 10) : baseLeft(cell);
     }
     private float top(int cell) {
+        if (cell == HOST_HELP) return 506;
         if (isMusic(cell)) return MUSIC_Y + UiTokens.fromBoard(16);
         if (cell == PAGE_PREV || cell == PAGE_NEXT) return 518;
         return isApp(cell) ? 146 + (slot(cell) / columns) * 88 : baseTop(cell);
@@ -295,6 +305,8 @@ public final class PauseDialog {
         return top(cell) + height(cell) / 2;
     }
     public int itemAt(float x, float y) {
+        if (shown(HOST_HELP) && x >= left(HOST_HELP) && x <= left(HOST_HELP) + width(HOST_HELP)
+                && y >= top(HOST_HELP) && y <= top(HOST_HELP) + height(HOST_HELP)) return HOST_HELP;
         for (int cell = 0; cell < count(); cell++) if (shown(cell) && cellEnabled(cell)) {
             if (x >= left(cell) && x <= left(cell) + width(cell) && y >= top(cell) && y <= top(cell) + height(cell)) return cell;
         }
@@ -310,37 +322,39 @@ public final class PauseDialog {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(UiTokens.alpha(UiTokens.Colors.OVERLAY_SCRIM, 45));
         c.drawRect(0, 0, 1280, 720, paint);
-        paint.setColor(UiTokens.alpha(UiTokens.Colors.BG_SURFACE, 85));
-        c.drawRoundRect(40, 52, 1240, 652, 18, 18, paint);
-        text(c, TITLE, 70, 94, 28, UiTokens.Colors.TEXT_PRIMARY, false);
         text(c, clockText, 1150, 94, 26, UiTokens.Colors.TEXT_PRIMARY, false);
-        text(c, "宿主", 70, 130, 20, UiTokens.Colors.TEXT_MUTED, false);
-        text(c, "应用", 620, 130, 20, UiTokens.Colors.TEXT_MUTED, false);
         if (pages() > 1) text(c, (page + 1) + " / " + pages() + " 页", 1100, 130, 20, UiTokens.Colors.TEXT_MUTED, false);
         for (int cell = 0; cell < count(); cell++) {
             if (!shown(cell) || (cell >= MUSIC_BASE && cell < MUSIC_BASE + MusicBar.ACTION_COUNT)) continue;
             bounds(cell, rect);
             boolean focus = selected == cell, primary = cell == CELL_CONTINUE, enabled = cellEnabled(cell);
-            paint.setColor(primary ? UiTokens.Colors.BRAND_PRIMARY : focus ? UiTokens.Colors.BG_FOCUS : UiTokens.Colors.BG_ELEVATED);
+            paint.setColor(primary ? 0xFFEBF0F7 : focus ? UiTokens.Colors.BG_FOCUS : UiTokens.Colors.BG_ELEVATED);
             c.drawRoundRect(rect, 12, 12, paint);
             if (focus) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(2.5f);
-                paint.setColor(primary ? UiTokens.Colors.TEXT_PRIMARY : UiTokens.Colors.BRAND_PRIMARY);
-                c.drawRoundRect(rect, 12, 12, paint);
+                paint.setColor(UiTokens.Colors.TEXT_PRIMARY);
+                c.drawRoundRect(rect.left - 4, rect.top - 4, rect.right + 4, rect.bottom + 4, 16, 16, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
             int color = !enabled ? UiTokens.Colors.TEXT_DISABLED : primary ? UiTokens.Colors.BG_BASE : UiTokens.Colors.TEXT_PRIMARY;
             float cx = rect.centerX(), cy = rect.centerY();
+            if (!isApp(cell) && cell != HOST_HELP && cell != PAGE_PREV && cell != PAGE_NEXT) {
+                drawHostIcon(c, cell, rect.left + 23, cy, color);
+                paint.setTypeface(Typeface.create("sans-serif", primary ? Typeface.BOLD : Typeface.NORMAL));
+                paint.setTextSize(18); paint.setColor(color); paint.setTextAlign(Paint.Align.LEFT);
+                c.drawText(labelOf(cell), rect.left + 45, cy + 6, paint);
+                continue;
+            }
             if (primary) {
                 paint.setColor(color);
                 icon.reset();
-                icon.moveTo(cx -13, cy -37);
-                icon.lineTo(cx + 18, cy -18);
-                icon.lineTo(cx -13, cy + 1);
+                icon.moveTo(rect.left + 23, cy -9);
+                icon.lineTo(rect.left + 36, cy);
+                icon.lineTo(rect.left + 23, cy + 9);
                 icon.close();
                 c.drawPath(icon, paint);
-                cy += 30;
+                cx += 10;
             }
             paint.setTextSize(22);
             String label = labelOf(cell);
@@ -357,7 +371,36 @@ public final class PauseDialog {
             } else text(c, label, cx, cy + 8, 22, color, true);
         }
         musicBar.draw(c, MUSIC_X, MUSIC_Y, musicBarFocused() ? selected - MUSIC_BASE : -1);
-        text(c, FOOT_HINT, 640, 690, 20, UiTokens.Colors.TEXT_SECONDARY, true);
+    }
+
+    public void setResumeSupported(boolean supported) {
+        resumeSupported = supported;
+        if (!cellEnabled(selected)) selected = CELL_CONTINUE;
+    }
+    public void setHelpAvailable(boolean available) { helpAvailable = available; }
+
+    private void drawHostIcon(Canvas c, int cell, float x, float y, int color) {
+        paint.setColor(color); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.6f);
+        icon.reset();
+        if (cell == CELL_CONTINUE) {
+            paint.setStyle(Paint.Style.FILL);
+            icon.moveTo(x - 4, y - 7); icon.lineTo(x + 7, y); icon.lineTo(x - 4, y + 7); icon.close();
+        } else if (cell == CELL_FRESH_EXIT) {
+            icon.moveTo(x - 8, y); icon.lineTo(x, y - 8); icon.lineTo(x + 8, y);
+            icon.moveTo(x - 5, y - 2); icon.lineTo(x - 5, y + 8); icon.lineTo(x + 5, y + 8); icon.lineTo(x + 5, y - 2);
+        } else if (cell == CELL_SAVE_EXIT) {
+            c.drawRoundRect(x - 8, y - 8, x + 8, y + 8, 1, 1, paint);
+            c.drawRect(x - 4, y - 8, x + 4, y - 1, paint); c.drawRect(x - 5, y + 2, x + 5, y + 8, paint);
+        } else if (cell == CELL_SOUND) {
+            icon.moveTo(x - 8, y - 3); icon.lineTo(x - 4, y - 3); icon.lineTo(x + 1, y - 7);
+            icon.lineTo(x + 1, y + 7); icon.lineTo(x - 4, y + 3); icon.lineTo(x - 8, y + 3); icon.close();
+            icon.moveTo(x + 4, y - 5); icon.lineTo(x + 7, y); icon.lineTo(x + 4, y + 5);
+        } else {
+            c.drawRoundRect(x - 9, y - 6, x + 9, y + 6, 4, 4, paint);
+            c.drawLine(x - 6, y, x, y, paint); c.drawLine(x - 3, y - 3, x - 3, y + 3, paint);
+            c.drawCircle(x + 4, y, 1, paint);
+        }
+        c.drawPath(icon, paint); paint.setStyle(Paint.Style.FILL);
     }
     private void text(Canvas c, String text, float x, float y, float size, int color, boolean centered) {
         paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));

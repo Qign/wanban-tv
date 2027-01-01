@@ -105,7 +105,7 @@ public class V220ChangesTest {
         entries.add(e("fc.mario", "ACT", false));
         entries.add(e("fc.unknown", "ZZZ", false));
         MarketLayout.Plan plan = MarketLayout.buildSingle(entries, "FC 经典", null, 0);
-        assertEquals("动作:2,射击:1,其他:1", MarketLayout.describe(plan));
+        assertEquals("动作:2,射击:1,未分类:1", MarketLayout.describe(plan));
         assertEquals("动作", MarketLayout.categoryLabel("ACT"));
         assertEquals("动作角色扮演", MarketLayout.categoryLabel("ARPG"));
         assertEquals("棋牌", MarketLayout.categoryLabel("TAB"));

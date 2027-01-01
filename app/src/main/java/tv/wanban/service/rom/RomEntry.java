@@ -17,6 +17,8 @@ public final class RomEntry {
     final int year;
     /** v0.2.5.9: 精选 ROM 的操作说明，取自 index.json 的 controls；没写就是空串。 */
     public final String controls;
+    public final tv.wanban.service.market.ContentInfo content;
+    public final String inputJson, sha256;
     /** v0.2.5.9: 人工确认过「方向键 + A 就能通关」的才为 true（index.json 的 remote）。 */
     public final boolean remote;
     /** fc-rom.json 根级 input 声明（turbo 等通用输入约定）；没写为 null。 */
@@ -45,6 +47,14 @@ public final class RomEntry {
 
     public RomEntry(String slug, String name, String file, long bytes, String type, int year,
              String controls, boolean remote, tv.wanban.sdk.InputSpec input) {
+        this(slug, name, file, bytes, type, year, controls, remote, input,
+                legacyInfo(type, controls), "", "");
+    }
+
+    public RomEntry(String slug, String name, String file, long bytes, String type, int year,
+             String controls, boolean remote, tv.wanban.sdk.InputSpec input,
+             tv.wanban.service.market.ContentInfo content, String inputJson, String sha256) {
+        this.content = content; this.inputJson = inputJson; this.sha256 = sha256;
         this.input = input;
         this.slug = slug == null || slug.isEmpty() ? "rom" : slug;
         this.name = name == null || name.isEmpty() ? this.slug : name;
@@ -56,13 +66,21 @@ public final class RomEntry {
         this.remote = remote;
     }
 
+    private static tv.wanban.service.market.ContentInfo legacyInfo(String type, String controls) {
+        java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+        row.put("type", "game"); row.put("kind", "EMU"); row.put("platform", "nes");
+        row.put("category", tv.wanban.service.market.ContentInfo.legacyCategory(type));
+        row.put("instructions", controls);
+        return new tv.wanban.service.market.ContentInfo(row, null);
+    }
+
     /** 条目分类（fc-rom.json 的 type，如 ACT / STG）；v2 市场按它中文映射分节（§14.10）。 */
     public String type() { return type; }
 
     /** "ACT · 1988" — type + year, the part that needs no file at all. */
     public String label() {
         StringBuilder out = new StringBuilder();
-        if (!type.isEmpty()) out.append(type);
+        if (!content.category.isEmpty()) out.append(content.categoryLabel());
         if (year > 0) {
             if (out.length() > 0) out.append(" · ");
             out.append(year);

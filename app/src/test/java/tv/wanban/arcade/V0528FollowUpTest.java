@@ -18,7 +18,7 @@ public class V0528FollowUpTest {
     @Test public void detailTypeLabelFollowsCarrierTaxonomy() {
         assertEquals("FC 经典", DetailTypeLabel.of("fc", "", "", false));
         assertEquals("FC 经典", DetailTypeLabel.of("nes", "", "", false));
-        assertEquals("FC 经典", DetailTypeLabel.of("game", "EMU", "", false));
+        assertEquals("模拟器游戏", DetailTypeLabel.of("game", "EMU", "", false));
         assertEquals("H5", DetailTypeLabel.of("web", "", "", true));
         assertEquals("Web", DetailTypeLabel.of("web", "", "", false));
         assertEquals("Web", DetailTypeLabel.of("game", "WEB", "game", false));

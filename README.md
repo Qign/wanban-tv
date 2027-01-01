@@ -2,17 +2,19 @@
 
 面向安卓电视的轻量单人小游戏大厅：纯 Java 自绘界面、无游戏引擎，内容以「网页应用 + 游戏市场」分发。
 
-> 最新测试包 **v0.5.5.15**（versionCode 93，Beta）；正式版 **v0.5.5**（versionCode 78）。大版本沿革见文末「版本沿革」。
+> 最新测试包 **v0.5.5.16**（versionCode 94，Beta）；正式版 **v0.5.5**（versionCode 78）。大版本沿革见文末「版本沿革」。
 
 ## 本版测试包
 
-**v0.5.5.15 / versionCode 93（Beta 修复包）**：修复 92 版旧 DEX 分包因新增输入回调而抛出 AbstractMethodError、打开后退回大厅的问题；宿主加载时识别具体回调实现，旧包回退原按键入口，新包保留完整输入事件和复位回调，无需重发小应用。“我的”“市场”列表绘制到底部屏幕边缘，移除旧的 640/720 高度硬裁切。580 项单元测试通过，Debug/Release 构建及 Lint 通过。[修复与真机回归](docs/input-compat-0.5.5.15.md)
+**v0.5.5.16 / versionCode 94（Beta 测试包）**：暂停面板按确认布局调整，返回大厅直接执行，重新开始保留确认；仅支持恢复当前会话的内容显示“返回大厅·保留”。宿主区分简介、操作说明和版本说明，提供可滚动全文阅读；兼容 FC v3 与旧 v1 清单，分类与标签分开处理。覆盖安装保留进度、分数、收藏及设置。598 项单元测试通过，Debug/Release 构建及 Lint 通过；本包待电视验收。[本版改动与验收说明](docs/content-metadata-0.5.5.16.md)
+
+上一 Beta 0.5.5.15 修复旧 DEX 分包输入回调兼容及大厅底部裁切，见[修复与真机回归](docs/input-compat-0.5.5.15.md)。
 
 上一 Beta 0.5.5.14 合并 P1～P4 设备绑定、设备信息、后台任务/定时器公共接口，Debug 内置平台能力验收 0.1.0；详见[联合测试说明](docs/platform-test-0.5.5.14.md)。
 
 ## 当前形态
 
-0.5.5.13 / 91：暂停面板支持 DEX 小应用自定义操作、分页与列数配置，重新开始和不保留进度返回大厅增加确认；DEX 新增异步网络、应用独立文件和宿主弹窗接口，见 [宿主平台基础](docs/platform-capabilities.md)。暂停时保留 DEX 画面，音乐空队列可直接按播放开始。沿用上一版常驻音乐入口及独立更新目录，见 [大厅音乐](docs/music.md)。本轮界面、遥控器体验及真实网络播放仍待设备实测。
+暂停面板支持 DEX 小应用自定义操作、分页与列数配置；0.5.5.16 起返回大厅直接执行，重新开始保留确认。DEX 提供异步网络、应用独立文件和宿主弹窗接口，见 [宿主平台基础](docs/platform-capabilities.md)。暂停时保留 DEX 画面，音乐空队列可直接按播放开始。沿用常驻音乐入口及独立更新目录，见 [大厅音乐](docs/music.md)。用户已确认既有音乐与暂停能力，本包新增布局及说明阅读流程待电视验收。
 
 - **平台**：Android TV / Leanback，横屏全屏；仅 `arm64-v8a`（minSdk 23，targetSdk 28，compileSdk 35）
 - **主包内容**（v0.5.1 起）：1 款离线 H5（节奏接物 · TV）+ 游戏市场（在线渠道清单），不再内置在线网页应用与 Java 小游戏
@@ -42,7 +44,7 @@
 
 - Java 17，纯自绘 Canvas UI；外部依赖仅 `junit:junit:4.13.2`（test）与 `androidx.webkit:webkit:1.11.0`（离线 H5）
 - AGP 8.7.3，Gradle Wrapper 9.7.1；`packaging.jniLibs.useLegacyPackaging = true`（核心 so 必须真实落盘）
-- 单测 380 项（42 个测试类，JVM 单测，`./gradlew testDebugUnitTest`）
+- 单测 598 项（JVM 单测，`./gradlew testDebugUnitTest`）
 
 ```
 app/src/main/java/tv/wanban/

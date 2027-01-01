@@ -63,6 +63,22 @@ public final class RomStore {
         return expected <= 0 || length == expected;
     }
 
+    /** Optional integrity checksum from a trusted v3 source, checked before replacing the file. */
+    public static boolean verified(File file, long size, String expectedHash) throws IOException {
+        if (!ready(file, size)) return false;
+        if (expectedHash == null || expectedHash.isEmpty()) return true;
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            try (InputStream in = new FileInputStream(file)) {
+                byte[] buffer = new byte[32768]; int count;
+                while ((count = in.read(buffer)) != -1) digest.update(buffer, 0, count);
+            }
+            StringBuilder actual = new StringBuilder();
+            for (byte value : digest.digest()) actual.append(String.format(Locale.US, "%02x", value & 255));
+            return expectedHash.equalsIgnoreCase(actual.toString());
+        } catch (java.security.NoSuchAlgorithmException unavailable) { throw new IOException(unavailable); }
+    }
+
     static NesHeader probe(File file) {
         if (file == null || !file.isFile()) return NesHeader.NONE;
         InputStream in = null;
