@@ -85,16 +85,8 @@ public final class NesGameModule implements GameModule {
     public static final long TAP_HOLD_MS = 120;
     /** v0.2.5.7（修法B）：摇杆死区，低于这个值的轴不算方向，避免手柄漂移让角色自己走。 */
     public static final float AXIS_DEAD = 0.15f;
-    /** 当前按住的瞬发键按下时刻，用来算还差多少毫秒才允许抬手。 */
-    private final java.util.HashMap<Integer, Long> tapDownAt = new java.util.HashMap<>();
-    /** 已经抬手但还没满最短保持的键，到点由 latchTapReleases 真正清位。 */
-    private final java.util.HashMap<Integer, Long> tapReleaseAt = new java.util.HashMap<>();
-
-    private int held;
-    /* v0.2.5.7（修法B）：手柄方向回到 Android 标准的“电平”语义——每帧读一次当前轴值，
-       位在就一直走，回中才清；不再有 260ms 续命 / 过期清位这套自定义逻辑。 */
-    private int axisHeld;
-    private int lastMask = -1;
+    private final NesInputState playerInput = new NesInputState();
+    private final int[] lastMasks = {-1, -1};
     private int frameCount;
     private long lastFrameAt;
     private int targetFps = 60;
@@ -102,7 +94,7 @@ public final class NesGameModule implements GameModule {
     public NesGameModule(Context context) {
         this.context = context.getApplicationContext();
         prefs = this.context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE);
-        sound = prefs.getBoolean("sound_on", false);
+        sound = tv.wanban.core.settings.AppSounds.enabled(prefs, 0);
         paint.setFilterBitmap(false);
         paint.setAntiAlias(false);
         paint.setDither(false);
@@ -232,7 +224,7 @@ public final class NesGameModule implements GameModule {
         message = null;
         frameCount = 0;
         lastFrameAt = 0;
-        lastMask = -1;
+        java.util.Arrays.fill(lastMasks, -1);
         stateFile = null;
         if (rom == null && external == null) {
             message = "未找到 ROM";
@@ -272,7 +264,7 @@ public final class NesGameModule implements GameModule {
         message = null;
         frameCount = 0;
         lastFrameAt = 0;
-        lastMask = -1;
+        java.util.Arrays.fill(lastMasks, -1);
         if (coreReady) {
             NesCore.reset();
             NesCore.destroy();
@@ -312,53 +304,17 @@ public final class NesGameModule implements GameModule {
         return action == BIT_START || action == BIT_SELECT;
     }
 
-    @Override public boolean onKeyDown(int action, long now) {
-        if (action == KEY_NONE || action == KEY_CANCEL) return false;
-        /* v0.2.5.2: 记录“实体按键现在按着谁”，固件长按方向键靠它判断该不该清位。 */
-        held |= action;
-        if (isTapKey(action)) {
-            tapReleaseAt.remove(action);
-            tapDownAt.put(action, now);
-        }
-        return true;
-    }
-
-    @Override public boolean onKeyUp(int action, long now) {
-        if (action == KEY_NONE || action == KEY_CANCEL) return false;
-        /*
-         * v0.2.5.5: 瞬发键抬手先挂起，够 120ms 才真正清位。
-         * 遥控器"短促一点"的菜单键因此至少能送出 7 帧 START，标题画面一定收得到。
-         */
-        if (isTapKey(action)) {
-            Long down = tapDownAt.remove(action);
-            long from = down == null ? now : down;
-            long due = from + TAP_HOLD_MS;
-            if (due > now) {
-                tapReleaseAt.put(action, due);
-                return true;
-            }
-            tapReleaseAt.remove(action);
-        }
-        held &= ~action;
-        return true;
-    }
-
-    /** v0.2.5.5: 到点的瞬发键在这里清位，由 draw 每帧拉一次。 */
-    private void latchTapReleases(long now) {
-        if (tapReleaseAt.isEmpty()) return;
-        java.util.Iterator<java.util.Map.Entry<Integer, Long>> it = tapReleaseAt.entrySet().iterator();
-        while (it.hasNext()) {
-            java.util.Map.Entry<Integer, Long> entry = it.next();
-            if (now < entry.getValue()) continue;
-            held &= ~entry.getKey();
-            it.remove();
-        }
-    }
+    @Override public boolean onKeyDown(int action, long now) { return onPlayerKeyDown(1, 0, action, now); }
+    @Override public boolean onKeyUp(int action, long now) { return onPlayerKeyUp(1, 0, action, now); }
+    public boolean onPlayerKeyDown(int player,int device,int action,long now) { return playerInput.down(player,device,action,now); }
+    public boolean onPlayerKeyUp(int player,int device,int action,long now) { return playerInput.up(player,device,action,now); }
+    public void releaseDevice(int device) { playerInput.releaseDevice(device); }
+    private void latchTapReleases(long now) { playerInput.tick(now); }
 
     @Override public void pause(long now) {
         paused = true;
         /* v0.2.5.7（修法B）：暂停时清掉摇杆电平，避免面板关掉后角色自己往前走。 */
-        axisHeld = 0;
+        releaseInputs();
         audio.pause();
         saveState();
     }
@@ -372,12 +328,9 @@ public final class NesGameModule implements GameModule {
     @Override public boolean isPaused() { return paused; }
 
     @Override public void releaseInputs() {
-        held = 0;
-        axisHeld = 0;
-        tapDownAt.clear();
-        tapReleaseAt.clear();
-        lastMask = -1;
-        if (running) NesCore.setButtons(0);
+        playerInput.clear();
+        java.util.Arrays.fill(lastMasks, -1);
+        if (running) { NesCore.setPlayerButtons(0,0); NesCore.setPlayerButtons(1,0); }
     }
 
     @Override public void setMovement(float x, float y) { /* NES uses the dpad only */ }
@@ -399,7 +352,7 @@ public final class NesGameModule implements GameModule {
         sound = on;
         try { NesCore.setAudioEnabled(on); } catch (Throwable ignored) { /* 核心未加载时只记状态 */ }
         audio.setEnabled(on);
-        if (prefs != null) prefs.edit().putBoolean("sound_on", on).apply();
+        if (prefs != null) tv.wanban.core.settings.AppSounds.set(prefs, 0, on);
     }
 
     boolean sound() { return sound; }
@@ -424,7 +377,7 @@ public final class NesGameModule implements GameModule {
      * 不做续命、不做过期，推住就一直是这个方向，回中立刻松开。
      */
     public void setAxes(int bits) {
-        axisHeld = bits & (BIT_UP | BIT_DOWN | BIT_LEFT | BIT_RIGHT);
+        setPlayerAxes(1, 0, bits);
     }
 
     /**
@@ -445,7 +398,8 @@ public final class NesGameModule implements GameModule {
         return held | axisHeld;
     }
 
-    int mask() { return combine(held, axisHeld); }
+    int mask() { return playerInput.mask(1); }
+    public void setPlayerAxes(int player,int device,int bits) { playerInput.axes(player,device,bits); }
 
     /* ---------------- core plumbing ---------------- */
 
@@ -657,10 +611,12 @@ public final class NesGameModule implements GameModule {
 
     private void runFrame() {
         /* 连发键由分发声明决定（FC 的 input.turbo.core = ["b"]），未声明时原样透传。 */
-        int mask = autofireMask(mask(), frameCount, autofireBits);
-        if (mask != lastMask) {
-            NesCore.setButtons(mask);
-            lastMask = mask;
+        for (int port=0;port<2;port++) {
+            int mask = autofireMask(playerInput.mask(port+1), frameCount, autofireBits);
+            if (mask != lastMasks[port]) {
+                NesCore.setPlayerButtons(port,mask);
+                lastMasks[port] = mask;
+            }
         }
         int status;
         try {

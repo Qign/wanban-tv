@@ -193,11 +193,10 @@
   .dk.big{font-size:calc(25px * var(--s));font-weight:600;background:#141926;}
   .dk.active,.dk:active{background:#1B2230;border-color:#4F8CFF;transform:scale(.95);}
 
-  /* ---------------- 模式层：鼠标 / 键盘 ---------------- */
-  .mlayer,.klayer{position:absolute;left:0;top:0;width:100%;height:100%;z-index:1;display:none;}
-  .stage.m-mouse .pad,.stage.m-kb .pad{display:none;}
+  /* ---------------- 模式层：鼠标 ---------------- */
+  .mlayer{position:absolute;left:0;top:0;width:100%;height:100%;z-index:1;display:none;}
+  .stage.m-mouse .pad{display:none;}
   .stage.m-mouse .mlayer{display:block;}
-  .stage.m-kb .klayer{display:block;}
 
   .tp{
     position:absolute;touch-action:none;overflow:hidden;
@@ -250,23 +249,10 @@
   .mbtn.lock.on{background:#22C97C;border-color:#22C97C;color:#04140C;}
   .mbtn.lock.on i{color:#0B3A22;}
 
-  .kb{
-    position:absolute;touch-action:none;padding:0;
-    border:calc(1.5px * var(--s)) solid var(--key-line);border-radius:calc(9px * var(--s));
-    background:var(--key-face-btn);color:#DFE7F4;font-family:inherit;
-    font-size:calc(20px * var(--s));font-weight:600;line-height:1;
-    display:flex;align-items:center;justify-content:center;
-    transition:background .06s ease,border-color .06s ease,transform .06s ease;
-  }
-  .kb:active,.kb.active{background:#303C52;border-color:#4F8CFF;transform:scale(.95);}
-  .kb.fn{background:#1E2431;color:#A6B4CB;font-size:calc(14px * var(--s));}
-  .kb.fn.on{background:#22C97C;border-color:#22C97C;color:#04140C;}
-  .kb.act{background:#1B2F27;border-color:rgba(61,214,140,.5);color:#8FF0BB;font-size:calc(15px * var(--s));}
-  .kb.space{font-size:calc(12px * var(--s));color:var(--text-faint);letter-spacing:2px;}
 
   /* ---------------- 手柄·大 模式 ---------------- */
   .bigpad{position:absolute;left:0;top:0;width:100%;height:100%;z-index:1;display:none;}
-  .stage.m-big .pad,.stage.m-big .mlayer,.stage.m-big .klayer{display:none;}
+  .stage.m-big .pad,.stage.m-big .mlayer{display:none;}
   .stage.m-big .bigpad{display:block;}
 
   .bk{
@@ -332,7 +318,7 @@
   }
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
   .toast.warn{border-color:rgba(245,181,68,.45);color:#F3CD8B;}
-  .stage.m-kb .toast,.stage.m-mouse .toast{top:auto !important;bottom:calc(5px * var(--s));}
+  .stage.m-mouse .toast{top:auto !important;bottom:calc(5px * var(--s));}
   .toast.bad{border-color:rgba(239,91,91,.45);color:#FFA3A3;}
 
   .sheet{
@@ -454,8 +440,6 @@
         <button class="mbtn lock" id="dragLock" data-gl="588" data-gy="304" data-gw="100" data-gh="44" data-grad="12">拖拽<i>锁定</i></button>
       </div>
 
-      <div class="klayer" id="klayer"></div>
-
       <!-- ============ 手柄·大 模式：顶部功能键 + 左右两组大按钮 ============
            功能键：y=58 h=36；D-pad/ABXY：92x92，十字无缝，左右贴边（边距 14）
            方向键用内联 SVG 箭头（currentColor），无文本节点，长按不触发复制 -->
@@ -506,7 +490,6 @@
       <button class="mode-opt" data-mode="pad2"><b>手柄 2</b><span>十字键移到左侧并放大，摇杆居中</span></button>
       <button class="mode-opt" data-mode="padBig"><b>手柄·大</b><span>大按钮：方向键 + ABXY + 视图/菜单/返回</span></button>
       <button class="mode-opt" data-mode="mouse"><b>鼠标</b><span>手机当触控板，点按即左键</span></button>
-      <button class="mode-opt" data-mode="kb"><b>键盘</b><span>完整 QWERTY，支持大小写与符号</span></button>
     </div>
     <div class="acts"><button id="modeCancel">取消</button></div>
   </div>
@@ -532,7 +515,6 @@
   var modeNameEl = document.getElementById("modeName");
   var modeSheetEl = document.getElementById("modeSheet");
   var modeGridEl = document.getElementById("modeGrid");
-  var klayerEl = document.getElementById("klayer");
   var stageEl = document.getElementById("stage");
 
   var MODE_KEY = "wanban_pad_mode";
@@ -541,8 +523,7 @@
     pad1:   { name: "手柄1",  layout: 1 },
     pad2:   { name: "手柄2",  layout: 2 },
     padBig: { name: "手柄·大", layout: 1 },
-    mouse:  { name: "鼠标",   layout: 1 },
-    kb:     { name: "键盘",   layout: 1 }
+    mouse:  { name: "鼠标",   layout: 1 }
   };
   var mode = "pad1";
   var layout = 1;
@@ -682,7 +663,6 @@
       kg.el.style.height = (kg.h * s) + "px";
     }
     syncSticks();
-    if (mode === "kb" && klayerEl && klayerEl.children.length) buildKeyboard();
   }
 
   function applyLayout(next) {
@@ -701,10 +681,8 @@
     releaseAll();
     if (stageEl) {
       stageEl.classList.remove("m-mouse");
-      stageEl.classList.remove("m-kb");
       stageEl.classList.remove("m-big");
       if (mode === "mouse") stageEl.classList.add("m-mouse");
-      else if (mode === "kb") stageEl.classList.add("m-kb");
       else if (mode === "padBig") stageEl.classList.add("m-big");
     }
     applyLayout(MODES[mode].layout);
@@ -716,7 +694,6 @@
         else opts[i].classList.remove("cur");
       }
     }
-    if (mode === "kb") buildKeyboard();
     saveMode();
     send({ type: "mode", mode: mode, layout: layout });
     if (!quiet) toast("已切到「" + MODES[mode].name + "」模式", "", 2200);
@@ -793,6 +770,8 @@
       return;
     }
     ws = socket;
+    var handshakeTimer=setTimeout(function(){if(ws===socket&&!live)socket.close();},8000);
+    socket.addEventListener('close',function(){clearTimeout(handshakeTimer);});
     socket.onopen = function () {
       if (ws !== socket) return;
       send({ type: "hello", t: token, deviceName: deviceName(), ua: navigator.userAgent });
@@ -844,13 +823,8 @@
 
   function scheduleReconnect() {
     if (!wantLive || userClosed) return;
-    if (retryCount >= 3) {
-      setState("bad", "连接失败");
-      toast("连接失败，请重新扫码或回电视确认开关", "bad", 8000);
-      return;
-    }
     retryCount++;
-    var delay = 500 * Math.pow(2, retryCount - 1);
+    var delay = Math.min(10000, 500 * Math.pow(2, Math.min(5,retryCount - 1)));
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = setTimeout(function () {
       retryTimer = null;
@@ -860,11 +834,19 @@
 
   function onMessage(msg) {
     if (!msg || !msg.type) return;
+    lastPong=Date.now();
+    if(msg.type==="pong")return;
     if (msg.type === "welcome") {
       live = true;
       retryCount = 0;
       byeReason = "";
-      setState("live", "已连接 · " + (msg.slot || 1) + "P");
+      var player = typeof msg.slot === 'number' ? msg.slot : 1;
+      var playerLabel = player > 0 ? 'P' + player : '未分配';
+      var slotLabel = document.querySelector('#slot b');if(slotLabel)slotLabel.textContent=playerLabel;
+      var slotHint = document.querySelector('#slot i');if(slotHint)slotHint.textContent='电视设置';
+      setState('live', '已连接 · ' + playerLabel);
+      send({type:"mode",mode:mode,layout:layout});
+      send({type:"axis",x:0,y:0});
       toast("已连接", "", 2000);
       return;
     }
@@ -904,7 +886,6 @@
     for (var i = 0; i < nodes.length; i++) nodes[i].classList.remove("active");
     resetStick();
     releaseMouse();
-    releaseKeyboard();
   }
 
   function keyDown(code, node) {
@@ -1110,12 +1091,26 @@
 
   var axisTimer = null;
   var lastFrame = 0;
-  /* 键鼠模式没有 axis 流：鼠标不滑、键盘不敲时一个报文都不发，TV 侧
+  /* 鼠标模式没有 axis 流，TV 侧
    * PhonePadLink 5 秒收不到东西就判超时，浮层会退回等待扫码。
    * 这里用 1 秒一次的 ping 兜住空置期，靠 pong 往返顺带探活。 */
-  var PING_MS = 1000;
-  var lastPing = 0;
+  // Heartbeats run on the independent timer below, not requestAnimationFrame.
 
+  var lastPong=Date.now();
+  setInterval(function(){
+    if(!live)return;
+    if(Date.now()-lastPong>12000){var stale=ws;if(stale)stale.close();return;}
+    send({type:'ping',t:String(Date.now())});
+  },1000);
+  document.addEventListener('visibilitychange',function(){
+    releaseAll();
+    if(!document.hidden&&wantLive&&!userClosed){
+      if(ws&&ws.readyState===1){lastPong=Date.now();send({type:'ping',t:String(Date.now())});}
+      else {retryCount=0;connect();}
+    }
+  });
+  window.addEventListener('blur',releaseAll);
+  window.addEventListener('online',function(){if(wantLive&&!userClosed)connect();});
   function tick(now) {
     now = now || Date.now();
     var dt = lastFrame ? (now - lastFrame) / 1000 : 0.016;
@@ -1133,17 +1128,11 @@
       mouseFlush();
       if (axisDirty) { axisDirty = false; send({ type: "axis", x: 0, y: 0, seq: Date.now() }); }
     }
-    /* 心跳：键鼠模式没有 axis 流，手柄模式摇杆静止时同样一个报文都不发，
-     * 两种空置都会撞上 TV 侧 5 秒看门狗。统一 1 秒一次 ping 兜住。 */
-    if (now - lastPing >= PING_MS) {
-      lastPing = now;
-      send({ type: "ping", t: String(now), seq: now });
-    }
     if (window.requestAnimationFrame) axisTimer = requestAnimationFrame(tick);
     else axisTimer = setTimeout(function () { tick(Date.now()); }, 16);
   }
 
-  var PROTO = { mouseType: "mouse", keyType: "keyboard", modeType: "mode" };
+  var PROTO = { mouseType: "mouse", modeType: "mode" };
   var protoSeq = 0;
 
   function stamp(o) { protoSeq++; o.seq = protoSeq; o.t = Date.now(); return o; }
@@ -1152,19 +1141,6 @@
     var m = { type: PROTO.mouseType, action: action };
     if (extra) { for (var k in extra) { if (extra.hasOwnProperty(k)) m[k] = extra[k]; } }
     return send(stamp(m));
-  }
-
-  function sendKey(action, desc, opts) {
-    var mods = { shift: false, ctrl: false, alt: false, meta: false, caps: !!KB.shift };
-    if (desc.shift) mods.shift = true;
-    var msg = {
-      type: PROTO.keyType, action: action,
-      key: desc.key, code: desc.code || "",
-      keyCode: desc.kc === undefined ? null : desc.kc,
-      modifiers: mods
-    };
-    if (opts && opts.repeat) msg.repeat = opts.repeat;
-    return send(stamp(msg));
   }
 
   var tpEl = document.getElementById("tp");
@@ -1346,165 +1322,6 @@
     sensBtnEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
   paintSens();
-
-  var KB = { layer: "letters", shift: false };
-  var KX0 = 24, KTW = 764, KGAP = 4, KTOP = 62, KROWH = 44, KSTEP = 48;
-  var kbRepeat = null;
-  var kbPressed = {};
-
-  function kbdLetter(ch) {
-    return { label: ch, key: ch, code: "Key" + ch.toUpperCase(), kc: 29 + (ch.charCodeAt(0) - 97), w: 1 };
-  }
-  function kbdDigit(ch) {
-    return { label: ch, key: ch, code: "Digit" + ch, kc: ch === "0" ? 7 : 7 + parseInt(ch, 10), w: 1 };
-  }
-  var SYM = {
-    "!": ["Digit1", 8, 1], "@": ["Digit2", 9, 1], "#": ["Digit3", 10, 1], "$": ["Digit4", 11, 1],
-    "%": ["Digit5", 12, 1], "^": ["Digit6", 13, 1], "&": ["Digit7", 14, 1], "*": ["Digit8", 15, 1],
-    "(": ["Digit9", 16, 1], ")": ["Digit0", 7, 1],
-    "-": ["Minus", 69], "_": ["Minus", 69, 1], "=": ["Equal", 71], "+": ["Equal", 71, 1],
-    "[": ["BracketLeft", 72], "{": ["BracketLeft", 72, 1], "]": ["BracketRight", 73], "}": ["BracketRight", 73, 1],
-    ";": ["Semicolon", 74], ":": ["Semicolon", 74, 1], "'": ["Quote", 75], "\"": ["Quote", 75, 1],
-    ",": ["Comma", 55], "<": ["Comma", 55, 1], ".": ["Period", 56], ">": ["Period", 56, 1],
-    "/": ["Slash", 76], "?": ["Slash", 76, 1], "\\": ["Backslash", null], "|": ["Backslash", null, 1],
-    "`": ["Backquote", null], "~": ["Backquote", null, 1]
-  };
-  function kbdSym(ch, w) {
-    var m = SYM[ch] || ["", null];
-    return { label: ch, key: ch, code: m[0], kc: m[1], shift: !!m[2], w: w || 1 };
-  }
-  function kbdSpecial(label, code, kc, w, cls, fn) {
-    return { label: label, key: code, code: code, kc: kc, w: w || 1, cls: cls || "fn", fn: fn || "" };
-  }
-
-  function kbRows() {
-    var rows = [];
-    rows.push("1234567890".split("").map(kbdDigit));
-    if (KB.layer === "letters") {
-      rows.push("qwertyuiop".split("").map(kbdLetter));
-      rows.push([{ w: 0.5, blank: true }].concat("asdfghjkl".split("").map(kbdLetter), [{ w: 0.5, blank: true }]));
-      rows.push([kbdSpecial("⇧ Shift", "", null, 1.55, "fn", "shift")]
-        .concat("zxcvbnm".split("").map(kbdLetter), [kbdSym(",", 0.95), kbdSym(".", 0.95)]));
-    } else {
-      rows.push("!@#$%^&*()".split("").map(function (c) { return kbdSym(c, 1); }));
-      rows.push([{ w: 0.5, blank: true }].concat("-=[];{}'\"".split("").map(function (c) { return kbdSym(c, 1); }), [{ w: 0.5, blank: true }]));
-      rows.push([kbdSpecial("⇧ Shift", "", null, 1.55, "fn", "shift")]
-        .concat("\\|_+~`<>?/".split("").map(function (c) { return kbdSym(c, 1); })));
-      return [rows[0], rows[1], rows[2], rows[3], kbFuncRow(), kbCtrlRow(true)];
-    }
-    return [rows[0], rows[1], rows[2], rows[3], kbFuncRow(), kbCtrlRow(false)];
-  }
-  function kbFuncRow() {
-    return [
-      kbdSpecial("Esc", "Escape", 111, 1.25),
-      kbdSpecial("◀", "ArrowLeft", 21, 1.1),
-      kbdSpecial("▲", "ArrowUp", 19, 1.1),
-      kbdSpecial("▼", "ArrowDown", 20, 1.1),
-      kbdSpecial("▶", "ArrowRight", 22, 1.1),
-      kbdSpecial("Tab", "Tab", 61, 1.35),
-      kbdSpecial("⌫", "Backspace", 67, 1.5, "fn")
-    ];
-  }
-  function kbCtrlRow(sym) {
-    return [
-      sym ? kbdSpecial("ABC", "", null, 1.5, "fn", "layer") : kbdSpecial("#+=", "", null, 1.5, "fn", "layer"),
-      kbdSpecial("空格", "Space", 62, 5.5, "space"),
-      kbdSpecial("↵ 回车", "Enter", 66, 2, "act")
-    ];
-  }
-
-  function kbLabel(d) {
-    if (d.fn === "shift") return KB.shift ? "⇧ Shift·开" : "⇧ Shift";
-    if (KB.layer === "letters" && KB.shift && /^[a-z]$/.test(d.label)) return d.label.toUpperCase();
-    return d.label;
-  }
-
-  function buildKeyboard() {
-    if (!klayerEl) return;
-    klayerEl.innerHTML = "";
-    var s = scaleK || 1;
-    var rows = kbRows();
-    for (var r = 0; r < rows.length; r++) {
-      var row = rows[r], sum = 0, i;
-      for (i = 0; i < row.length; i++) sum += row[i].w || 1;
-      var unit = (KTW - KGAP * (row.length - 1)) / sum;
-      var x = KX0;
-      var top = KTOP + r * KSTEP;
-      for (i = 0; i < row.length; i++) {
-        var d = row[i];
-        var w = d.w || 1;
-        var bw = w * unit;
-        if (!d.blank) {
-          var el = document.createElement("button");
-          el.type = "button";
-          el.className = "kb" + (d.cls ? " " + d.cls : "") + (d.fn === "shift" && KB.shift ? " on" : "");
-          el.textContent = kbLabel(d);
-          el.style.left = (x * s) + "px";
-          el.style.top = (top * s) + "px";
-          el.style.width = (bw * s) + "px";
-          el.style.height = (KROWH * s) + "px";
-          el.setAttribute("data-kid", r + "-" + i);
-          bindKbBtn(el, d);
-          klayerEl.appendChild(el);
-        }
-        x += bw + KGAP;
-      }
-    }
-  }
-
-  function bindKbBtn(el, d) {
-    var kid = el.getAttribute("data-kid");
-    el.addEventListener("pointerdown", function (e) {
-      e.preventDefault();
-      if (el.setPointerCapture) { try { el.setPointerCapture(e.pointerId); } catch (err) { } }
-      if (d.fn === "shift") { KB.shift = !KB.shift; buildKeyboard(); return; }
-      if (d.fn === "layer") { KB.layer = (KB.layer === "letters") ? "symbols" : "letters"; KB.shift = false; buildKeyboard(); return; }
-      if (kbPressed[kid]) return;
-      kbPressed[kid] = d;
-      el.classList.add("active");
-      sendKey("down", d);
-      if (kbRepeat) { clearTimeout(kbRepeat); kbRepeat = null; }
-      var rep = 0;
-      var loop = function () {
-        kbRepeat = setTimeout(function () {
-          rep++;
-          sendKey("down", d, { repeat: rep });
-          loop();
-        }, 55);
-      };
-      kbRepeat = setTimeout(function () {
-        rep++;
-        sendKey("down", d, { repeat: rep });
-        loop();
-      }, 400);
-    });
-    var up = function (e) {
-      if (e && e.preventDefault) e.preventDefault();
-      if (d.fn === "shift" || d.fn === "layer") return;
-      if (kbPressed[kid]) {
-        delete kbPressed[kid];
-        el.classList.remove("active");
-        sendKey("up", d);
-      }
-      if (kbRepeat) { clearTimeout(kbRepeat); kbRepeat = null; }
-    };
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    el.addEventListener("pointerleave", up);
-    el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-  }
-
-  function releaseKeyboard() {
-    if (kbRepeat) { clearTimeout(kbRepeat); kbRepeat = null; }
-    for (var kid in kbPressed) {
-      if (kbPressed.hasOwnProperty(kid)) sendKey("up", kbPressed[kid]);
-    }
-    kbPressed = {};
-    if (klayerEl) {
-      var act = klayerEl.querySelectorAll(".kb.active");
-      for (var i = 0; i < act.length; i++) act[i].classList.remove("active");
-    }
-  }
 
   if (modeBtnEl) {
     modeBtnEl.addEventListener("click", function (e) { e.preventDefault(); showModeSheet(); });

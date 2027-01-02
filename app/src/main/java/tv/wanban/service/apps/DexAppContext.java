@@ -89,6 +89,7 @@ final class DexAppContext implements AppContext {
     }
     @Override public tv.wanban.sdk.AppJobs jobs() { return canIUse(Capabilities.TASKS)?session:null; }
 
+    void trimAudioMemory() { audio.trimMemory(); }
     void setSoundEnabled(boolean enabled) { audio.setEnabled(enabled); }
     void pause() { audio.pause(); }
     void resume() { audio.resume(); }

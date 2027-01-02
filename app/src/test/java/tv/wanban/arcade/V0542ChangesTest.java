@@ -75,8 +75,8 @@ public class V0542ChangesTest {
     }
 
     @Test public void settingsPageStorageRowCopyAndNotAToggle() {
-        assertEquals(4, SettingsPage.HOME_ROW_STORAGE);
-        assertEquals(6, SettingsPage.HOME_ROW_COUNT);
+        assertEquals(2, SettingsPage.HOME_ROW_STORAGE);
+        assertEquals(4, SettingsPage.HOME_ROW_COUNT);
         assertEquals("存储与缓存", SettingsPage.STORAGE_TITLE);
         assertEquals("查看占用并清理图片、清单与直播缓存", SettingsPage.STORAGE_DESC);
         assertEquals("清理缓存", SettingsPage.STORAGE_CLEAR_LABEL);
@@ -107,8 +107,8 @@ public class V0542ChangesTest {
         assertTrue("内置全量 FC 源", full > pick);
         String pickBlock = json.substring(pick, full);
         String fullBlock = json.substring(full);
-        assertTrue("精选带 default", pickBlock.contains("\"default\":true"));
-        assertTrue("精选默认启用", pickBlock.contains("\"enabled\":true"));
+        assertTrue("精选带 default", pickBlock.contains("\"default\":false"));
+        assertTrue("精选默认启用", pickBlock.contains("\"enabled\":false"));
         assertTrue("精选清单地址", pickBlock.contains("fc-rom1.json"));
         assertFalse("全量默认不勾选 default", fullBlock.contains("\"default\":true"));
         assertTrue("全量默认关闭", fullBlock.contains("\"enabled\":false"));

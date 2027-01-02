@@ -209,6 +209,7 @@ static void audio_bind(JNIEnv *env, jobject sink) {
 }
 static void (*p_set_input_poll)(input_poll_cb_t);
 static void (*p_set_input_state)(input_state_cb_t);
+static void (*p_set_controller_port_device)(unsigned, unsigned);
 static void (*p_init)(void);
 static void (*p_deinit)(void);
 static bool (*p_load_game)(const struct retro_game_info *);
@@ -228,7 +229,7 @@ static int g_fmt = RETRO_PIXEL_FORMAT_0RGB1555;
 static int g_has_frame = 0;
 static unsigned g_width = FB_W;
 static unsigned g_height = FB_H;
-static int16_t g_buttons = 0;
+static int16_t g_buttons[2] = {0, 0};
 static double g_fps = 60.0;
 static int g_inited = 0;
 static int g_loaded = 0;
@@ -344,9 +345,9 @@ static void input_poll(void) { }
 static int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
     (void) device;
     (void) index;
-    if (port != 0) return 0;
+    if (port >= 2) return 0;
     if (id > 11) return 0;
-    return (int16_t) ((g_buttons >> id) & 1);
+    return (int16_t) ((g_buttons[port] >> id) & 1);
 }
 
 static bool environment(unsigned cmd, void *data) {
@@ -533,6 +534,7 @@ Java_tv_wanban_service_nes_NesCore_create(JNIEnv *env, jclass clazz, jstring cor
          sysinfo.library_version ? sysinfo.library_version : "?", g_need_fullpath);
 
     p_init();
+    p_set_controller_port_device = dlsym(g_core, "retro_set_controller_port_device");
     g_inited = 1;
     g_fmt = RETRO_PIXEL_FORMAT_0RGB1555;
     LOGI("core ready");
@@ -579,7 +581,11 @@ Java_tv_wanban_service_nes_NesCore_load(JNIEnv *env, jclass clazz, jstring rom_p
         return JNI_FALSE;
     }
     g_loaded = 1;
-    g_buttons = 0;
+    if (p_set_controller_port_device) {
+        p_set_controller_port_device(0, 1); /* RETRO_DEVICE_JOYPAD */
+        p_set_controller_port_device(1, 1);
+    }
+    g_buttons[0] = g_buttons[1] = 0;
     struct retro_system_av_info av;
     memset(&av, 0, sizeof(av));
     p_get_system_av_info(&av);
@@ -618,7 +624,14 @@ JNIEXPORT void JNICALL
 Java_tv_wanban_service_nes_NesCore_setButtons(JNIEnv *env, jclass clazz, jint mask) {
     (void) env;
     (void) clazz;
-    g_buttons = (int16_t) (mask & 0x0FFF);
+    g_buttons[0] = (int16_t) (mask & 0x0FFF);
+}
+
+JNIEXPORT void JNICALL
+Java_tv_wanban_service_nes_NesCore_setPlayerButtons(JNIEnv *env, jclass clazz, jint port, jint mask) {
+    (void) env;
+    (void) clazz;
+    if (port >= 0 && port < 2) g_buttons[port] = (int16_t) (mask & 0x0FFF);
 }
 
 JNIEXPORT jint JNICALL

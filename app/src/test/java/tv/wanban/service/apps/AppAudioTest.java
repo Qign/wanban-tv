@@ -13,6 +13,7 @@ public class AppAudioTest {
     private static final class Fake implements AppAudio.Backend {
         AppAudio.Completion completion;
         int loads, plays, stops, releases;
+        public AppAudio.Info inspect(File f){return new AppAudio.Info(1024,1);}
         public void onLoaded(AppAudio.Completion value) { completion = value; }
         public int load(File file) { return ++loads; }
         public void play(int sample) { plays++; }

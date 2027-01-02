@@ -2,33 +2,36 @@
   "schemaVersion": 1,
   "sources": [
     {
+      "id": "wanban-apps",
+      "name": "玩伴小应用",
+      "schema": "wanban-v2",
+      "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/index.json",
+      "enabled": true,
+      "default": true
+    },
+    {
       "id": "web-apps",
       "name": "网页小应用",
       "schema": "webapps-v2",
       "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/webapps.json",
-      "enabled": true
+      "enabled": false,
+      "default": false
     },
     {
       "id": "fc-rom1",
       "name": "FC 游戏 · 精选",
       "schema": "fc-rom-v1",
       "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/fc-rom1.json",
-      "default": true,
-      "enabled": true
+      "default": false,
+      "enabled": false
     },
     {
       "id": "fc-rom",
       "name": "FC 游戏 · 全量",
       "schema": "fc-rom-v1",
       "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/fc-rom.json",
-      "enabled": false
-    },
-    {
-      "id": "wanban-apps",
-      "name": "玩伴小应用",
-      "schema": "wanban-v2",
-      "manifest": "https://raw.githubusercontent.com/Qign/wanban-apps/main/index.json",
-      "enabled": true
+      "enabled": false,
+      "default": false
     }
   ]
 }

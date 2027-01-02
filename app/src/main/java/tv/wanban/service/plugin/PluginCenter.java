@@ -127,9 +127,9 @@ public final class PluginCenter {
     /* ---------------- 对外状态（全部可在任意线程读） ---------------- */
 
     /** 当前生效的插件版本；空串 = 内置页。 */
-    public String currentVersion() { return currentVersion; }
+    public String currentVersion() { return hasPlugin()?currentVersion:""; }
 
-    public boolean hasPlugin() { return currentVersion != null && !currentVersion.isEmpty(); }
+    public boolean hasPlugin() { return currentVersion != null && !currentVersion.isEmpty() && !PluginIndex.newer(PluginIndex.BUILTIN_PAD_VERSION,currentVersion); }
 
     public String latestVersion() {
         PluginIndex.Item item = latestPad();
@@ -286,7 +286,7 @@ public final class PluginCenter {
      * 由调用方回退内置 assets。
      */
     public byte[] activePadPage() {
-        String version = currentVersion;
+        String version = currentVersion();
         if (version == null || version.isEmpty()) return null;
         File file = new File(new File(padRoot, version), PAD_ENTRY);
         if (!file.isFile()) return null;
@@ -503,6 +503,25 @@ public final class PluginCenter {
         notifyChanged();
     }
 
+    private volatile String checkSummary="尚未检查";
+    public String checkSummary(){return checkSummary;}
+    public void checkAvailable() {
+        if(isBusy())return;
+        checking=true;checkSummary="检查中…";notifyChanged();
+        pool.execute(()->{
+            try {
+                String text=fetchText(MANIFEST_URL);
+                if(text==null||text.trim().isEmpty())text=fetchText(PROXY_PREFIX+MANIFEST_URL);
+                if(text==null||text.trim().isEmpty())throw new IOException("网络不可用");
+                PluginIndex parsed=PluginIndex.parseForCache(text);
+                tv.wanban.service.market.AtomicText.write(manifestCache,text);index=parsed;
+                if(latestPad()==null||latestLayout()==null)throw new IOException("清单缺少手柄或布局");
+                checkSummary="手机手柄："+(updateAvailable()?"可更新 v"+latestVersion():"已是最新")
+                    +" · 虚拟按键布局："+(layoutUpdateAvailable()?"可更新 v"+layoutLatestVersion():"已是最新");
+            }catch(Exception e){checkSummary="手柄与布局检查失败，请重试";}
+            finally{checking=false;notifyChanged();}
+        });
+    }
     /** 启动时静默刷新清单缓存：只更新可用版本信息，不自动下载。 */
     private void refreshManifestSilently() {
         pool.execute(new Runnable() {

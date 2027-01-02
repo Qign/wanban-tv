@@ -201,10 +201,10 @@ public final class SourceStore {
                 c.url = MiniJson.str(row, "url", "");
                 c.enabled = MiniJson.bool(row, "enabled", true);
                 boolean builtin = MiniJson.bool(row, "builtin", false);
-                if (c.id.isEmpty() || c.url.isEmpty()) continue;
+                if (c.id.isEmpty()) continue;
                 if (builtin) {
                     builtinOverrides.put(c.id, Boolean.valueOf(c.enabled));
-                } else if (!c.name.isEmpty()) {
+                } else if (!c.name.isEmpty() && !c.url.isEmpty()) {
                     custom.add(c);
                 }
             }

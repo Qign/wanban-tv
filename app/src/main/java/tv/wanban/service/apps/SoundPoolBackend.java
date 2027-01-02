@@ -21,6 +21,30 @@ final class SoundPoolBackend implements AppAudio.Backend {
         pool.setOnLoadCompleteListener((source, sample, status) -> completion.complete(sample, status == 0));
     }
 
+    @Override public AppAudio.Info inspect(File file) throws java.io.IOException {
+        if(file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".wav"))return AudioMetadata.wav(file);
+        android.media.MediaExtractor extractor=new android.media.MediaExtractor();
+        try {
+            extractor.setDataSource(file.getPath());
+            for(int i=0;i<extractor.getTrackCount();i++) {
+                android.media.MediaFormat format=extractor.getTrackFormat(i);
+                String mime=format.getString(android.media.MediaFormat.KEY_MIME);
+                if(mime==null||!mime.startsWith("audio/"))continue;
+                long micros=format.getLong(android.media.MediaFormat.KEY_DURATION);
+                int channels=format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT);
+                int rate=format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE);
+                if(micros<=0||micros>30_000_000||channels<1||channels>2||rate<8000||rate>192000)return null;
+                // SoundPool stores 16-bit PCM, including compressed OGG inputs.
+                long frames=(micros*rate+999999)/1000000;
+                return new AppAudio.Info(frames*channels*2,(micros+999)/1000);
+            }
+            return null;
+        } finally { extractor.release(); }
+    }
+    @Override public void unload(int sample) { pool.unload(sample); }
+    @Override public void diagnostic(String reason,int samples,long bytes) {
+        android.util.Log.d("WanbanAudio",reason+" samples="+samples+" pcmBytes="+bytes);
+    }
     @Override public int load(File file) { return pool.load(file.getPath(), 1); }
 
     @Override public void play(int sample) {

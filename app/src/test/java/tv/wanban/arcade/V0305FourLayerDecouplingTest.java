@@ -143,7 +143,7 @@ public class V0305FourLayerDecouplingTest {
                 back.contains("phonePadDialog.visible()") && back.contains("!phonePadDispatching"));
         String axis = methodBody(view, "private void applyPhonePadAxis(float x, float y)");
         assertTrue("手机摇杆的离散方向不能被卡牌/暂停弹窗吃掉",
-                axis.contains("phonePadDispatching = true"));
+                axis.contains("phonePadDispatching = !NesGameModule.isNes(screen)"));
     }
 
     /** 手机上报的按键与轴按通用 Android 手柄协议注入，不做自定义语义。 */
@@ -172,7 +172,7 @@ public class V0305FourLayerDecouplingTest {
                 "电视已关闭手机手柄", PhonePadServer.CLOSE_DISABLED);
 
         String server = read(PHONE_PAD_SERVER);
-        String onMessage = methodBody(server, "private void onMessage(Socket client, String text,");
+        String onMessage = methodBody(server, "private synchronized void onMessage(Socket client, String text,");
         assertTrue("握手成功要能问出是否抢占", onMessage.contains("link.tookOver()"));
         assertTrue("要先把连接指针换成新 socket", onMessage.contains("clientSocket = client;"));
         assertTrue("被顶掉的旧连接要先收到 close 原因",
@@ -186,7 +186,7 @@ public class V0305FourLayerDecouplingTest {
         assertTrue("再补标准 WebSocket close 帧", sayBye.contains("writeFrame(out, 0x8,"));
         assertTrue("close 帧 payload 要带原因", sayBye.contains("\\\"reason\\\":\\\""));
 
-        String drop = methodBody(server, "private void handleDrop(Socket client)");
+        String drop = methodBody(server, "private synchronized void handleDrop(Socket client)");
         assertTrue("旧连接收尾要校验 socket 身份",
                 drop.contains("clientSocket != client") || (drop.contains("clientSocket != client") || drop.contains("clientSocket == client")));
         assertTrue("身份不符时不许清状态", drop.contains("return"));
@@ -233,7 +233,7 @@ public class V0305FourLayerDecouplingTest {
         assertTrue("1P 切换按图常驻且不可点", html.contains("id=\"slot\" disabled"));
         assertTrue("重试连接常驻", html.contains("id=\"retry\">重试连接<"));
         assertTrue("断开连接常驻", html.contains("id=\"disconnect\">断开连接<"));
-        assertTrue("连接成功显示槽位状态", html.contains("\"已连接 · \""));
+        assertTrue("连接成功显示槽位状态", html.contains("已连接 · "));
 
         String at = methodBody(html, "disconnectEl.addEventListener(\"click\"");
         assertTrue("断开要先告诉电视", at.contains("send({ type: \"bye\""));

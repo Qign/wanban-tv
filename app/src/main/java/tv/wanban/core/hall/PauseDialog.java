@@ -21,6 +21,8 @@ public final class PauseDialog {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path icon = new Path();
+    private String soundLabel = "应用声音";
+    public void setSoundLabel(String label) { soundLabel=label; }
     private boolean visible, sound = true, padPhone = true, padOn = true;
     private int selected = CELL_CONTINUE, columns = 4, page;
     private PauseAction[] actions = new PauseAction[0];
@@ -195,7 +197,7 @@ public final class PauseDialog {
     }
     public String labelOf(int cell) {
         if (cell == HOST_HELP) return "操作说明";
-        if (cell == CELL_SOUND) return "音效 " + (sound ? "开" : "关");
+        if (cell == CELL_SOUND) return soundLabel + " " + (sound ? "开" : "关");
         if (cell == CELL_PAD) return "虚拟按键 " + (padOn ? "开" : "关");
         if (cell == PAGE_PREV) return "上一页";
         if (cell == PAGE_NEXT) return "下一页";

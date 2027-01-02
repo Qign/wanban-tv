@@ -24,7 +24,7 @@ import tv.wanban.core.input.GamepadInput;
 /**
  * v0.3.0.2: TV 端内置局域网服务（HTTP 托管 H5 手柄页 + 原生 WebSocket 上报通道）。
  *
- * <p>v0.3.0.2 起，所有会阻塞的动作（端口绑定、局域网 IP 探测、一次性 token 发放）
+ * <p>v0.3.0.2 起，所有会阻塞的动作（端口绑定、局域网 IP 探测、持久配对 token 准备）
  * 都只允许在后台线程执行：界面线程只调 {@link #requestStart()} / {@link #requestRefresh()} /
  * {@link #requestStop()}，随后读 {@link #preparing()} / {@link #error()} / {@link #url()} 这些缓存值。
  * 准备超时由 {@link #armPrepareGuard()} 兜底，超时就把可读错误推到浮层。
@@ -79,14 +79,7 @@ public final class PhonePadServer {
         default void onPhonePadMode(String mode) { }
     }
 
-    /**
-     * v0.3.0.3：所有 socket 读取都必须带超时。
-     *
-     * <p>缺陷现象：手机扫码成功、页面能打开，电视浮层却一直停在二维码，返回键也没反应。
-     * 根因之一是握手与数据帧读取用的是 {@code setSoTimeout(0)}（无限阻塞），
-     * 半开连接（拔 Wi-Fi、切后台、手机灭屏）后读取线程永久挂死，断开状态无法回收，
-     * 浮层状态机既收不到 {@code dropped} 也等不到重绘时机。
-     */
+    /** 握手限时；已准入连接由五秒心跳 watchdog 关闭，避免读超时切断半帧。 */
     private static final int HANDSHAKE_TIMEOUT_MS = 8000;
     private static final int WS_READ_TIMEOUT_MS = 1000;
 
@@ -115,6 +108,7 @@ public final class PhonePadServer {
     private volatile OutputStream clientOut;
     private volatile boolean running;
     private volatile boolean stopping;
+    private volatile boolean resetting;
     private volatile String error = "";
     public volatile String url = "";
     private volatile String gameId = "";
@@ -158,6 +152,21 @@ public final class PhonePadServer {
     String error() { return error; }
 
     public void setGameId(String gameId) { this.gameId = gameId == null ? "" : gameId; }
+    public void setPlayerSlot(int player) {
+        int next=Math.max(0,Math.min(4,player));if(link.playerSlot()==next)return;
+        link.setPlayerSlot(next);
+        final OutputStream expected=clientOut;
+        if(expected==null)return;
+        Thread notify=new Thread(()->{
+            synchronized(PhonePadServer.this){
+                if(expected!=clientOut)return;
+                try { send(expected,welcome()); } catch(IOException ignored) {}
+            }
+        },"phone-player");notify.setDaemon(true);notify.start();
+    }
+    private String welcome() {
+        return "{\"type\":\"welcome\",\"slot\":"+link.playerSlot()+",\"gameId\":\""+escape(gameId)+"\",\"padStyle\":\""+padStyle+"\"}";
+    }
 
     public void setPadStyle(String padStyle) {
         this.padStyle = "dpad".equals(padStyle) ? "dpad" : "joystick";
@@ -199,17 +208,18 @@ public final class PhonePadServer {
             running = true;
             error = "";
         }
-        Thread accept = new Thread(this::acceptLoop, "phonepad-accept");
+        final ServerSocket owner=socket;
+        Thread accept = new Thread(() -> acceptLoop(owner), "phonepad-accept");
         accept.setDaemon(true);
         accept.start();
-        Thread watch = new Thread(this::watchdog, "phonepad-watch");
+        Thread watch = new Thread(() -> watchdog(owner), "phonepad-watch");
         watch.setDaemon(true);
         watch.start();
         refreshToken();
     }
 
     /**
-     * v0.3.0.4：只在「局域网 IP 变化 / 端口重新占用 / 服务重启」时换 token 与地址。
+     * 持久 token 跨服务重启保持；IP 改变只更新地址，显式重置才更换 token。
      *
      * <p>同一会话内不再因为时间流逝调用本方法，二维码保持原样，浮层也不用重建。
      * 含局域网 IP 探测，只允许在后台线程调用；IP 探测单独限时，
@@ -237,7 +247,7 @@ public final class PhonePadServer {
                 url = "";
                 return;
             }
-            String token = newToken();
+            String token = pairingToken();
             String address = "http://" + ip + ":" + PhonePadLink.PORT + "/handheld?t=" + token;
             url = address;
             error = "";
@@ -246,7 +256,7 @@ public final class PhonePadServer {
     }
 
     /**
-     * v0.3.0.4：IP 漂移检测——只有局域网地址真的变了才换 token 与地址。
+     * IP 漂移检测：IP 变化只刷新地址，保留持久 token。
      *
      * <p>由看门狗每 10 秒派一个后台线程调用（IP 探测是阻塞活，不占看门狗线程），
      * 地址没变则什么都不做，二维码矩阵与浮层都不会被重建。
@@ -285,6 +295,33 @@ public final class PhonePadServer {
         return holder[0] == null ? "" : holder[0];
     }
 
+    private synchronized String pairingToken() {
+        android.content.SharedPreferences prefs=context.getSharedPreferences("wanban_local",Context.MODE_PRIVATE);
+        String token=prefs.getString("phone_pairing_token", "");
+        if(token==null||token.isEmpty()){token=newToken();if(!prefs.edit().putString("phone_pairing_token",token).commit())throw new IllegalStateException("配对地址保存失败");}
+        return token;
+    }
+    public void resetPairing() {
+        if (resetting) return;
+        requestStop();
+        resetting = true;
+        final int generation = prepareGen;
+        Thread worker = new Thread(() -> {
+            boolean saved = context.getSharedPreferences("wanban_local", Context.MODE_PRIVATE)
+                    .edit().remove("phone_pairing_token").commit();
+            synchronized (PhonePadServer.this) {
+                resetting = false;
+                if (generation != prepareGen) return;
+                if (saved) requestStart();
+                else {
+                    error = "配对地址重置失败，请重试";
+                    listener.onPhonePadChanged();
+                }
+            }
+        }, "phonepad-reset");
+        worker.setDaemon(true);
+        worker.start();
+    }
     private String newToken() {
         byte[] raw = new byte[12];
         random.nextBytes(raw);
@@ -296,10 +333,11 @@ public final class PhonePadServer {
     /* ---------------- v0.3.0.2：界面线程专用异步入口 ---------------- */
 
     /**
-     * 界面线程唯一入口：端口绑定、局域网 IP 探测、一次性 token 发放全部丢到后台线程，
+     * 界面线程唯一入口：端口绑定、局域网 IP 探测、持久配对 token 准备全部丢到后台线程，
      * 主线程立刻返回，浮层先画「正在准备二维码」占位。
      */
     public void requestStart() {
+        if (resetting) return;
         sessionOpen = true;
         if (preparing) return;
         if (running) {
@@ -327,8 +365,9 @@ public final class PhonePadServer {
         worker.start();
     }
 
-    /** 过期刷新 / 断开重配对：同样在后台换 token，主线程只等回调。 */
+    /** 刷新地址：后台重查 IP 并复用持久 token，主线程只等回调。 */
     public void requestRefresh() {
+        if (resetting) return;
         sessionOpen = true;
         if (preparing) return;
         preparing = true;
@@ -431,8 +470,8 @@ public final class PhonePadServer {
 
     /* ---------------- 网络 ---------------- */
 
-    private void acceptLoop() {
-        while (running) {
+    private void acceptLoop(ServerSocket owner) {
+        while (running && serverSocket==owner) {
             ServerSocket socket = serverSocket;
             if (socket == null) break;
             try {
@@ -448,22 +487,20 @@ public final class PhonePadServer {
     }
 
     /** 心跳看门狗：5 秒没收到任何上行就判定断开，回到等待扫码（游戏不暂停）。 */
-    private void watchdog() {
+    private void watchdog(ServerSocket owner) {
         long ticks = 0L;
-        while (running) {
+        while (running && serverSocket==owner) {
             try {
                 Thread.sleep(500L);
             } catch (InterruptedException e) {
                 return;
             }
+            if(serverSocket!=owner)return;
             long now = android.os.SystemClock.uptimeMillis();
-            if (link.timedOut(now)) {
-                link.dropped(now);
-                closeQuietly(clientSocket);
-                clientSocket = null;
-                clientOut = null;
-                /* v0.3.0.4：断开不换 token、不换地址，手机页面重连即可，无需重扫。 */
-                listener.onPhonePadChanged();
+            synchronized(this) {
+                if (link.timedOut(now)) {
+                    Socket expired=clientSocket;handleDrop(expired);closeQuietly(expired);
+                }
             }
             /* v0.3.0.4：每 20 拍（约 10 秒）探一次局域网 IP，只有地址变了才换 token。 */
             if (++ticks % 20L == 0L) spawnIpDriftCheck();
@@ -501,8 +538,6 @@ public final class PhonePadServer {
             String path = pathOf(target);
             if ("/handheld/ws".equals(path)) {
                 wasWebSocket = true;
-                clientSocket = client;
-                clientOut = out;
                 upgrade(client, out, headers);
                 pump(client, in, out);
             } else if ("/".equals(path) || "/handheld".equals(path)) {
@@ -534,7 +569,7 @@ public final class PhonePadServer {
      * <p>被替换掉的旧连接、页面请求这类非 WebSocket 连接，收尾时必须彻底无视，
      * 否则会把新连接的已连接状态误判成断开。
      */
-    private void handleDrop(Socket client) {
+    private synchronized void handleDrop(Socket client) {
         if (clientSocket != client) return;
         clientSocket = null;
         clientOut = null;
@@ -564,7 +599,7 @@ public final class PhonePadServer {
                 return;
             }
         }
-        writeResponse(out, 200, "text/html; charset=utf-8", page);
+        writeResponse(out, 200, "text/html; charset=utf-8", PhonePadPage.withPlayerSlot(page));
     }
 
     private void serveHubPage(OutputStream out) throws IOException {
@@ -609,21 +644,15 @@ public final class PhonePadServer {
         /* v0.3.0.4：握手要区分「原设备重连」和「别人捡到码」，这里先把对端 IP 记下来。 */
         String peerIp = clientIp(client);
         /* v0.3.0.3：帧读取统一 1 秒超时。超时只当空闲打点，不再无限阻塞等一个永远不来的字节。 */
-        client.setSoTimeout(WS_READ_TIMEOUT_MS);
+        client.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
         while (running && !client.isClosed()) {
             int[] meta = new int[2];
             byte[] payload;
             try {
                 payload = readFrame(in, meta);
             } catch (java.net.SocketTimeoutException idle) {
-                if (!running) return;
-                long now = android.os.SystemClock.uptimeMillis();
-                if (link.timedOut(now)) {
-                    /* 心跳 5 秒没上来：当场收尾并回到等待扫码，不让界面停在"看着像连着的"假状态。 */
-                    handleDrop(client);
-                    return;
-                }
-                continue;
+                // A timed-out partial frame cannot be resumed as a new frame.
+                handleDrop(client);return;
             }
             if (payload == null) return;
             int opcode = meta[0];
@@ -647,7 +676,7 @@ public final class PhonePadServer {
         }
     }
 
-    private void onMessage(Socket client, String text, OutputStream out, String peerIp) throws IOException {
+    private synchronized void onMessage(Socket client, String text, OutputStream out, String peerIp) throws IOException {
         String type = field(text, "type");
         if (type == null) return;
         /* v0.3.0.5：只有当前这台手机的报文算数。被抢占 / 被关掉服务的旧连接即使还有
@@ -673,8 +702,8 @@ public final class PhonePadServer {
                         clientSocket = client;
                         clientOut = out;
                     }
-                    send(out, "{\"type\":\"welcome\",\"slot\":1,\"gameId\":\"" + escape(gameId)
-                            + "\",\"padStyle\":\"" + padStyle + "\"}");
+                    client.setSoTimeout(0); // Watchdog closes idle/partial reads.
+                    send(out, welcome());
                     /* v0.3.0.3：握手成功的同一拍清掉错误并通知界面，状态切换不再依赖二维码刷新链。 */
                     error = "";
                     if (replaced && previous != null && previous != client) {
@@ -724,6 +753,11 @@ public final class PhonePadServer {
                 if (action == null || action.isEmpty()) return;
                 link.touch(now);
                 listener.onPhonePadControl(action);
+                return;
+            }
+            case "bye": {
+                if(!link.connected())return;
+                listener.onPhonePadControl("disconnect");
                 return;
             }
             case "mode": {
@@ -839,8 +873,7 @@ public final class PhonePadServer {
             for (int i = 7; i >= 0; i--) frame.write((int) (((long) length >>> (8 * i)) & 0xFF));
         }
         frame.write(payload, 0, payload.length);
-        out.write(frame.toByteArray());
-        out.flush();
+        synchronized(out){out.write(frame.toByteArray());out.flush();}
     }
 
     private static void send(OutputStream out, String json) throws IOException {

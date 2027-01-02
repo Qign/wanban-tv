@@ -232,4 +232,15 @@ public class DexInstallerTest {
         assertEquals(2, classes.size());
         assertEquals("Ltv/wanban/apps/maze/MazeChaseApp;", classes.get(0));
     }
+    @org.junit.Test public void audioBank256AndEntryBoundary512Install() throws Exception {
+        for(int count:new int[]{256,510}){
+            Pkg pkg=new Pkg();for(int i=0;i<count;i++)pkg.extra.add(new String[]{"assets/audio/"+i+".wav","x"});
+            byte[] bytes=pkg.zip();java.io.File installed=DexInstaller.install(writePart(bytes),item(bytes,-1),tempDir());
+            assertTrue(new java.io.File(installed,"assets/audio/"+(count-1)+".wav").isFile());DexInstaller.deleteApp(tempDir(),ID);
+        }
+    }
+    @org.junit.Test public void entry513StillFailsBeforeExtraction() throws Exception {
+        Pkg pkg=new Pkg();for(int i=0;i<511;i++)pkg.extra.add(new String[]{"assets/audio/"+i+".wav","x"});
+        assertEquals("zip-bomb",installExpectingFailure(pkg));
+    }
 }

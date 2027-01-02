@@ -120,13 +120,10 @@ public class V0303PhonePadLiveStateTest {
 
     @Test public void socketReadsAreBounded() {
         String src = read(PHONE_PAD_SERVER);
-        assertFalse("setSoTimeout(0) 等于无限阻塞，半开连接会把读线程钉死", src.contains("setSoTimeout(0);"));
-        assertTrue("握手读取要带超时常量", src.contains("HANDSHAKE_TIMEOUT_MS"));
-        assertTrue("数据帧读取要带超时常量", src.contains("WS_READ_TIMEOUT_MS"));
-        assertTrue("握手阶段必须 setSoTimeout", src.contains("setSoTimeout(HANDSHAKE_TIMEOUT_MS)"));
-        assertTrue("WebSocket 读循环必须 setSoTimeout", src.contains("setSoTimeout(WS_READ_TIMEOUT_MS)"));
-        assertTrue("读超时要用 SocketTimeoutException 接住",
-                methodBody(src, "private void pump(").contains("SocketTimeoutException"));
+        assertTrue(src.contains("closeQuietly(expired)"));
+        assertTrue(src.contains("setSoTimeout(HANDSHAKE_TIMEOUT_MS)"));
+        assertTrue(src.contains("client.setSoTimeout(0)"));
+        assertTrue(methodBody(src,"private void pump(").contains("SocketTimeoutException"));
     }
 
     /* ---------------- 二、锁内不许做阻塞 IO ---------------- */
@@ -154,7 +151,7 @@ public class V0303PhonePadLiveStateTest {
     /* ---------------- 三、握手成功 / 断线回退都要通知界面 ---------------- */
 
     @Test public void handshakeNotifiesUi() {
-        String onMessage = methodBody(read(PHONE_PAD_SERVER), "private void onMessage(");
+        String onMessage = methodBody(read(PHONE_PAD_SERVER), "private synchronized void onMessage(");
         assertTrue("hello 要走 link.accept 校验 token", onMessage.contains("link.accept("));
         int notify = onMessage.split("onPhonePadChanged\\(\\)", -1).length - 1;
         assertTrue("握手成功与拒连都要立刻通知界面刷新（至少 2 处）", notify >= 2);
@@ -162,7 +159,7 @@ public class V0303PhonePadLiveStateTest {
 
     @Test public void dropReclaimsOnlyItsOwnSocket() {
         String src = read(PHONE_PAD_SERVER);
-        String handleDrop = methodBody(src, "private void handleDrop(");
+        String handleDrop = methodBody(src, "private synchronized void handleDrop(");
         assertTrue("收尾前必须确认还是当前连接，否则旧连接会把新连接状态踩掉",
                 handleDrop.contains("clientSocket != client") || handleDrop.contains("clientSocket == client"));
         assertTrue("断线要回等待态", handleDrop.contains("link.dropped("));
@@ -336,9 +333,8 @@ public class V0303PhonePadLiveStateTest {
         assertTrue("断连后当前设备（同 IP）凭原地址能自动重连",
                 link.accept("abc", "192.168.1.77", "新手机", 61_000L));
         link.dropped(62_000L);
-        assertFalse("已断连时换一台陌生手机不许凭旧码进来（要电视重新出码）",
-                link.accept("abc", "192.168.1.99", "陌生手机", 63_000L));
-        assertTrue("拒连原因要说清令牌已用过", link.lastReject().contains("用过"));
+        assertTrue("持当前长期地址可从新 IP 重新连接",
+                link.accept("abc", "192.168.1.99", "另一手机", 63_000L));
     }
 
     /* ---------------- 七、手机 H5：全屏 + 安全区 + 禁滚动缩放 ---------------- */

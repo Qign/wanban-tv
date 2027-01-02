@@ -35,7 +35,7 @@ import tv.wanban.service.market.SourceIndex;
  */
 public final class DexInstaller {
     public static final int MAX_UNCOMPRESSED = 16 * 1024 * 1024;
-    public static final int MAX_ENTRIES = 256;
+    public static final int MAX_ENTRIES = 512;
 
     public static final class InstallException extends Exception {
         public final String code;

@@ -135,7 +135,8 @@ public class WebGameActivity extends Activity {
                 Uri target = request.getUrl();
                 if (target == null) return null;
                 WebResourceResponse local = assetLoader.shouldInterceptRequest(target);
-                if (local != null) return local;
+                if (local != null) return injectOfflineSound(local);
+
                 return null;
             }
 
@@ -145,6 +146,7 @@ public class WebGameActivity extends Activity {
                 hideStatus();
                 /* v0.4.0.3：页面就绪后确认 JS 桥在位（正常在 loadUrl 前就装好了，这里兜一次）。 */
                 installHostBridge(view);
+                applyOfflineSound();
                 /* v0.4.0.2: 首屏 DOM 就绪后立刻解静音（只有桌面网页会真的注入）。 */
                 applyMediaGovernance(view);
                 probeRound++;
@@ -538,8 +540,30 @@ public class WebGameActivity extends Activity {
         }
     }
 
-    /** 页面 → 宿主的单向回传：只有暂停态。 */
+    private boolean offlineSoundEnabled() {
+        return tv.wanban.core.settings.AppSounds.enabled(getSharedPreferences("wanban_local",MODE_PRIVATE),2);
+    }
+    private void applyOfflineSound() {
+        if(web!=null&&WebGameModule.isOffline(gameId))web.evaluateJavascript("window.__wanbanSetGameSound&&window.__wanbanSetGameSound("+offlineSoundEnabled()+")",null);
+    }
+    private WebResourceResponse injectOfflineSound(WebResourceResponse response) {
+        if(!"text/html".equalsIgnoreCase(response.getMimeType()))return response;
+        try(java.io.InputStream input=response.getData();java.io.InputStream source=getAssets().open("www/host-game-audio.js")) {
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] block=new byte[8192];int got;
+            while((got=input.read(block))!=-1)bytes.write(block,0,got);
+            String html=new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8);bytes.reset();
+            while((got=source.read(block))!=-1)bytes.write(block,0,got);
+            String js=new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8).replace("__ENABLED__",String.valueOf(offlineSoundEnabled()));
+            String script="<script>"+js+"</script>";
+            java.util.regex.Matcher head=java.util.regex.Pattern.compile("<head[^>]*>",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+            html=head.find()?html.substring(0,head.end())+script+html.substring(head.end()):script+html;
+            response.setData(new java.io.ByteArrayInputStream(html.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            return response;
+        }catch(java.io.IOException error){return new WebResourceResponse("text/plain","UTF-8",new java.io.ByteArrayInputStream("H5 audio initialization failed".getBytes(java.nio.charset.StandardCharsets.UTF_8)));}
+    }
+    /** Offline game bridge. */
     private final class HostBridge {
+        @JavascriptInterface public boolean isSoundEnabled(){return offlineSoundEnabled();}
         @JavascriptInterface
         public void onPauseStateChanged(boolean paused) {
             pagePaused = paused;
@@ -610,6 +634,7 @@ public class WebGameActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
+        applyOfflineSound();
     }
 
     @Override

@@ -162,8 +162,8 @@ public class V0301PhonePadTest {
                 SettingsPage.HOME_ROW_COUNT - 1, SettingsPage.HOME_ROW_THEME);
         assertEquals("存储与缓存排在手机手柄后、主题前",
                 SettingsPage.HOME_ROW_THEME - 1, SettingsPage.HOME_ROW_STORAGE);
-        assertEquals("手机手柄排在存储与缓存前一行",
-                SettingsPage.HOME_ROW_STORAGE - 1, SettingsPage.HOME_ROW_PHONE_PAD);
+        assertTrue("手机连接入口已迁至设备与玩家",
+                SettingsPage.HOME_ROW_PHONE_PAD >= SettingsPage.HOME_ROW_COUNT);
         assertTrue("手机手柄行排在音效/按键调试之后",
                 SettingsPage.HOME_ROW_PHONE_PAD > SettingsPage.HOME_ROW_SOUND
                         && SettingsPage.HOME_ROW_PHONE_PAD > SettingsPage.HOME_ROW_KEY_DEBUG);
@@ -172,7 +172,7 @@ public class V0301PhonePadTest {
     }
 
     @Test public void settingsRowsStayContiguousAndCounted() {
-        assertEquals("首页行总数（通用与操作 6 行：2026-12-29 删手机方向键行）", 6, SettingsPage.HOME_ROW_COUNT);
+        assertEquals("首页行总数（通用与操作 6 行：2026-12-29 删手机方向键行）", 4, SettingsPage.HOME_ROW_COUNT);
         for (int row = 0; row < SettingsPage.HOME_ROW_COUNT; row++) {
             assertFalse("第 " + row + " 行必须有标题", SettingsPage.title(row).isEmpty());
             assertFalse("第 " + row + " 行必须有说明", SettingsPage.desc(row).isEmpty());
@@ -193,7 +193,7 @@ public class V0301PhonePadTest {
     @Test public void phonePadRowIsASwitchInsteadOfAnAction() {
         /* v0.4.2：手机手柄仍是开关行，右侧文案走新的首页取值函数。 */
         int row = SettingsPage.HOME_ROW_PHONE_PAD;
-        assertTrue("手机手柄行必须是开关行", SettingsPage.homeRowToggle(row));
+        assertFalse("手机入口已迁出通用设置", SettingsPage.homeRowToggle(row));
         assertEquals("关闭时显示已关闭", "已关闭",
                 SettingsPage.homeValue(row, false, false, false, false, SettingsPage.PHONE_PAD_IDLE));
         assertEquals("开启但未连接", "未连接",

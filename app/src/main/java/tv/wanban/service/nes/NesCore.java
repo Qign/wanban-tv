@@ -33,6 +33,7 @@ final class NesCore {
     static native int runFrame(int[] out);
 
     static native void setButtons(int mask);
+    static native void setPlayerButtons(int port, int mask);
 
     static native int stateSize();
 

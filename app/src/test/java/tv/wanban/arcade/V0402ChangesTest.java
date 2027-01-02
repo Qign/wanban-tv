@@ -145,63 +145,18 @@ public class V0402ChangesTest {
 
     /* ---------------- D：版本 ---------------- */
 
-    @Test public void versionBumpedTo0405() {
+    @Test public void buildVersionMatchesGeneratedManifestConfiguration() {
         String gradle = read("build.gradle.kts");
-        /* 0.4.0.1..0.4.0.8 按第 4 位递增规则逐版升号；0.5.0 / 54 转正式版收口；
-         * 0.5.0.1 / 55 是去数字槽位重构的 Beta 测试包；0.5.0.2 / 56 是在线网页应用迁 webapps.json；
-         * 0.5.0.3 / 57 是分发小应用在线更新；0.5.0.4 / 58 是默认收藏只留内置离线 22 号；
-         * 0.5.1 / 59 转正式版收口（0.5.0.1~0.5.0.4 全部 Beta 改动 + 手机虚拟按键 v0.4.1/v0.4.2）；
-         * 0.5.2.1 / 60 是 Beta 测试包：虚拟按键指针锁定 + 激进 A/B（120u/108u）+ 插件通道（手机手柄 H5）+ 设置扩展与插件分类；
-         * 0.5.2.2 / 61 是 Beta 测试包：虚拟手柄标准 Android 手柄协议（DPAD_* / A/B/X/Y / L1/R1/L2/R2 / START/SELECT/BACK，
-         * 按键由 input 声明决定）+ pad-layout 布局参数包（设置 › 扩展与插件）+ M 键连发修饰；
-         * 0.5.2.3 / 62 是 Beta 测试包：连发改由分发声明 input.turbo 给出（宿主不再识别 KIND_FC）、
-         * pad-layout 升 v2 多样式（顶部切换键，默认左摇杆）、暂停面板移除「按键样式」、
-         * 连发视觉改为 M 键外圈提示色 + 连发键右上角小点、取消窗口常亮跟随系统自动休眠。 */
-        assertFalse("0.4.0.8 已由 0.5.0 接续", gradle.contains("appVersionName = \"0.4.0.8\""));
-        assertFalse("0.5.1 已由 0.5.2.1 接续", gradle.contains("appVersionName = \"0.5.1\""));
-        assertFalse("0.5.2.1 已由 0.5.2.2 接续", gradle.contains("appVersionName = \"0.5.2.1\""));
-        assertFalse("0.5.2.2 已由 0.5.2.3 接续", gradle.contains("appVersionName = \"0.5.2.2\""));
-        assertFalse("0.5.2.3 已由 0.5.2.4 接续", gradle.contains("appVersionName = \"0.5.2.3\""));
-        assertFalse("0.5.2.4 已由 0.5.2.5 接续", gradle.contains("appVersionName = \"0.5.2.4\""));
-        assertFalse("0.5.2.5 已由 0.5.2.6 接续", gradle.contains("appVersionName = \"0.5.2.5\""));
-        assertFalse("0.5.2.6 已由 0.5.2.7 接续", gradle.contains("appVersionName = \"0.5.2.6\""));
-        assertFalse("0.5.2.7 已由 0.5.2.8 接续", gradle.contains("appVersionName = \"0.5.2.7\""));
-        assertFalse("0.5.2.8 已由 0.5.2.9 接续", gradle.contains("appVersionName = \"0.5.2.8\""));
-        assertFalse("0.5.2.9 已由 0.5.2.10 接续", gradle.contains("appVersionName = \"0.5.2.9\""));
-        assertFalse("0.5.2.10 已由 0.5.3 正式版接续", gradle.contains("appVersionName = \"0.5.2.10\""));
-        assertFalse("0.5.3 正式版已由测试包接续", gradle.contains("appVersionName = \"0.5.3\""));
-        assertFalse("0.5.3.1 测试包已由 0.5.3.2 接续", gradle.contains("appVersionName = \"0.5.3.1\""));
-        assertFalse("0.5.3.2 测试包已由 0.5.3.3 接续", gradle.contains("appVersionName = \"0.5.3.2\""));
-        assertFalse("0.5.3.3 测试包已由 0.5.3.4 本地包接续", gradle.contains("appVersionName = \"0.5.3.3\""));
-        assertFalse("0.5.3.4 本地包已由 0.5.4 正式版接续", gradle.contains("appVersionName = \"0.5.3.4\""));
-        assertTrue("versionName 为市场动态与播放优化测试版", gradle.contains("appVersionName = \"0.5.6.8\""));
-        assertFalse("0.5.5 正式版已由 0.5.5.10 测试包接续", gradle.contains("appVersionName = \"0.5.5\""));
-        assertFalse("0.5.5.1 本地包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.1\""));
-        assertFalse("0.5.5.2 本地包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.2\""));
-        assertFalse("0.5.5.3 本地包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.3\""));
-        assertFalse("0.5.5.4 本地包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.4\""));
-        assertFalse("0.5.5.5 本地包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.5\""));
-        assertFalse("0.5.5.6 测试包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.6\""));
-        assertFalse("0.5.5.7 测试包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.7\""));
-        assertFalse("0.5.5.8 测试包已由 0.5.5.10 接续", gradle.contains("appVersionName = \"0.5.5.8\""));
-        Matcher matcher = Pattern.compile("appVersionCode\\s*=\\s*(\\d+)").matcher(gradle);
-        assertTrue("能读到 versionCode", matcher.find());
-        assertEquals("versionCode 升到 103", 103, Integer.parseInt(matcher.group(1)));
-        assertFalse("不能残留 86 的 versionCode", gradle.contains("appVersionCode = 86"));
-        assertFalse("不能残留 84 的 versionCode", gradle.contains("appVersionCode = 84"));
-        assertFalse("不能残留 83 的 versionCode", gradle.contains("appVersionCode = 83"));
-        assertFalse("不能残留 77 的 versionCode", gradle.contains("appVersionCode = 77"));
-        assertFalse("不能残留 76 的 versionCode", gradle.contains("appVersionCode = 76"));
-        assertFalse("不能残留 70 的 versionCode", gradle.contains("appVersionCode = 70"));
-        assertFalse("不能残留 71 的 versionCode", gradle.contains("appVersionCode = 71"));
-        assertFalse("不能残留 72 的 versionCode", gradle.contains("appVersionCode = 72"));
-        assertFalse("不能残留 73 的 versionCode", gradle.contains("appVersionCode = 73"));
-        assertFalse("不能残留 74 的 versionCode", gradle.contains("appVersionCode = 74"));
-        assertFalse("不能残留 65 的 versionCode", gradle.contains("appVersionCode = 65"));
-        assertFalse("不能残留 66 的 versionCode", gradle.contains("appVersionCode = 66"));
-        assertFalse("不能残留 67 的 versionCode", gradle.contains("appVersionCode = 67"));
-        assertFalse("不能残留 68 的 versionCode", gradle.contains("appVersionCode = 68"));
-        assertFalse("不能残留 69 的 versionCode", gradle.contains("appVersionCode = 69"));
+        Matcher name = Pattern.compile("(?m)^val appVersionName = \"(\\d+\\.\\d+\\.\\d+(?:\\.\\d+)?)\"[ \\t]*$").matcher(gradle);
+        assertTrue("唯一版本名为三段正式号或四段测试号", name.find());
+        assertEquals("生成配置沿用 Gradle 版本名", BuildConfig.VERSION_NAME, name.group(1));
+        assertFalse("版本名只能定义一次", name.find());
+        Matcher code = Pattern.compile("(?m)^val appVersionCode = (\\d+)[ \\t]*$").matcher(gradle);
+        assertTrue("能读到 versionCode", code.find());
+        int parsedCode = Integer.parseInt(code.group(1));
+        assertTrue("versionCode 为合法正整数", parsedCode > 0 && parsedCode <= 2100000000);
+        assertEquals("生成配置沿用 Gradle versionCode", BuildConfig.VERSION_CODE, parsedCode);
+        assertFalse("versionCode 只能定义一次", code.find());
     }
 
     /* ---------------- 工具 ---------------- */

@@ -101,18 +101,20 @@ public class V0306PhonePadControlTest {
 
     /* ---------------- token：局域网放宽到同一 IP ---------------- */
 
-    @Test public void sameIpCanReconnectWithOldToken() {
-        String src = read(PHONE_PAD_LINK);
-        assertTrue("需要算出是否原设备", src.contains("boolean knownDevice"));
-        assertTrue("token 校验要对原设备放行", src.contains("&& !knownDevice)"));
-        assertTrue("已用过 token 也对原设备放行", src.contains("if (tokenUsed && !replaces && !knownDevice)"));
+    @Test public void resetTokenRejectsOldAddressesEvenForSameIp() {
+        tv.wanban.service.pad.PhonePadLink link=new tv.wanban.service.pad.PhonePadLink();
+        link.opened("http://tv", "first",0);
+        assertTrue(link.accept("first","192.168.1.8","phone",1));
+        link.dropped(2);link.opened("http://tv","second",3);
+        assertFalse(link.accept("first","192.168.1.8","phone",4));
+        assertTrue(link.accept("second","192.168.1.8","phone",5));
     }
-
-    @Test public void otherDevicesStillNeedCurrentToken() {
-        String src = read(PHONE_PAD_LINK);
-        /* 放宽只到「同一 IP」，陌生 IP 拿旧 token 依然要挡住。 */
-        assertTrue("陌生设备仍校验 token", src.contains("!this.token.equals(token)"));
-        assertTrue("保留拒绝文案", src.contains("这枚二维码已经用过"));
+    @Test public void currentAddressCanBeReusedFromANewIpAfterDisconnect() {
+        tv.wanban.service.pad.PhonePadLink link=new tv.wanban.service.pad.PhonePadLink();
+        link.opened("http://tv","stable",0);
+        assertTrue(link.accept("stable","192.168.1.8","one",1));link.dropped(2);
+        assertTrue(link.accept("stable","192.168.1.9","two",3));
+        assertFalse(link.accept("old","192.168.1.9","two",4));
     }
 
     /* ---------------- H5：按状态 A 重排 ---------------- */
@@ -179,10 +181,11 @@ public class V0306PhonePadControlTest {
         assertFalse("重试不能要求重新扫码", body.contains("location.reload"));
     }
 
-    @Test public void handheldAutoReconnectsAtMostThreeTimes() {
+    @Test public void handheldKeepsRetryingWithBoundedBackoff() {
         String html = read(HANDHELD);
         assertTrue("断线自动重试", html.contains("scheduleReconnect()"));
-        assertTrue("重试上限 3 次", html.contains("retryCount >= 3"));
+        assertFalse(html.contains("retryCount >= 3"));
+        assertTrue(html.contains("Math.min(10000"));
     }
 
     /* ---------------- 版本 ---------------- */

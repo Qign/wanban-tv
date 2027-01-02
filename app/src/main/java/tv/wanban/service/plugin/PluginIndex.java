@@ -37,7 +37,7 @@ public final class PluginIndex {
     /** 模拟器核心插件（仅保留 kind，宿主未实现）。 */
     public static final String KIND_CORE = "core";
     /** 宿主内置手机手柄页对应的版本号：与 v1.0.0 插件同一份内容，首装不会无意义地重下一份。 */
-    public static final String BUILTIN_PAD_VERSION = "1.0.0";
+    public static final String BUILTIN_PAD_VERSION = "1.0.2";
     /** v0.5.2.2：内置布局不按插件版本号管理；没装 pad-layout 时一律用宿主内置布局。 */
     public static final String BUILTIN_LAYOUT_VERSION = "";
 

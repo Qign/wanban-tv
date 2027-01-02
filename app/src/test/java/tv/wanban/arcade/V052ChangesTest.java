@@ -138,7 +138,7 @@ public class V052ChangesTest {
         assertEquals("已装插件显示版本",
                 "插件 v1.0.0", SettingsPage.pluginPadValue(false, false, 0, "1.0.0", "1.0.0", ""));
         assertEquals("清单更新时提示可更新",
-                "可更新 v1.0.1", SettingsPage.pluginPadValue(false, false, 0, "", "1.0.1", ""));
+                "可更新 v1.0.3", SettingsPage.pluginPadValue(false, false, 0, "", "1.0.3", ""));
         assertEquals("下载中显示进度",
                 "下载中 42%", SettingsPage.pluginPadValue(false, true, 42, "", "1.0.1", ""));
         assertEquals("检查中…", SettingsPage.pluginPadValue(true, false, 0, "", "1.0.1", ""));

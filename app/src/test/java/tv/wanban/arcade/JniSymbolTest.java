@@ -20,7 +20,7 @@ import org.junit.Test;
 public class JniSymbolTest {
 
     private static final String[] NATIVE_METHODS = {
-            "create", "load", "runFrame", "setButtons", "stateSize", "saveState", "loadState",
+            "create", "load", "runFrame", "setButtons", "setPlayerButtons", "stateSize", "saveState", "loadState",
             "reset", "destroy", "width", "height", "fps", "bindAudio", "sampleRate",
             "setAudioEnabled", "audioFrames"
     };

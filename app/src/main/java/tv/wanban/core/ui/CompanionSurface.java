@@ -169,8 +169,9 @@ public final class CompanionSurface {
     private void drawNavIcon(Canvas c,int index,float x,float y,int color) {
         p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.5f);
         if(index==0){for(int i=0;i<3;i++){float a=x+4+i*6;c.drawLine(a,y-8,a,y+8,p);c.drawLine(a-3,y+(i-1)*4,a+3,y+(i-1)*4,p);}}
-        else if(index==1){for(int i=0;i<2;i++){c.drawRect(x+2,y-8+i*10,x+19,y-1+i*10,p);c.drawCircle(x+6,y-4.5f+i*10,1,p);}}
-        else if(index==2){c.drawCircle(x+10,y,8,p);c.drawLine(x+16,y-9,x+18,y-2,p);c.drawLine(x+18,y-2,x+11,y-3,p);}
+        else if(index==1){c.drawRoundRect(x,y-6,x+22,y+8,4,4,p);c.drawLine(x+4,y+1,x+10,y+1,p);c.drawLine(x+7,y-2,x+7,y+4,p);c.drawCircle(x+16,y-1,1,p);c.drawCircle(x+18,y+3,1,p);}
+        else if(index==2){for(int i=0;i<2;i++){c.drawRect(x+2,y-8+i*10,x+19,y-1+i*10,p);c.drawCircle(x+6,y-4.5f+i*10,1,p);}}
+        else if(index==3){c.drawCircle(x+10,y,8,p);c.drawLine(x+16,y-9,x+18,y-2,p);c.drawLine(x+18,y-2,x+11,y-3,p);}
         else{c.drawRect(x+3,y-6,x+18,y+9,p);c.drawRect(x+8,y-10,x+13,y-4,p);}
         p.setStyle(Paint.Style.FILL);
     }

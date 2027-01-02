@@ -46,8 +46,8 @@ public class V0404SettingsNavTest {
     @Test public void leftColumnMovesUpDownAndStaysInsideFullScreenNav() {
         assertEquals("v2 全屏无顶部 Tab：通用与操作按上停住不外抛",
                 SettingsPage.CATEGORY_GENERAL, SettingsPage.movedCategory(SettingsPage.CATEGORY_GENERAL, -1));
-        assertEquals("通用与操作按下：切到市场源管理",
-                SettingsPage.CATEGORY_SOURCES,
+        assertEquals("通用与操作按下：切到设备与玩家",
+                SettingsPage.CATEGORY_PLAYERS,
                 SettingsPage.movedCategory(SettingsPage.CATEGORY_GENERAL, 1));
         assertEquals("市场源管理按下：切到版本与更新",
                 SettingsPage.CATEGORY_UPDATE,
@@ -62,8 +62,8 @@ public class V0404SettingsNavTest {
                 SettingsPage.CATEGORY_UPDATE,
                 SettingsPage.movedCategory(SettingsPage.CATEGORY_PLUGINS, -1));
         assertEquals("最下继续按下：停在原分类不循环",
-                SettingsPage.CATEGORY_PLUGINS,
-                SettingsPage.movedCategory(SettingsPage.CATEGORY_PLUGINS, 1));
+                SettingsPage.CATEGORY_SOUND,
+                SettingsPage.movedCategory(SettingsPage.CATEGORY_SOUND, 1));
     }
 
     @Test public void rightColumnMovesUpDownAndClampsAtEdges() {
@@ -76,7 +76,7 @@ public class V0404SettingsNavTest {
         assertEquals("中间正常上移", 1, SettingsPage.movedRow(2, -1, rows));
         assertEquals("版本与更新分类三行（当前版本 + 自动检查 + 下载代理）", 3,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
-        assertEquals("通用与操作分类六行（2026-12-29 删手机方向键行）", 6,
+        assertEquals("通用与操作分类五行，手机入口迁出", 4,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
         assertEquals("市场源管理行数 = 刷新全部 + 源个数", 4,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_SOURCES, 3));
@@ -106,7 +106,7 @@ public class V0404SettingsNavTest {
         assertTrue(SettingsPage.isCategoryFocus(SettingsPage.CATEGORY_UPDATE));
         assertTrue(SettingsPage.isCategoryFocus(SettingsPage.CATEGORY_PLUGINS));
         assertFalse(SettingsPage.isCategoryFocus(SettingsPage.focusOfRow(0)));
-        assertEquals(4, SettingsPage.focusOfRow(0));
+        assertEquals(6, SettingsPage.focusOfRow(0));
         assertEquals(0, SettingsPage.rowOfFocus(SettingsPage.focusOfRow(0)));
     }
 

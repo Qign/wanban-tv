@@ -37,10 +37,12 @@ public final class SettingsPage {
     /* ---------------- 左栏四大分类 ---------------- */
 
     public static final int CATEGORY_GENERAL = 0;
-    public static final int CATEGORY_SOURCES = 1;
-    public static final int CATEGORY_UPDATE = 2;
-    public static final int CATEGORY_PLUGINS = 3;
-    public static final int CATEGORY_COUNT = 4;
+    public static final int CATEGORY_PLAYERS = 1;
+    public static final int CATEGORY_SOURCES = 2;
+    public static final int CATEGORY_UPDATE = 3;
+    public static final int CATEGORY_PLUGINS = 4;
+    public static final int CATEGORY_SOUND = 5;
+    public static final int CATEGORY_COUNT = 6;
 
     public static final String CATEGORY_GENERAL_TITLE = "通用与操作";
     /** 2026-12-29：副标题由条目罗列改为用途概括（原「主题 · 音效 · 按键调试 · 详情入口 · 手柄」超宽出卡）。 */
@@ -54,23 +56,26 @@ public final class SettingsPage {
 
     /** 右栏列头说明（画板 y=228，2026-12-29 页头上移 40px）。 */
     static final String[] CATEGORY_PANE_SUB = {
-            "主题、音效、按键调试、应用进入方式与手机手柄",
+            "主题、按键调试与应用进入方式",
+            "管理设备与 P1–P4 · FC 本轮使用 P1、P2",
             CATEGORY_SOURCES_DESC,
             "当前版本 · 检测结果 · 更新通道",
             "手柄页与布局包在线更新、恢复内置",
+            "按应用类型记忆 · 播放器声音由播放器控制",
     };
 
     /*
      * 通用与操作 6 行（2026-12-29：删「手机方向键」行——手机键位布局已由手机端配置独立管理，
      * 设置页不再重复入口；主题行仍排最后）。
      */
-    public static final int HOME_ROW_SOUND = 0;
-    public static final int HOME_ROW_KEY_DEBUG = 1;
-    public static final int HOME_ROW_APP_ENTRY = 2;
-    public static final int HOME_ROW_PHONE_PAD = 3;
-    public static final int HOME_ROW_STORAGE = 4;
-    public static final int HOME_ROW_THEME = 5;
-    public static final int HOME_ROW_COUNT = 6;
+    public static final int HOME_ROW_SOUND = 99;
+    public static final int HOME_ROW_KEY_DEBUG = 0;
+    public static final int HOME_ROW_APP_ENTRY = 1;
+    /** Compatibility-only id; phone connection now lives under Devices & Players. */
+    public static final int HOME_ROW_PHONE_PAD = 100;
+    public static final int HOME_ROW_STORAGE = 2;
+    public static final int HOME_ROW_THEME = 3;
+    public static final int HOME_ROW_COUNT = 4;
 
     /* ---------------- 通用与操作 · 主题（2026-12-29 多色主题） ---------------- */
 
@@ -186,7 +191,7 @@ public final class SettingsPage {
 
     public static String title(int row) {
         switch (row) {
-            case HOME_ROW_SOUND: return "音效";
+            case HOME_ROW_SOUND: return "应用声音";
             case HOME_ROW_KEY_DEBUG: return "按键调试";
             case HOME_ROW_APP_ENTRY: return APP_ENTRY_TITLE;
             case HOME_ROW_PHONE_PAD: return "手机手柄";
@@ -198,7 +203,7 @@ public final class SettingsPage {
 
     public static String desc(int row) {
         switch (row) {
-            case HOME_ROW_SOUND: return "启动音效与按键反馈音";
+            case HOME_ROW_SOUND: return "按 FC、小应用和打包 H5 分别控制";
             case HOME_ROW_KEY_DEBUG: return "显示按键映射与调试信息";
             case HOME_ROW_APP_ENTRY: return APP_ENTRY_ROW_DESC;
             case HOME_ROW_PHONE_PAD: return "扫码连接手机作为手柄";
@@ -249,6 +254,8 @@ public final class SettingsPage {
 
     public static String categoryTitle(int category) {
         switch (category) {
+            case CATEGORY_SOUND: return "应用声音";
+            case CATEGORY_PLAYERS: return "设备与玩家";
             case CATEGORY_SOURCES: return CATEGORY_SOURCES_TITLE;
             case CATEGORY_UPDATE: return CATEGORY_UPDATE_TITLE;
             case CATEGORY_PLUGINS: return CATEGORY_PLUGINS_TITLE;
@@ -258,6 +265,8 @@ public final class SettingsPage {
 
     public static String categoryDesc(int category) {
         switch (category) {
+            case CATEGORY_SOUND: return "FC · 小应用 · H5";
+            case CATEGORY_PLAYERS: return "玩家位置 · 手机手柄 · 已连接设备";
             case CATEGORY_SOURCES: return CATEGORY_SOURCES_DESC;
             case CATEGORY_UPDATE: return CATEGORY_UPDATE_DESC;
             case CATEGORY_PLUGINS: return CATEGORY_PLUGINS_DESC;
@@ -301,6 +310,8 @@ public final class SettingsPage {
     }
 
     public static int homeRowCount(int category, int sourceCount) {
+        if (category == CATEGORY_SOUND) return 3;
+        if (category == CATEGORY_PLAYERS) return 7;
         if (category == CATEGORY_SOURCES) return 1 + Math.max(0, sourceCount);
         if (category == CATEGORY_UPDATE) return UPDATE_ROW_COUNT;
         if (category == CATEGORY_PLUGINS) return PLUGIN_ROW_COUNT;

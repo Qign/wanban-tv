@@ -137,7 +137,7 @@ public class V0309PhonePadFullscreenLayoutTest {
         assertTrue("抬起键名不变", html.contains("send({ type: \"key\", code: code, action: \"up\" });"));
         assertTrue("轴上报不变", html.contains("send({ type: \"axis\", x: Math.round(axisX * 1000) / 1000"));
         assertTrue("控制回执不变", html.contains("send({ type: \"control\", action: \"resume\" });"));
-        assertTrue("心跳不变", html.contains("send({ type: \"ping\""));
+        assertTrue("心跳不变", html.contains("send({type:'ping'"));
         assertTrue("主动断开不变", html.contains("send({ type: \"bye\""));
         assertTrue("断线重连仍在", html.contains("scheduleReconnect"));
         assertTrue("页头不再有暂停按钮", !html.contains("getElementById(\"pauseKey\")"));

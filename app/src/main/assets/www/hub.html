@@ -270,11 +270,11 @@
     if (!msg || !msg.type) return;
     if (msg.type === "welcome") {
       connected = true;
-      session = msg.slot || 1;
+      session = typeof msg.slot === "number" ? msg.slot : 1;
       $("mask").classList.remove("on");
       setStatus(true, "已连接");
       $("dbgHost").textContent = location.host;
-      $("dbgSession").textContent = session + "P · 手机控制端";
+      $("dbgSession").textContent = (session > 0 ? "P" + session : "未分配") + " · 手机控制端";
       clearInterval(pingTimer);
       pingTimer = setInterval(function () { send({ type: "ping", t: String(Date.now()) }); }, 2000);
       sendHub("state");

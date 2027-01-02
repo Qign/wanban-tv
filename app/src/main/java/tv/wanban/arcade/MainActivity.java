@@ -215,6 +215,13 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         return handled;
     }
 
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if(arcadeView!=null)arcadeView.trimAudioMemory();
+    }
+    @Override public void onLowMemory() {
+        super.onLowMemory();if(arcadeView!=null)arcadeView.trimAudioMemory();
+    }
     @Override
     public void onBackPressed() {
         // ⑤: 大厅的返回键先弹「取消 / 退出」确认框，不再直接关闭应用。

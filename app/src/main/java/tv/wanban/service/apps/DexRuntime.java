@@ -138,11 +138,13 @@ public final class DexRuntime {
 
     public void setToastSink(ToastSink toastSink) { this.toastSink = toastSink; }
 
-    /** The hall's sound_on preference also controls every mini-app effect session. */
+    /** The Java mini-app category preference controls each effect session. */
     public void setSoundEnabled(boolean enabled) {
         soundEnabled = enabled;
         for (Loaded entry : loaded.values()) entry.context.setSoundEnabled(enabled);
     }
+
+    public void trimAudioMemory() { for(Loaded entry:loaded.values())entry.context.trimAudioMemory(); }
 
     /** Host/activity disposal; normal app exits release just that app. */
     public void close() {

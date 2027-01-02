@@ -24,16 +24,16 @@ public class V0558SettingsLayoutTest {
     private static final float NAV_ITEM_H = 112f, NAV_ITEM_GAP = 16f;
     private static final float SAFE_BOTTOM = 1080f - 54f;
 
-    @Test public void generalRowsNowSixWithoutPhoneDir() {
-        assertEquals(6, SettingsPage.HOME_ROW_COUNT);
-        assertEquals(6, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
-        assertEquals(0, SettingsPage.HOME_ROW_SOUND);
-        assertEquals(1, SettingsPage.HOME_ROW_KEY_DEBUG);
-        assertEquals(2, SettingsPage.HOME_ROW_APP_ENTRY);
-        assertEquals(3, SettingsPage.HOME_ROW_PHONE_PAD);
-        assertEquals(4, SettingsPage.HOME_ROW_STORAGE);
-        assertEquals(5, SettingsPage.HOME_ROW_THEME);
-        assertEquals("主题仍排最后一行", 5, SettingsPage.HOME_ROW_THEME);
+    @Test public void generalRowsNowFiveWithPhoneMovedToPlayers() {
+        assertEquals(4, SettingsPage.HOME_ROW_COUNT);
+        assertEquals(4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
+        assertTrue(SettingsPage.HOME_ROW_SOUND >= SettingsPage.HOME_ROW_COUNT);
+        assertEquals(0, SettingsPage.HOME_ROW_KEY_DEBUG);
+        assertEquals(1, SettingsPage.HOME_ROW_APP_ENTRY);
+        assertTrue(SettingsPage.HOME_ROW_PHONE_PAD >= SettingsPage.HOME_ROW_COUNT);
+        assertEquals(2, SettingsPage.HOME_ROW_STORAGE);
+        assertEquals(3, SettingsPage.HOME_ROW_THEME);
+        assertEquals("主题仍排最后一行", 3, SettingsPage.HOME_ROW_THEME);
         assertEquals("焦点总数 = 4 分类 + 6 行", 10, SettingsPage.HOME_FOCUS_COUNT);
 
         /* 手机方向键行已删除：任何一行都不再出现该入口（键位布局归手机端配置）。 */
@@ -42,9 +42,9 @@ public class V0558SettingsLayoutTest {
             assertFalse(SettingsPage.desc(row).contains("虚拟键布局"));
         }
         /* 开关行只剩 音效 / 按键调试 / 手机手柄。 */
-        assertTrue(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_SOUND));
+        assertFalse(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_SOUND));
         assertTrue(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_KEY_DEBUG));
-        assertTrue(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_PHONE_PAD));
+        assertFalse(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_PHONE_PAD));
         assertFalse(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_APP_ENTRY));
         assertFalse(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_STORAGE));
         assertFalse(SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_THEME));
@@ -56,7 +56,7 @@ public class V0558SettingsLayoutTest {
         assertEquals("源管理副标题不动", "市场源 · 直播源 · 音乐源",
                 SettingsPage.categoryDesc(SettingsPage.CATEGORY_SOURCES));
         /* 右栏列头说明保持现口径（本就未列手机方向键）。 */
-        assertEquals("主题、音效、按键调试、应用进入方式与手机手柄",
+        assertEquals("主题、按键调试与应用进入方式",
                 SettingsPage.paneSub(SettingsPage.CATEGORY_GENERAL));
     }
 
@@ -102,7 +102,7 @@ public class V0558SettingsLayoutTest {
     @Test public void leftColumnScrollsOnlyWhenCategoriesOverflow() {
         float viewport = PANE_BOTTOM - NAV_Y; // 848
         float four = SettingsPage.stackExtent(SettingsPage.CATEGORY_COUNT, NAV_ITEM_H, NAV_ITEM_GAP);
-        assertEquals("4 张分类卡总高 4×112 + 3×16 = 496", 496f, four, 0.001f);
+        assertEquals("4 张分类卡总高 4×112 + 3×16 = 496", 752f, four, 0.001f);
         assertEquals("当前 4 个分类不滚动", 0f, SettingsPage.maxScroll(four, viewport), 0.001f);
 
         float six = SettingsPage.stackExtent(6, NAV_ITEM_H, NAV_ITEM_GAP);

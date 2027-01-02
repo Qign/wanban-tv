@@ -88,6 +88,12 @@ public final class ArcadeView extends View {
     private static final float CARD_ICON_SIZE = 44f;
     private final SharedPreferences prefs;
     private final GamepadInput gamepadInput = new GamepadInput();
+    private tv.wanban.core.input.PlayerDeviceRegistry playerDevices;
+    private final java.util.HashMap<Integer,GamepadInput> nesDeviceAxes=new java.util.HashMap<>();
+    private final long[] playerStartAt=new long[2], playerMenuAt=new long[2];
+    private final int[] playerStartDevice=new int[2], playerMenuDevice=new int[2];
+    private boolean nesAssignmentsActive;
+    private boolean explicitPhoneDisconnect;
     private String screen = MENU;
     private int selected = 0;
 
@@ -216,10 +222,15 @@ public final class ArcadeView extends View {
             final boolean linked = link != null && link.connected();
             post(new Runnable() {
                 @Override public void run() {
+                    nes.releaseDevice(PHONE_PAD_DEVICE_ID);nesDeviceAxes.remove(PHONE_PAD_DEVICE_ID);
+                    phonePadAxisX=phonePadAxisY=0;
+                    for(int i=0;i<2;i++){if(playerStartDevice[i]==PHONE_PAD_DEVICE_ID)playerStartAt[i]=0;if(playerMenuDevice[i]==PHONE_PAD_DEVICE_ID)playerMenuAt[i]=0;}
+                    if(!linked)explicitPhoneDisconnect=false;
                     /* v0.3.0.6：手机一连上就把二维码浮层收掉，不挡电视画面；
                      * 只收浮层，服务、token、连接全部保持。 */
                     if (linked && phonePadDialog.visible()) hidePhonePad();
                     clearPhoneMouse();
+                    refreshPlayerDevices();
                     hallDirty = true;
                     invalidate();
                     /* 设置页的扫码弹窗（添加源·扫码 / 通用手机入口）跟随连接状态刷新 */
@@ -239,7 +250,12 @@ public final class ArcadeView extends View {
             post(()->{if(phonePadServer!=null&&phonePadServer.link().connected()&&hasWindowFocus())applyPhoneMouse(action,dx,dy);});
         }
         @Override public void onPhonePadMode(String mode) {
-            post(()->{clearPhoneMouse();if("mouse".equals(mode)&&hasWindowFocus()&&phonePadServer!=null&&phonePadServer.link().connected()){phoneMouse.move(0,0);invalidate();}});
+            post(()->{
+                nes.releaseDevice(PHONE_PAD_DEVICE_ID);phonePadAxisX=phonePadAxisY=0;
+                for(int i=0;i<2;i++){if(playerStartDevice[i]==PHONE_PAD_DEVICE_ID)playerStartAt[i]=0;if(playerMenuDevice[i]==PHONE_PAD_DEVICE_ID)playerMenuAt[i]=0;}
+                refreshNesHoldClock();clearPhoneMouse();
+                if("mouse".equals(mode)&&hasWindowFocus()&&phonePadServer!=null&&phonePadServer.link().connected()){phoneMouse.move(0,0);invalidate();}
+            });
         }
         @Override public void onPhonePadHub(final String json) {
             post(new Runnable() {
@@ -668,8 +684,8 @@ public final class ArcadeView extends View {
         });
         /* v0.2.5.6（1219 反馈 2）：全新安装默认静音。
          * getBoolean 只在没落盘过时取默认值，老配置一律保持原样，不被这次改动覆盖。 */
-        soundOn = prefs.getBoolean("sound_on", false);
-        dexRuntime.setSoundEnabled(soundOn);
+        soundOn = tv.wanban.core.settings.AppSounds.enabled(prefs, 0);
+        dexRuntime.setSoundEnabled(tv.wanban.core.settings.AppSounds.enabled(prefs, 1));
         /* v0.2.6.4：电视版虚拟按键已删除，只保留手机虚拟键的显隐；手柄样式改由 layout 包定义。 */
         phonePadOn = prefs.getBoolean("phone_pad_on", prefs.getBoolean("pad_on", true));
         virtualPad.setPreferredStyleId(prefs.getString("pad_style", ""));
@@ -682,6 +698,8 @@ public final class ArcadeView extends View {
         nes.setSound(soundOn);
         virtualPad.setEnabled(VirtualPadInput.shouldActivate(context));
         television = !VirtualPadInput.shouldActivate(context);
+        playerDevices=new tv.wanban.core.input.PlayerDeviceRegistry(context);
+        refreshPlayerDevices();
         showHomeFocus = television;
         gamepadPresent = hasPhysicalGamepad();
         /* 0.5.2.8：自检挪到首帧上屏之后再跑，绝不占启动关键路径。 */
@@ -894,9 +912,12 @@ public final class ArcadeView extends View {
             hostPaint.background(raw, getWidth(), getHeight(), Theme.byId(settingsThemeId()));
         beginLayer(raw, viewport);
         long now = SystemClock.uptimeMillis();
+        if(!NesGameModule.isNes(screen)&&nesAssignmentsActive){
+            nesAssignmentsActive=false;playerDevices.assignments.endGame();refreshPlayerDevices();
+        }
         if (NesGameModule.isNes(screen)) {
             /* v0.2.5.7（修法B）：手柄摇杆每帧采样一次电平，推住就一直是这个方向。 */
-            nes.setAxes(NesGameModule.axesBits(gamepadInput.movementX(),gamepadInput.movementY()));
+            ensureNesAssignments();
             tickStartHold(now);
             nes.draw(raw, now);
             /* v0.2.5.1: 核心/ROM 在运行期挂掉时不再停在黑屏，直接回大厅并给出可读提示。 */
@@ -4385,6 +4406,7 @@ public final class ArcadeView extends View {
 
     /** ④: 手柄插拔后立刻重算显隐，暂停面板里的开关文案同步刷新。 */
     public void onGamepadChanged() {
+        refreshPlayerDevices();
         if (homeActive()) {
             cancelHomeGesture();
             navigationDirection = -1;
@@ -4409,6 +4431,7 @@ public final class ArcadeView extends View {
         syncPadState();
         resetController();
         showToast(on ? "虚拟按键显示已开启" : "虚拟按键显示已关闭");
+        refreshPlayerDevices();
         invalidate();
     }
 
@@ -4834,19 +4857,62 @@ public final class ArcadeView extends View {
      * A4: NES keys bypass {@link ArcadeInput} so B/A/START keep their console meaning.
      * v0.2.5.6（1219 反馈 1）：遥控器菜单别名键不再走这里，改由 {@link #menuTapStart} 发一次短按。
      */
+    private void refreshPlayerDevices() {
+        if(playerDevices==null)return;
+        tv.wanban.core.input.PlayerDeviceAssignments a=playerDevices.assignments;
+        java.util.List<tv.wanban.core.input.PlayerDeviceAssignments.Device> before=a.devices();
+        java.util.HashMap<Integer,Integer> old=new java.util.HashMap<>();
+        for(tv.wanban.core.input.PlayerDeviceAssignments.Device d:before)old.put(d.id,a.playerFor(d.id));
+        PhonePadLink link=phonePadServer==null?null:phonePadServer.link();
+        playerDevices.refresh(!explicitPhoneDisconnect&&link!=null&&link.connected(),link==null?"":link.deviceName(),!television&&phonePadOn);
+        for(tv.wanban.core.input.PlayerDeviceAssignments.Device d:before) {
+            tv.wanban.core.input.PlayerDeviceAssignments.Device next=a.device(d.id);
+            if(next==null||!next.key.equals(d.key)||old.get(d.id)!=a.playerFor(d.id)) {
+                nes.releaseDevice(d.id);nesDeviceAxes.remove(d.id);
+                for(int i=0;i<2;i++){if(playerStartDevice[i]==d.id)playerStartAt[i]=0;if(playerMenuDevice[i]==d.id)playerMenuAt[i]=0;}
+            }
+        }
+        refreshNesHoldClock();
+        if(phonePadServer!=null)phonePadServer.setPlayerSlot(a.playerFor(PHONE_PAD_DEVICE_ID));
+    }
+    private void ensureNesAssignments() {
+        if(nesAssignmentsActive||playerDevices==null)return;
+        refreshPlayerDevices();playerDevices.assignments.beginGame();nesAssignmentsActive=true;
+        if(phonePadServer!=null)phonePadServer.setPlayerSlot(playerDevices.assignments.playerFor(PHONE_PAD_DEVICE_ID));
+    }
+    private int nesPlayer(int device) {
+        ensureNesAssignments();
+        return playerDevices==null?1:playerDevices.assignments.playerFor(device);
+    }
+    public tv.wanban.core.input.PlayerDeviceAssignments settingsPlayers(){return playerDevices.assignments;}
+    public void settingsRefreshPlayers(){refreshPlayerDevices();}
+    public void settingsResetPhonePairing(){if(phonePadServer!=null)phonePadServer.resetPairing();}
+    public void settingsPlayersChanged(){resetController();playerDevices.save();refreshPlayerDevices();invalidate();}
+    public void settingsDisconnectPhone(){
+        explicitPhoneDisconnect=true;
+        playerDevices.assignments.disconnect(PHONE_PAD_DEVICE_ID);
+        nes.releaseDevice(PHONE_PAD_DEVICE_ID);setPhonePadService(false);settingsPlayersChanged();
+    }
+    private void refreshNesHoldClock(){
+        startDownAt=0;menuTapAt=0;startPauseFired=false;
+        for(int i=0;i<2;i++){
+            if(playerStartAt[i]!=0&&(startDownAt==0||playerStartAt[i]<startDownAt))startDownAt=playerStartAt[i];
+            if(playerMenuAt[i]!=0&&(menuTapAt==0||playerMenuAt[i]<menuTapAt))menuTapAt=playerMenuAt[i];
+        }
+    }
     private boolean nesKeyDown(int keyCode,KeyEvent event){
         long now=SystemClock.uptimeMillis();
         int bit=NesGameModule.bit(keyCode,GamepadInput.isControllerKeyEvent(event));
         if(bit==NesGameModule.KEY_NONE)return super.onKeyDown(keyCode,event);
         if(bit==NesGameModule.KEY_CANCEL){handleBack();return true;}
         if(event.getRepeatCount()>0)return true;
+        int player=nesPlayer(event.getDeviceId());if(player<1||player>2)return true;
         if(bit==NesGameModule.BIT_START){
             /* v0.2.5.6（1219 反馈 1）：走到这里的 START 只来自真手柄，按住时长仍按原规则计；
                遥控器菜单别名键已经改由 menuTapStart 发一次短按，不再经过本方法。 */
-            startDownAt=now;
-            startPauseFired=false;
+            playerStartAt[player-1]=now;playerStartDevice[player-1]=event.getDeviceId();refreshNesHoldClock();
         }
-        nes.onKeyDown(bit,now);
+        nes.onPlayerKeyDown(player,event.getDeviceId(),bit,now);
         return true;
     }
 
@@ -4855,40 +4921,39 @@ public final class ArcadeView extends View {
         int bit=NesGameModule.bit(keyCode,GamepadInput.isControllerKeyEvent(event));
         if(bit==NesGameModule.KEY_NONE)return super.onKeyUp(keyCode,event);
         if(bit==NesGameModule.KEY_CANCEL)return true;
-        if(bit==NesGameModule.BIT_START)startDownAt=0;
-        nes.onKeyUp(bit,now);
+        int player=nesPlayer(event.getDeviceId());if(player<1||player>2)return true;
+        if(bit==NesGameModule.BIT_START&&playerStartDevice[player-1]==event.getDeviceId()){playerStartAt[player-1]=0;refreshNesHoldClock();}
+        nes.onPlayerKeyUp(player,event.getDeviceId(),bit,now);
         return true;
     }
 
     /** v0.2.5.6（1219 反馈 1）：菜单别名键 = 一次 START 短按，按住期间不重发。 */
     private boolean menuTapStart(KeyEvent event){
-        if(menuTapAt!=0||event.getRepeatCount()>0)return true;
+        int player=nesPlayer(event.getDeviceId());if(player<1||player>2)return true;
+        int i=player-1;if(playerMenuAt[i]!=0||event.getRepeatCount()>0)return true;
         long now=SystemClock.uptimeMillis();
-        menuTapAt=now;
-        startDownAt=0;
-        startPauseFired=false;
-        nes.onKeyDown(NesGameModule.BIT_START,now);
+        playerMenuAt[i]=now;playerMenuDevice[i]=event.getDeviceId();
+        nes.onPlayerKeyDown(player,event.getDeviceId(),NesGameModule.BIT_START,now);
+        refreshNesHoldClock();
         invalidate();
         return true;
     }
 
     /** v0.2.5.6（1219 反馈 1）：到点自动抬手 —— 菜单键按多久都只有这一次短按。 */
     private void tickMenuTap(long now){
-        if(menuTapAt==0)return;
-        long due=menuTapAt+MENU_TAP_MS;
-        if(now<due)return;
-        menuTapAt=0;
-        nes.onKeyUp(NesGameModule.BIT_START,due);
-        invalidate();
+        for(int i=0;i<2;i++)if(playerMenuAt[i]!=0&&now>=playerMenuAt[i]+MENU_TAP_MS){
+            nes.onPlayerKeyUp(i+1,playerMenuDevice[i],NesGameModule.BIT_START,playerMenuAt[i]+MENU_TAP_MS);playerMenuAt[i]=0;
+        }
+        refreshNesHoldClock();
     }
 
     /** A4: START held past 500 ms opens the shared panel, shorter presses stay in-game. */
     private void tickStartHold(long now){
-        if(startDownAt==0||startPauseFired)return;
-        if(now-startDownAt<500)return;
-        startPauseFired=true;startDownAt=0;
-        nes.onKeyUp(NesGameModule.BIT_START,now);
-        if(!pauseDialog.visible())openPause();
+        for(int i=0;i<2;i++)if(playerStartAt[i]!=0&&now-playerStartAt[i]>=500){
+            playerStartAt[i]=0;
+            nes.onPlayerKeyUp(i+1,playerStartDevice[i],NesGameModule.BIT_START,now);
+            refreshNesHoldClock();if(!pauseDialog.visible())openPause();break;
+        }
     }
 
     private int directionBit(int action){
@@ -5282,15 +5347,18 @@ public final class ArcadeView extends View {
         hallRefresh();
     }
 
-    /** 音效总开关：暂停面板与设置页写的是同一个 sound_on。 */
-    private void setGameSound(boolean on) {
-        soundOn=on;
-        prefs.edit().putBoolean("sound_on",on).apply();
-        nes.setSound(on);
-        dexRuntime.setSoundEnabled(on);
-        pauseDialog.setSound(on);
-        invalidate();
+    private int currentSoundCategory() { return dexRuntime.isApp(screen) ? 1 : 0; }
+    private boolean currentSoundOn() { return settingsSoundCategoryOn(currentSoundCategory()); }
+    private void setGameSound(boolean on) { settingsSetSoundCategory(currentSoundCategory(),on); }
+    public boolean settingsSoundCategoryOn(int category) { return tv.wanban.core.settings.AppSounds.enabled(prefs,category); }
+    public void settingsSetSoundCategory(int category,boolean on) {
+        tv.wanban.core.settings.AppSounds.set(prefs,category,on);
+        soundOn=settingsSoundCategoryOn(0);nes.setSound(soundOn);
+        dexRuntime.setSoundEnabled(settingsSoundCategoryOn(1));
+        pauseDialog.setSound(currentSoundOn());
+        pauseDialog.setSoundLabel(tv.wanban.core.settings.AppSounds.TITLES[currentSoundCategory()]);invalidate();
     }
+    public void trimAudioMemory() { dexRuntime.trimAudioMemory(); }
 
     private void startSelected() {
         if (discovery.visible()) { discovery.activate(discovery.focus()); return; }
@@ -5341,11 +5409,12 @@ public final class ArcadeView extends View {
         if(!isInstalledEntry(id)){openDetailPage(id);return;}
         searchOpen = false; detailFromSearch = false;
         contentPanel.close();filters.close();detailFromTasks=false;detailFromNews=false;
+        if(playerDevices!=null)playerDevices.assignments.endGame();nesAssignmentsActive=false;
         resetController();screen=id;
         if(!WebGameModule.isWeb(screen)&&NesGameModule.isNes(screen)){
             /* A5.2: 只有文件落盘且体积与索引一致才启动；否则先下载，卡片自己显示进度。 */
             if(RomLibrary.isFc(screen)&&!library.prepare(screen)){invalidate();return;}
-            nes.setRom(screen);nes.start(SystemClock.uptimeMillis());
+            ensureNesAssignments();nes.setRom(screen);nes.start(SystemClock.uptimeMillis());
             /* v0.2.5.1: 启动失败（核心缺失/ROM 损坏/原生库异常）就直接回大厅，不再让玩家看到黑屏。 */
             if(nes.blocked()){
                 hallWarning=nes.message();
@@ -5579,6 +5648,14 @@ public final class ArcadeView extends View {
             /* 右键 / 侧键本期不映射，直接吞掉，不产生任何动作。 */
             if(action==MotionEvent.ACTION_BUTTON_PRESS || action==MotionEvent.ACTION_BUTTON_RELEASE)return true;
             return super.onGenericMotionEvent(event);
+        }
+        if(NesGameModule.isNes(screen)&&!pauseDialog.visible()){
+            GamepadInput pad=nesDeviceAxes.get(event.getDeviceId());
+            if(pad==null){pad=new GamepadInput();nesDeviceAxes.put(event.getDeviceId(),pad);}
+            if(pad.onGenericMotionEvent(event)){
+                nes.setPlayerAxes(nesPlayer(event.getDeviceId()),event.getDeviceId(),NesGameModule.axesBits(pad.movementX(),pad.movementY()));
+                invalidate();return true;
+            }
         }
         if(gamepadInput.onGenericMotionEvent(event)){
             companionShowFocus=true;musicPanel.showFocus(true);
@@ -6077,7 +6154,8 @@ public final class ArcadeView extends View {
         appAxisDirections.clear();
         gamepadInput.reset();input.clear();navigationDirection=-1;pointerDown=false;
         virtualPad.releaseAll(virtualSink);
-        menuTapAt=0;
+        menuTapAt=0;startDownAt=0;
+        java.util.Arrays.fill(playerStartAt,0);java.util.Arrays.fill(playerMenuAt,0);nesDeviceAxes.clear();
         nes.releaseInputs();
         if(dexRuntime.isApp(screen))dexRuntime.releaseInputs(screen);
         repeatToken=null;
@@ -6207,7 +6285,8 @@ public final class ArcadeView extends View {
         if(inMenu()||paused)return;
         long now=SystemClock.uptimeMillis();
         syncPadState();
-        pauseDialog.setSound(soundOn);
+        pauseDialog.setSound(currentSoundOn());
+        pauseDialog.setSoundLabel(tv.wanban.core.settings.AppSounds.TITLES[currentSoundCategory()]);
         pauseDialog.open();
         pauseDialog.setTitle(entryDisplayName(screen));
         if(phonePadServer!=null)phonePadServer.sendControl("pause");
@@ -6252,7 +6331,8 @@ public final class ArcadeView extends View {
         if(NesGameModule.isNes(screen))nes.stop();
         else if(dexRuntime.isApp(screen))dexRuntime.stop(screen);
         resetController();
-        screen=MENU;paused=false;
+        screen=MENU;paused=false;nesAssignmentsActive=false;
+        if(playerDevices!=null)playerDevices.assignments.endGame();
         scrollToSelected();
         invalidate();
     }
@@ -6283,8 +6363,9 @@ public final class ArcadeView extends View {
                 exitToHall();
                 break;
             case PauseDialog.RESULT_TOGGLE_SOUND:
-                setGameSound(!soundOn);
-                pauseDialog.setSound(soundOn);
+                setGameSound(!currentSoundOn());
+                pauseDialog.setSound(currentSoundOn());
+        pauseDialog.setSoundLabel(tv.wanban.core.settings.AppSounds.TITLES[currentSoundCategory()]);
                 break;
             case PauseDialog.RESULT_TOGGLE_PAD:
                 /* v0.2.5.2: 这一格就是一个显隐开关，同时管电视浮层与手机虚拟键。 */
@@ -6363,11 +6444,9 @@ public final class ArcadeView extends View {
             }
             return;
         }
-        int bit=NesGameModule.bit(keyCode,false);
-        if(bit==NesGameModule.KEY_NONE)return;
-        if(bit==NesGameModule.KEY_CANCEL){if(down)handleBack();return;}
-        if(bit==NesGameModule.BIT_START){if(down){startDownAt=now;startPauseFired=false;}else startDownAt=0;}
-        if(down)nes.onKeyDown(bit,now);else nes.onKeyUp(bit,now);
+        KeyEvent event=new KeyEvent(now,now,down?KeyEvent.ACTION_DOWN:KeyEvent.ACTION_UP,
+                keyCode,0,0,VirtualPadInput.VIRTUAL_DEVICE,0,0,InputDevice.SOURCE_GAMEPAD);
+        if(down)nesKeyDown(keyCode,event);else nesKeyUp(keyCode,event);
         invalidate();
     }
 
@@ -6401,7 +6480,10 @@ public final class ArcadeView extends View {
         if (discovery.visible()) return handleDiscoveryKey(keyCode, event);
         phonePadDispatching = true;
         try {
-            if (NesGameModule.isNes(screen)) return nesKeyDown(keyCode, event);
+            if (NesGameModule.isNes(screen)) {
+                if(pauseDialog.visible()){phonePadDispatching=false;return handleControllerKeyDown(keyCode,event);}
+                return nesKeyDown(keyCode,event);
+            }
             return handleControllerKeyDown(keyCode, event);
         } finally {
             phonePadDispatching = false;
@@ -6413,7 +6495,10 @@ public final class ArcadeView extends View {
         if (inMenu() && (searchOpen || detailOpen || discovery.visible())) return true;
         phonePadDispatching = true;
         try {
-            if (NesGameModule.isNes(screen)) return nesKeyUp(keyCode, event);
+            if (NesGameModule.isNes(screen)) {
+                if(pauseDialog.visible())return true;
+                return nesKeyUp(keyCode,event);
+            }
             return handleControllerKeyUp(keyCode, event);
         } finally {
             phonePadDispatching = false;
@@ -6516,15 +6601,19 @@ public final class ArcadeView extends View {
     private void applyPhonePadAxis(float x, float y) {
         phonePadAxisX = x;
         phonePadAxisY = y;
+        if(NesGameModule.isNes(screen)&&!pauseDialog.visible()){
+            nes.setPlayerAxes(nesPlayer(PHONE_PAD_DEVICE_ID),PHONE_PAD_DEVICE_ID,NesGameModule.axesBits(x,y));
+            invalidate();return;
+        }
         if(appAxis(PHONE_PAD_DEVICE_ID,DeviceProfile.PHONE_PAD,x,y)){invalidate();return;}
         gamepadInput.setLeftAxis(x, y);
-        boolean discrete = !NesGameModule.isNes(screen);
+        boolean discrete = !NesGameModule.isNes(screen)||pauseDialog.visible();
         if (discrete) {
             int next = axisDirection(x, y);
             if (next != -1 && next != navigationDirection) {
                 int action = ArcadeInput.map(screen, next, true);
                 if (action != ArcadeInput.NONE) {
-                    phonePadDispatching = true;
+                    phonePadDispatching = !NesGameModule.isNes(screen);
                     try {
                         dispatchAction(action, SystemClock.uptimeMillis());
                     } finally {
@@ -6555,6 +6644,7 @@ public final class ArcadeView extends View {
      */
     private void handlePhonePadControl(String action) {
         if (action == null || action.isEmpty()) return;
+        if ("disconnect".equals(action)) {settingsDisconnectPhone();return;}
         if ("pause".equals(action)) {
             if (pauseDialog.visible()) {
                 phonePadPauseHeld = true;
@@ -6702,7 +6792,7 @@ public final class ArcadeView extends View {
     public String settingsAcceleratorText() { return library.acceleratorLine(); }
     public String settingsAcceleratorOptionText() { return library.acceleratorOptionText(); }
 
-    public void settingsToggleSound() { setGameSound(!soundOn); }
+    public void settingsToggleSound() { setGameSound(!currentSoundOn()); }
     public void settingsToggleKeyDebug() {
         prefs.edit().putBoolean("key_debug", !keyDebugOn()).apply();
         syncPadState();

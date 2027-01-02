@@ -197,8 +197,8 @@ public class V054UiRevampTest {
     /* ---------------- 四、设置四页与弹窗模型 ---------------- */
 
     @Test public void settingsFourPagesRowCountsHeightsAndEntryValue() {
-        assertEquals(4, SettingsPage.CATEGORY_COUNT);
-        assertEquals(6, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
+        assertEquals(6, SettingsPage.CATEGORY_COUNT);
+        assertEquals(4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
         assertEquals(1, SettingsPage.homeRowCount(SettingsPage.CATEGORY_SOURCES, 0));
         assertEquals(4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_SOURCES, 3));
         assertEquals(3, SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));

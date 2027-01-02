@@ -150,9 +150,9 @@ public class PadAndPauseTest {
         PauseDialog dialog = new PauseDialog();
         dialog.open();
         dialog.setSound(true);
-        assertEquals("音效 开", dialog.labelOf(PauseDialog.CELL_SOUND));
+        assertEquals("应用声音 开", dialog.labelOf(PauseDialog.CELL_SOUND));
         dialog.setSound(false);
-        assertEquals("音效 关", dialog.labelOf(PauseDialog.CELL_SOUND));
+        assertEquals("应用声音 关", dialog.labelOf(PauseDialog.CELL_SOUND));
 
         /* v0.2.5.2: 一个开关同时管电视浮层和手机虚拟键，这一格只显示开/关。 */
         dialog.setPad(false, false, false);
