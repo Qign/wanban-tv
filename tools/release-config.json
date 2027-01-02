@@ -1,0 +1,8 @@
+{
+  "repo": "Qign/wanban-tv",
+  "branch": "main",
+  "archive_root": "../Codex/wanban/design/玩伴TV",
+  "wiki_root": "../../Users/Documents/OS/wanban Wiki",
+  "proxy": "http://127.0.0.1:7890",
+  "certificate_sha256": "d5c71ebf1d4d33033cf3391c91a0f16bd349cfa4eaecde0a06c4f3a959292e4e"
+}

@@ -33,3 +33,8 @@ test.txt
 
 # local AI workspace config (project-level skill links)
 .workbuddy/
+
+# Machine-specific release tool configuration and Python cache
+tools/release.local.json
+__pycache__/
+*.pyc

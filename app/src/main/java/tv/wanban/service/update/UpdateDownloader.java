@@ -37,7 +37,7 @@ public final class UpdateDownloader {
     private volatile boolean running;
     private volatile HttpURLConnection active;
     private boolean retryableFailure;
-    static final int MAX_RETRIES = 3;
+    static final int MAX_RETRIES = 5;
     interface Delay { void waitMs(long ms) throws InterruptedException; }
     private final Delay delay;
     interface Connections { HttpURLConnection open(String url) throws java.io.IOException; }
