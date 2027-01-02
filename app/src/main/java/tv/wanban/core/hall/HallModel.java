@@ -30,6 +30,7 @@ public final class HallModel {
     static final int COLUMNS = GameCatalog.COLUMNS;
     private HostLayout layout;
     private HostLayout marketLayout;
+    boolean newsVisible;
 
     /** §14.7：顶部 Tab 文案「我的 / 市场 / 设置」。 */
     private static final String[] TITLES = {"我的", "市场", "设置"};
@@ -448,6 +449,13 @@ public final class HallModel {
         if (sum != marketIds.length) {
             marketSections = buildSections(marketIds.length,
                     new String[]{""}, new int[]{marketIds.length}, base, marketLayout);
+        }
+        if(newsVisible && marketLayout!=null) {
+            float offset=marketLayout.tv?84:56;
+            List<Section> shifted=new ArrayList<>();
+            for(Section section:marketSections)shifted.add(new Section(section.columns,section.title,section.start,section.count,
+                    section.titleY+offset,section.rowTop+offset,section.rowBase));
+            marketSections=shifted;
         }
         clampCard();
     }

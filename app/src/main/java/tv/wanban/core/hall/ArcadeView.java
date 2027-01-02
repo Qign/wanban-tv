@@ -403,6 +403,11 @@ public final class ArcadeView extends View {
     /* v2 市场页（§14.1 / §14.10 / §14.12）：默认「全部」= 应用 / 游戏两节；也可切到单一市场源，由 MarketLayout 分节。 */
     private MarketSources marketSources;
     private String marketSourceId = MarketLayout.ALL;
+    private tv.wanban.service.market.AppNewsStore newsStore;
+    private java.util.List<tv.wanban.service.market.AppNews.Item> newsItems=java.util.Collections.emptyList();
+    private int newsSlide;
+    private long newsSwitchAt;
+    private boolean detailFromNews;
     /** 上次应用布局时选中的源页签下标（用于检测键盘/指针切换页签后重建布局）。 */
     private int appliedSourceTab;
     private boolean marketPickerOpen;
@@ -590,7 +595,7 @@ public final class ArcadeView extends View {
             @Override public int sourceTabAt(float x, float y) { return marketSourceTabAt(x, y); }
             @Override public int sourceTabCount() {
                 if (hall.tab() != HallModel.TAB_MARKET) return 0;
-                if (!tv.wanban.arcade.BuildConfig.LEGACY_HALL) return 2;
+                if (!tv.wanban.arcade.BuildConfig.LEGACY_HALL) return hall.newsVisible?3:2;
                 MarketLayout.Tab[] tabs = currentSourceTabs();
                 return tabs == null ? 0 : tabs.length;
             }
@@ -640,6 +645,13 @@ public final class ArcadeView extends View {
             @Override public void activateSource(int index) {
                 MusicPanel.Source source = musicPanel.source(index);
                 if (source == null) return;
+                if (MusicHub.FAVORITES_ID.equals(source.id)) {
+                    musicPanel.showPlaylists();
+                    musicPanel.openTracks(MusicHub.favoritesPlaylist());
+                    MusicHub.browseFavorites(getContext());
+                    musicPanel.browseState(MusicHub.browseState(),MusicHub.currentTrackKey(getContext()));
+                    invalidate();return;
+                }
                 MusicHub.browseSource(getContext(), source.url, source.id, source.name);
                 musicPanel.showPlaylists();
                 musicPanel.update(MusicHub.snapshot(getContext()), MusicHub.libraryState());
@@ -813,6 +825,11 @@ public final class ArcadeView extends View {
         public String emptySecondary(){return emptyKind()==3?"源管理":"";}
         public String emptyAction(){return "favorite".equals(contentFilter.type)?"去市场收藏":!contentFilter.empty()?"重置筛选":hall.tab()!=HallModel.TAB_MARKET?"去市场":marketQuick!=0?"查看全部":"重试检查更新";}
         public String sourceName() { return "来源："+marketSourceName()+" ▾"; }
+        public String newsText() {
+            if(newsItems.isEmpty())return "";
+            tv.wanban.service.market.AppNews.Item item=newsItems.get(Math.min(newsSlide,newsItems.size()-1));
+            return "["+(newsSlide+1)+"/"+newsItems.size()+"] "+entryDisplayName(item.id)+"："+item.summary;
+        }
         public void bitmap(Canvas c, android.graphics.Bitmap image, float x, float y, float size, float r) {
             drawBitmapInRoundRect(c, image, x, y, size, size, r, true);
         }
@@ -845,6 +862,7 @@ public final class ArcadeView extends View {
     }
 
     private void drawHome(Canvas c, long now) {
+        syncNews(now);
         ensureHallFresh();
         HostLayout g = hall.grid();
         menuScroll = Math.max(0, Math.min(menuScroll, menuLimit()));
@@ -1020,6 +1038,8 @@ public final class ArcadeView extends View {
         removeCallbacks(redraw);
         long event = weakToasts.nextExpiryDelay(now);
         if (homeActive()) event = Math.min(event, home.next(now));
+        if(homeActive()&&hall.newsVisible&&newsItems.size()>1&&!(hall.sourceTabFocused()&&hall.focusedSourceTab()==2))
+            event=Math.min(event,Math.max(1,newsSwitchAt-now));
         if (cardHoldArmed && !cardHoldFired) event = Math.min(event, cardHoldAt + 500L - now);
         if (startDownAt != 0 && !startPauseFired) event = Math.min(event, startDownAt + 500L - now);
         if (menuTapAt != 0) event = Math.min(event, menuTapAt + MENU_TAP_MS - now);
@@ -1173,7 +1193,6 @@ public final class ArcadeView extends View {
         for (tv.wanban.service.market.SourceStore.Entry entry : tv.wanban.service.market.SourceStore.get(getContext()).list("music")) {
             if (entry.enabled) sources.add(new MusicPanel.Source(entry.id, entry.name, entry.url));
         }
-        musicPanel.setSources(sources);
         if (!lib.loading && !sources.isEmpty()) {
             MusicPanel.Source source = sources.get(0);
             for (MusicPanel.Source candidate : sources) if (candidate.id.equals(lib.sourceId)) source = candidate;
@@ -1181,6 +1200,8 @@ public final class ArcadeView extends View {
             lib = MusicHub.libraryState();
         }
         if (sources.isEmpty()) lib = MusicLibrary.empty();
+        sources.add(0,new MusicPanel.Source(MusicHub.FAVORITES_ID,"★ 我的收藏",""));
+        musicPanel.setSources(sources);
         musicPanel.configureSurface(surface.width,surface.height,television);
         musicPanel.open(snap, lib);
         inputRouter.reset();
@@ -2276,7 +2297,40 @@ public final class ArcadeView extends View {
     private void activateMarketTool(int index){
         clearCardHold();inputRouter.reset();
         if(index==0)openTaskPanel();
+        else if(index==2)openNewsPanel();
         else openMarketMore();
+    }
+    private void syncNews(long now) {
+        if(hall.tab()!=HallModel.TAB_MARKET)return;
+        if(newsStore==null)newsStore=new tv.wanban.service.market.AppNewsStore(getContext());
+        boolean enabled=false;
+        for(MarketSources.Source source:marketSourcesRegistry().all())if("wanban-apps".equals(source.id)&&source.enabled)enabled=true;
+        java.util.List<tv.wanban.service.market.AppNews.Item> visible=new ArrayList<>();
+        if(tv.wanban.service.market.AppNews.scope(marketSourceId,enabled)){
+            newsStore.refresh(this,false);
+            for(tv.wanban.service.market.AppNews.Item item:newsStore.items(System.currentTimeMillis())){
+                SourceIndex.Item target=appLibrary.item(item.id);
+                if(target!=null&&"wanban-apps".equals(target.sourceId)&&item.version.equals(target.version))visible.add(item);
+            }
+        }
+        newsItems=visible;
+        boolean show=!visible.isEmpty();
+        if(hall.newsVisible!=show){hall.newsVisible=show;hallDirty=true;newsSlide=0;newsSwitchAt=now+7000;}
+        if(show){newsSlide=Math.min(newsSlide,visible.size()-1);
+            if(hall.sourceTabFocused()&&hall.focusedSourceTab()==2)newsSwitchAt=now+7000;
+            else if(now>=newsSwitchAt){newsSlide=(newsSlide+1)%visible.size();newsSwitchAt=now+7000;}
+        }
+    }
+    private void openNewsPanel(){
+        panelKind=5;cShowFocus=showHomeFocus;
+        java.util.List<ContentListPanel.Item> rows=new ArrayList<>();
+        for(tv.wanban.service.market.AppNews.Item item:newsItems){
+            rows.add(new ContentListPanel.Item(item.id,entryDisplayName(item.id)+" · v"+item.version+" · "+item.summary,
+                    item.publishedAt.substring(0,10)+" 发布 · "+entryStatus(item.id)+" · 查看详情 ›",()->{
+                        detailFromNews=true;contentPanel.close();openDetailPage(item.id);
+                    }));
+        }
+        contentPanel.open("小应用动态","最近 30 天 · 每款应用展示最新动态",rows);invalidate();
     }
     private boolean marketFailed(){
         java.util.List<tv.wanban.service.market.MarketRefresh.Row> rows=tv.wanban.service.market.MarketRefresh.shared.rows();
@@ -2286,6 +2340,7 @@ public final class ArcadeView extends View {
     private boolean marketCheckPending;
     private String checkingSource=MarketLayout.ALL;
     private void refreshMarket(){
+        if(newsStore!=null)newsStore.refresh(this,true);
         tv.wanban.service.market.MarketRefresh report=tv.wanban.service.market.MarketRefresh.shared;
         if(marketCheckPending||appLibrary.checking()){showToast("检查更新中…");return;}
         checkingSource=marketSourceId;
@@ -3228,6 +3283,7 @@ public final class ArcadeView extends View {
         } else if (restoreScroll) menuScroll = Math.max(0f, Math.min(menuLimit(), detailOpenMenuScroll));
         detailPosition = null;
         if(detailFromTasks){detailFromTasks=false;panelKind=1;contentPanel.update(taskRows());contentPanel.resume();}
+        if(detailFromNews){detailFromNews=false;contentPanel.resume();}
         invalidate();
     }
 
@@ -5155,7 +5211,7 @@ public final class ArcadeView extends View {
             appliedSourceTab = hall.sourceTab();
             plan = MarketLayout.buildSingle(sub, marketSourceName(), tabs, tv.wanban.arcade.BuildConfig.LEGACY_HALL?hall.sourceTab():sourceCategoryTab);
         }
-        if(!tv.wanban.arcade.BuildConfig.LEGACY_HALL)hall.setMarketTabs(new String[]{"下载与更新","更多"},0);
+        if(!tv.wanban.arcade.BuildConfig.LEGACY_HALL)hall.setMarketTabs(hall.newsVisible?new String[]{"下载与更新","更多","小应用动态"}:new String[]{"下载与更新","更多"},0);
         hall.setMarketSections(plan.ids, plan.titles, plan.counts, tabs != null && tabs.length > 0);
         hall.setReadyIds(plan.ids);
         return plan.ids;
@@ -5284,7 +5340,7 @@ public final class ArcadeView extends View {
     private void startGame(String id) {
         if(!isInstalledEntry(id)){openDetailPage(id);return;}
         searchOpen = false; detailFromSearch = false;
-        contentPanel.close();filters.close();detailFromTasks=false;
+        contentPanel.close();filters.close();detailFromTasks=false;detailFromNews=false;
         resetController();screen=id;
         if(!WebGameModule.isWeb(screen)&&NesGameModule.isNes(screen)){
             /* A5.2: 只有文件落盘且体积与索引一致才启动；否则先下载，卡片自己显示进度。 */

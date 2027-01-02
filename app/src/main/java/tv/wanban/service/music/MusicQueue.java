@@ -272,6 +272,15 @@ public final class MusicQueue {
         public boolean busy() { return state == State.RESOLVING || state == State.BUFFERING; }
         public boolean error() { return state == State.ERROR; }
 
+        public String rowStatus() {
+            if (switching || state == State.RESOLVING) return "连接中";
+            if (state == State.BUFFERING) return "缓冲中";
+            if (state == State.ERROR) return "播放失败";
+            if (state == State.PLAYING) return "播放中";
+            if (state == State.PAUSED) return "已暂停";
+            return "已停止";
+        }
+
         public String statusLine() {
             if (!musicOn) return "背景音乐已关闭";
             if (switching) return "载入歌单中…";

@@ -68,7 +68,12 @@ public final class UpdateState {
 
     public UpdateState withProgress(long done, long total, long elapsed) {
         return new UpdateState(UpdatePhase.DOWNLOADING, release, total, done, elapsed, checkedAt,
-                0L, "");
+                0L, detail);
+    }
+
+    public UpdateState withRetry(int retry, int maximum, String reason) {
+        return new UpdateState(UpdatePhase.DOWNLOADING, release, totalBytes, 0L, 0L, checkedAt,
+                0L, "自动重试 " + retry + "/" + maximum);
     }
 
     public UpdateState toDownloading() {
@@ -99,7 +104,8 @@ public final class UpdateState {
     /** 「12.4 MB / 28.6 MB」。 */
     public String progressText() {
         long total = totalBytes > 0L ? totalBytes : (release == null ? 0L : release.apkSize);
-        return formatBytes(doneBytes) + " / " + formatBytes(total);
+        return (phase == UpdatePhase.DOWNLOADING && !detail.isEmpty() ? detail + " · " : "")
+                + formatBytes(doneBytes) + " / " + formatBytes(total);
     }
 
     /** 「安装包 28.6 MB」。 */

@@ -146,6 +146,12 @@ public final class HallFocusModel implements FocusModel {
         int before = focus();
         HostLayout g=hall.grid();
         if(g!=null&&g.market&&(discoveryFocused()||hall.sourceButtonFocused()||hall.sourceTabFocused())){
+            if(hall.newsVisible && hall.sourceTabFocused() && hall.focusedSourceTab()==2) {
+                if(dy<0)focus(TOP_ITEM_COUNT);
+                else if(dy>0&&hall.cardCount()>0)focusCard(0);
+                host.changed();return true;
+            }
+            if(hall.newsVisible && dy>0){focus(sourceTabBase()+2);host.changed();return true;}
             int visual=hall.sourceButtonFocused()?0:discoveryFocused()?1:hall.focusedSourceTab()+2;
             if(dy<0){focus(hall.tab());}
             else if(dy>0){
@@ -155,13 +161,14 @@ public final class HallFocusModel implements FocusModel {
                     focusCard(Math.min(hall.cardCount()-1,Math.max(0,Math.min(hall.columns()-1,col))));
                 }else focus(marketIndex());
             }
-            else if(dx!=0){int next=Math.max(0,Math.min(1+host.sourceTabCount(),visual+dx));
+            else if(dx!=0){int next=Math.max(0,Math.min(1+Math.min(2,host.sourceTabCount()),visual+dx));
                 if(next==0)focus(TOP_ITEM_COUNT);else if(next==1)focusDiscovery();else focus(sourceTabBase()+next-2);
             }
             host.changed();return focus()!=before;
         }
         if(g!=null&&g.market&&dy<0&&!hall.tabFocused()&&!marketFocused()&&hall.cardCount()>0
                 &&hall.cardIndex()<Math.min(hall.columns(),hall.section(0).count)){
+            if(hall.newsVisible){focus(sourceTabBase()+2);host.changed();return true;}
             float x=hall.cardX(hall.cardIndex())+g.icon/2,distance=Float.MAX_VALUE;int nearest=0;
             for(int i=0;i<2+host.sourceTabCount();i++){float d=Math.abs(marketControl(g,i).cx()-x);if(d<distance){distance=d;nearest=i;}}
             if(nearest==0)focus(TOP_ITEM_COUNT);else if(nearest==1)focusDiscovery();else focus(sourceTabBase()+nearest-2);
@@ -269,7 +276,7 @@ public final class HallFocusModel implements FocusModel {
             if ((host.hasQueue() ? g.music : g.musicSmall).hit(x, contentY)) return MUSIC_INDEX;
             if (hasDiscovery() && g.filter.hit(x, contentY)) return discoveryIndex();
             if (g.live.hit(x, contentY)) return TOP_ITEM_COUNT;
-            if (g.market) for(int i=0;i<host.sourceTabCount();i++) if(g.tool(i).hit(x,contentY)) return sourceTabBase()+i;
+            if (g.market) for(int i=0;i<host.sourceTabCount();i++) if((i==2?g.news():g.tool(i)).hit(x,contentY)) return sourceTabBase()+i;
             if(hall.cardCount()==0&&host.emptySecondary()){
                 if(g.emptyPrimary(true).hit(x,contentY))return marketIndex();
                 if(g.emptyOther().hit(x,contentY))return marketIndex()+1;

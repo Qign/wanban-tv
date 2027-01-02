@@ -70,7 +70,7 @@ public final class MusicPanel {
     }
     String heading(){return sourceMode?"音乐源":tracksMode?"‹ 歌单 · "+browse.title:"歌单与电台";}
     String sourceLabel(){return (sourceMode?"‹ 返回":"音乐源 · ")+(sourceName.isEmpty()?"选择来源":sourceName);}
-    String emptyMessage(){return tracksMode?browse.loading?"正在载入…":browse.message:loading?"正在载入…":message.isEmpty()?EMPTY_HINT:message;}
+    String emptyMessage(){return tracksMode?browse.loading?"正在载入…":browsedId.equals(tv.wanban.service.music.MusicHub.FAVORITES_ID)&&browse.tracks.isEmpty()?"还没有收藏，播放喜欢的内容后点收藏":browse.message:loading?"正在载入…":message.isEmpty()?EMPTY_HINT:message;}
     boolean rowFocused(int i){return zone==ZONE_PLAYLISTS&&rowSelected()==i;}
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -334,7 +334,7 @@ public final class MusicPanel {
                 message.isEmpty() ? UiTokens.Colors.TEXT_TERTIARY : UiTokens.Colors.STATUS_ERROR, W - LEFT * 2f);
     }
     public String controlLabel(int action) {
-        if (action == MusicBar.ACTION_TOGGLE) return bar.state().playing() ? "暂停" : "播放";
+        if (action == MusicBar.ACTION_TOGGLE) return bar.state().error() ? "重试" : bar.state().playing() ? "暂停" : "播放";
         if (action == MusicBar.ACTION_PREV) return "上一首 / 上一台";
         if (action == MusicBar.ACTION_NEXT) return "下一首 / 下一台";
         if (action == MusicBar.ACTION_FAV) return bar.state().favorite ? "取消收藏" : "收藏";

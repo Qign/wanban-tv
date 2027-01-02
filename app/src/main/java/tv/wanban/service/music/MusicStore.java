@@ -99,6 +99,31 @@ public final class MusicStore {
                 .putString(KEY_QUEUE, sb.toString()).putInt(KEY_INDEX, index).apply();
     }
 
+    /** Keep metadata independently of the current queue, so favorites survive switching sources. */
+    public void saveFavoriteTracks(List<MusicTrack> tracks) {
+        List<Object> rows = new ArrayList<>();
+        for (MusicTrack track : tracks) {
+            Map<String,Object> row = new java.util.LinkedHashMap<>();
+            row.put("s",track.sourceId); row.put("t",track.title); row.put("u",track.url);
+            row.put("k",track.kind); row.put("h",track.headers); rows.add(row);
+        }
+        prefs.edit().putString("favorite_tracks",MiniJson.stringify(rows)).apply();
+    }
+
+    public List<MusicTrack> favoriteTracks() {
+        List<MusicTrack> tracks = new ArrayList<>();
+        try {
+            List<Object> rows=MiniJson.list(MiniJson.parseObject("{\"items\":"+prefs.getString("favorite_tracks","[]")+"}"),"items");
+            if(rows!=null) for(Object row:rows) if(row instanceof Map) {
+                @SuppressWarnings("unchecked") Map<String,Object> m=(Map<String,Object>)row;
+                MusicTrack track=new MusicTrack(MiniJson.str(m,"s",""),MiniJson.str(m,"t",""),
+                        MiniJson.str(m,"u",""),MiniJson.integer(m,"k",0),MiniJson.str(m,"h",""));
+                if(MusicParser.isPlayableUrl(track.url))tracks.add(track);
+            }
+        } catch(Exception error) { Log.w(TAG,"favorite tracks unreadable",error); }
+        return tracks;
+    }
+
     public QueueState restoreQueue() {
         List<MusicTrack> tracks = new ArrayList<MusicTrack>();
         int index = -1;

@@ -306,6 +306,9 @@ public final class UpdateCenter {
             @Override public void run() {
                 String error = downloader.download(app.getFilesDir(), info,
                         new UpdateDownloader.Progress() {
+                            @Override public void onRetry(int retry, int maximum, String reason) {
+                                publish(state.withRetry(retry, maximum, reason));
+                            }
                             @Override public void onProgress(long done, long total, long elapsed) {
                                 publish(state.withProgress(done, total, elapsed));
                             }
@@ -343,6 +346,10 @@ public final class UpdateCenter {
         if (apk == null) return;
         ReleaseInfo info = state.release;
         if (info == null) return;
+        if (apk.length() == 0L || info.apkSize > 0L && apk.length() != info.apkSize) {
+            publish(state.toFailed("安装包未下载完整，请重新下载",System.currentTimeMillis()));
+            return;
+        }
         publish(state.toReady(apk.lastModified()));
     }
 
@@ -493,13 +500,19 @@ public final class UpdateCenter {
             connection.setInstanceFollowRedirects(true);
             connection.setRequestProperty("User-Agent", GitHubUpdater.USER_AGENT);
             connection.setRequestProperty("Accept", "application/vnd.github+json");
-            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                return FetchResult.fail(GitHubUpdater.TEXT_FAILED);
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                android.util.Log.w("WanbanUpdate","Check HTTP " + code);
+                return FetchResult.fail("更新服务器响应异常（HTTP " + code + "）");
             }
             String lengthError = checkContentLength(connection.getContentLength(), MAX_BODY);
             if (lengthError != null) return FetchResult.fail(lengthError);
             return readBody(connection.getInputStream(), MAX_BODY);
         } catch (Exception error) {
+            android.util.Log.w("WanbanUpdate","Check request failed",error);
+            if(error instanceof java.net.SocketTimeoutException)return FetchResult.fail("检查更新连接超时，请稍后重试");
+            if(error instanceof java.net.UnknownHostException)return FetchResult.fail("无法解析更新地址，请检查网络");
+            if(error instanceof javax.net.ssl.SSLException)return FetchResult.fail("更新安全连接失败，请检查设备时间和网络");
             return FetchResult.fail(GitHubUpdater.TEXT_FAILED);
         } finally {
             if (connection != null) connection.disconnect();

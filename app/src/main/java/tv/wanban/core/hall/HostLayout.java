@@ -81,6 +81,7 @@ final class HostLayout {
         return new Box(x,tv?190:60,slot==3?h:preferred[slot]*factor,h);
     }
     Box tool(int index) { return marketSlot(index+2); }
+    Box news() { return new Box(margin,tv?278:116,width-2*margin,tv?64:48); }
 
     Box emptyPrimary(boolean secondary) { return secondary ? new Box(empty.x-(empty.w+(tv?36:16))/2,empty.y,empty.w,empty.h) : empty; }
     Box emptyOther() { return new Box(empty.x+(empty.w+(tv?36:16))/2,empty.y,empty.w,empty.h); }

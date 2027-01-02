@@ -43,7 +43,7 @@ final class MusicPanelRenderer {
             String detail=panel.rowDetail(index);
             ui.text(c,panel.rowTitle(index),b.x+18,b.y+b.h*(detail.isEmpty()?.64f:.44f),size,0xfff3f7fc,b.w-(playing?110:36),playing);
             if(!detail.isEmpty())ui.text(c,detail,b.x+18,b.y+b.h*.82f,l.tv?15:12,UiTokens.Colors.TEXT_SECONDARY,b.w-(playing?110:36),false);
-            if(playing)ui.text(c,snap.playing()?"播放中":"已暂停",b.x+b.w-90,b.y+b.h*.64f,l.tv?17:13,0xffa2ddcb,78,false);
+            if(playing)ui.text(c,snap.rowStatus(),b.x+b.w-90,b.y+b.h*.64f,l.tv?17:13,snap.error()?UiTokens.Colors.STATUS_ERROR:0xffa2ddcb,78,false);
             if(focus&&panel.rowFocused(index))ui.ring(c,b);
         }
         if(panel.rowCount()==0)ui.text(c,panel.emptyMessage(),l.rightX+14,l.listTop+45,size,UiTokens.Colors.TEXT_SECONDARY,l.rightWidth-28,false);

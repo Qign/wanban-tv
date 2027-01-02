@@ -443,8 +443,31 @@ public final class MusicHub {
 
     public static void favoriteToggle(Context context) {
         MusicQueue q = queue(context);
-        if (q == null || !q.favoriteToggle()) return;
+        if (q == null || q.current() == null) return;
+        q.favoriteToggle();
+        MusicStore saved = store(context);
+        if (saved != null) saved.saveFavoriteTracks(favoriteTracks(context));
         persist(context);
+        notifyChanged();
+    }
+
+    public static final String FAVORITES_ID = "wanban-music-favorites";
+    public static MusicPlaylist favoritesPlaylist() {
+        return new MusicPlaylist(FAVORITES_ID,FAVORITES_ID,"我的收藏","","",MusicPlaylist.KIND_M3U);
+    }
+    public static List<MusicTrack> favoriteTracks(Context context) {
+        MusicQueue q=queue(context);MusicStore saved=store(context);
+        java.util.LinkedHashMap<String,MusicTrack> tracks=new java.util.LinkedHashMap<>();
+        if(q!=null) {
+            java.util.Set<String> keys=q.favorites();
+            if(saved!=null)for(MusicTrack t:saved.favoriteTracks())if(keys.contains(t.key()))tracks.put(t.key(),t);
+            for(MusicTrack t:q.tracks())if(keys.contains(t.key()))tracks.put(t.key(),t);
+        }
+        return new ArrayList<>(tracks.values());
+    }
+    public static void browseFavorites(Context context) {
+        browse=browse.open(favoritesPlaylist());
+        browse=browse.complete(browse.generation,favoriteTracks(context));
         notifyChanged();
     }
 

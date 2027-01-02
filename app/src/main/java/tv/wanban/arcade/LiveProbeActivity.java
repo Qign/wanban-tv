@@ -77,6 +77,9 @@ public final class LiveProbeActivity extends Activity {
     private TextView back;
     private ChannelListPanel panel;
     private SharedPreferences prefs;
+    private tv.wanban.service.live.LiveHistory history;
+    private String loadingChannelId="";
+    private final Runnable loadSelected = () -> playCurrent("换台");
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -125,6 +128,7 @@ public final class LiveProbeActivity extends Activity {
         NesLog.init(this);
         musicBeforeLive=tv.wanban.service.music.MusicHub.suspendForLive(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        history = new tv.wanban.service.live.LiveHistory(prefs.getString("recent_channels","[]"));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -184,6 +188,7 @@ public final class LiveProbeActivity extends Activity {
         setContentView(root);
 
         video.setOnPreparedListener(mp -> {
+            if (!selectedIsLoading()) return;
             main.removeCallbacks(playbackTimeout);
             playbackFailed = false;
             playbackStatus = "播放中";
@@ -193,7 +198,7 @@ public final class LiveProbeActivity extends Activity {
             if (!listOpen && !webMode) setStatus(statusLine("播放中"));
         });
         video.setOnErrorListener((mp, what, extra) -> {
-            if (webMode) return true;
+            if (webMode || !selectedIsLoading()) return true;
             main.removeCallbacks(playbackTimeout);
             playbackFailed=true;
             playbackStatus = "播放失败 · OK 重试 · ↑↓ 换台";
@@ -202,7 +207,9 @@ public final class LiveProbeActivity extends Activity {
             return true;
         });
         video.setOnInfoListener((mp, what, extra) -> {
-            if (listOpen || webMode) return false;
+            if (webMode || !selectedIsLoading()) return false;
+            if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) rememberSuccessfulChannel();
+            if (listOpen) return false;
             if (what == android.media.MediaPlayer.MEDIA_INFO_BUFFERING_START) setStatus(statusLine("缓冲中…"));
             else if (what == android.media.MediaPlayer.MEDIA_INFO_BUFFERING_END) setStatus(statusLine("播放中"));
             return false;
@@ -222,6 +229,7 @@ public final class LiveProbeActivity extends Activity {
     @Override
     protected void onPause() {
         main.removeCallbacks(tickClock);
+        main.removeCallbacks(loadSelected);
         super.onPause();
     }
 
@@ -306,6 +314,7 @@ public final class LiveProbeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        main.removeCallbacks(loadSelected);
         main.removeCallbacks(playbackTimeout);
         main.removeCallbacks(hideStatus);
         main.removeCallbacks(tickClock);
@@ -367,7 +376,23 @@ public final class LiveProbeActivity extends Activity {
     private void step(int delta) {
         if (channels.isEmpty()) return;
         index = (index + delta + channels.size()) % channels.size();
-        playCurrent("换台");
+        main.removeCallbacks(playbackTimeout);
+        main.removeCallbacks(loadSelected);
+        playbackStatus = "准备换台…";
+        playbackFailed = false;
+        setStatus(statusLine(playbackStatus));
+        main.postDelayed(loadSelected,250L);
+    }
+
+    private boolean selectedIsLoading() {
+        return index>=0&&index<channels.size()&&channels.get(index).id.equals(loadingChannelId);
+    }
+
+    private void rememberSuccessfulChannel() {
+        if (!selectedIsLoading() || prefs==null) return;
+        history.played(loadingChannelId);
+        prefs.edit().putString(PREF_LAST_ID,loadingChannelId).putString("recent_channels",history.json()).apply();
+        rebuildGroups();
     }
 
     private String currentUrl() {
@@ -387,11 +412,12 @@ public final class LiveProbeActivity extends Activity {
 
     private void playCurrent(String verb) {
         if (channels.isEmpty()) return;
+        main.removeCallbacks(loadSelected);
         main.removeCallbacks(playbackTimeout);
         requestAudio();playbackFailed=false;
         playbackStatus = "载入中…";
         LiveProbeConfig.Channel ch = channels.get(index);
-        if (prefs != null) prefs.edit().putString(PREF_LAST_ID, ch.id).apply();
+        loadingChannelId = ch.id;
         setStatus(statusLine(verb + " · " + playbackStatus));
         if (ch.web) {
             playWeb(ch.url);
@@ -632,6 +658,9 @@ public final class LiveProbeActivity extends Activity {
 
     private LinkedHashMap<String, List<Integer>> groupMap() {
         LinkedHashMap<String, List<Integer>> map = new LinkedHashMap<String, List<Integer>>();
+        List<Integer> recent=new ArrayList<>();
+        if(history!=null)for(String id:history.ids()){int i=findChannelById(id);if(i>=0)recent.add(i);}
+        if(!recent.isEmpty())map.put("最近看过",recent);
         for (int i = 0; i < channels.size(); i++) {
             String name = channels.get(i).group;
             List<Integer> list = map.get(name);

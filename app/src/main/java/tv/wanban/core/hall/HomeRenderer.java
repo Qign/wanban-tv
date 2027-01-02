@@ -29,6 +29,7 @@ final class HomeRenderer {
         default int emptyKind(){return 0;}
         default String emptySecondary(){return "";}
         default String sourceName() { return "来源"; }
+        default String newsText() { return ""; }
         void bitmap(Canvas c, Bitmap bitmap, float x, float y, float size, float radius);
     }
 
@@ -69,7 +70,14 @@ final class HomeRenderer {
             if (g.market) {
                 String[] tools={content.downloadsLabel(),""};
                 for(int i=0;i<tools.length;i++) button(c,g.tool(i),tools[i],show&&hall.sourceTabFocused()&&hall.focusedSourceTab()==i,false);
-
+                if(hall.newsVisible){
+                    Box news=g.news();float side=g.tv?20:12,prefix=g.tv?180:96,end=g.tv?180:100;
+                    fill(c,news.x,news.y,news.w,news.h,g.tv?16:12,PANEL);
+                    label(c,"小应用动态",news.x+side,news.cy()+(g.tv?8:5),g.tv?24:14,WHITE,true,prefix-side,false);
+                    label(c,content.newsText(),news.x+prefix,news.cy()+(g.tv?8:5),g.tv?23:14,MUTED,false,news.w-prefix-end,false);
+                    label(c,"查看更多 ›",news.x+news.w-end+side,news.cy()+(g.tv?8:5),g.tv?23:14,WHITE,false,end-2*side,false);
+                    if(show&&hall.sourceTabFocused()&&hall.focusedSourceTab()==2)ring(c,news.x,news.y,news.w,news.h,g.tv?16:12);
+                }
             }
             if (g.tv && !g.market) {
                 String headline = hall.cardCount() == 0 ? "我的" : hall.cardCount() <= 2 ? "新游戏装好了，试试吧。"
