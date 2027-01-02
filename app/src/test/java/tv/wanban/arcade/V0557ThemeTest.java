@@ -124,8 +124,8 @@ public class V0557ThemeTest {
     @Test public void settingsThemeRowCopyAndLayout() {
         assertEquals("主题", SettingsPage.title(SettingsPage.HOME_ROW_THEME));
         assertEquals("大厅主色与选中 / 状态配色", SettingsPage.THEME_ROW_DESC);
-        assertEquals("首页 6 行（2026-12-29 删手机方向键行）", 4, SettingsPage.HOME_ROW_COUNT);
-        assertEquals("主题是最后一行", SettingsPage.HOME_ROW_COUNT - 1, SettingsPage.HOME_ROW_THEME);
+        assertEquals("首页 6 行（2026-12-29 删手机方向键行）", 5, SettingsPage.HOME_ROW_COUNT);
+        assertEquals("主题是最后一行", SettingsPage.HOME_ROW_COUNT - 2, SettingsPage.HOME_ROW_THEME);
         assertFalse("主题是弹窗行，不是开关", SettingsPage.homeRowToggle(SettingsPage.HOME_ROW_THEME));
         assertEquals("6 行用 96 标准档（不再压行高）", 96f, SettingsPage.rowHeight(6), 0.001f);
         assertEquals("6 行间距 10", 10f, SettingsPage.rowGap(6), 0.001f);

@@ -165,6 +165,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* 源管理页（v2 源管理）状态 */
     private final tv.wanban.core.ui.CompanionSurface companion=new tv.wanban.core.ui.CompanionSurface();
     private final PlayerDevicesPanel playerPanel;
+    private final SaveBackupPanel backupPanel;
     private boolean adaptiveSurface,companionTv,companionFocus=true;
     private float companionW=1280,companionH=720;
     private boolean sourceDeleteOpen;
@@ -218,6 +219,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         this.view = view;
         this.context = context;
         this.playerPanel = new PlayerDevicesPanel(view,()->openPhoneHub());
+        this.backupPanel = new SaveBackupPanel(view);
         this.center = UpdateCenter.get(context);
         center.addListener(this);
         this.plugins = PluginCenter.get();
@@ -236,6 +238,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public void enterHome() {
+        if(backupPanel.busy())return;
         companionHeaderFocus=-1;
         screen = SettingsPage.SCREEN_HOME;
         view.settingsRefreshPlayers();
@@ -269,7 +272,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
         view.invalidate();
     }
 
+    public void pauseTransfers() { backupPanel.pause(); }
+    public void leaveSettings() { backupPanel.close(); }
+    public boolean backupBusy() { return backupPanel.busy(); }
+    public void openGameBackup(String id) { closeAllPopups(); backupPanel.show(id); }
+
     private void closeAllPopups() {
+        backupPanel.close();
         playerPanel.close();
         channelPopupOpen=false;installPermissionOpen=false;
         sourceDeleteOpen=false;sourceDeleteEntry=null;
@@ -289,12 +298,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     private boolean anyPopupOpen() {
-        return playerPanel.open() || installPermissionOpen || channelPopupOpen || sourceDeleteOpen || appEntryPopupOpen || storagePopupOpen || themePopupOpen || notesPopupOpen || pluginPopupRow >= 0
+        return backupPanel.open() || playerPanel.open() || installPermissionOpen || channelPopupOpen || sourceDeleteOpen || appEntryPopupOpen || storagePopupOpen || themePopupOpen || notesPopupOpen || pluginPopupRow >= 0
                 || srcAddOpen || srcQrOpen || phoneHubOpen;
     }
 
     /** 返回键：先收弹窗 → 详情页回设置主页 → 主页交回大厅。 */
     public boolean handleBack() {
+        if(backupPanel.back())return true;
         if(playerPanel.back()){view.invalidate();return true;}
         if(category==SettingsPage.CATEGORY_PLAYERS&&!anyPopupOpen()&&!SettingsPage.isCategoryFocus(focus)){
             focus=category;view.invalidate();return true;
@@ -361,6 +371,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- FocusModel 桥接（弹窗打开时映射到弹窗项） ---------------- */
 
     public int itemCount() {
+        if(backupPanel.open())return backupPanel.count();
         if(playerPanel.open())return playerPanel.count();
         if(installPermissionOpen)return 2;
         if(channelPopupOpen)return 4;
@@ -378,6 +389,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public int itemFocus() {
+        if(backupPanel.open())return backupPanel.focus();
         if(playerPanel.open())return playerPanel.focus();
         if(installPermissionOpen)return installPermissionFocus;
         if(channelPopupOpen)return channelFocus;
@@ -397,6 +409,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean focusItem(int index) {
+        if(backupPanel.open())return backupPanel.focus(index);
         if(playerPanel.open()){boolean changed=playerPanel.focus(index);view.invalidate();return changed;}
         if(installPermissionOpen){if(index<0||index>1)return false;installPermissionFocus=index;view.invalidate();return true;}
         if(channelPopupOpen){if(index<0||index>3)return false;channelFocus=index;view.invalidate();return true;}
@@ -485,6 +498,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean moveItem(int dx, int dy) {
+        if(backupPanel.open())return backupPanel.move(dx,dy);
         if(playerPanel.open()){playerPanel.move(dx,dy);view.invalidate();return true;}
         if(adaptiveSurface&&(installPermissionOpen||channelPopupOpen||themePopupOpen||pluginPopupRow>=0||screen==SettingsPage.SCREEN_UPDATE&&!anyPopupOpen())){
             return focusItem(companion.moved(itemFocus(),dx,dy));
@@ -559,6 +573,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public boolean activateItem(int index) {
+        if(backupPanel.open())return backupPanel.activate(index);
         if(playerPanel.open()){boolean handled=playerPanel.activate(index);view.invalidate();return handled;}
         if(installPermissionOpen){
             installPermissionOpen=false;
@@ -651,6 +666,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     }
 
     public int hitItem(float x, float y) {
+        if(backupPanel.open())return companion.hit(x,y);
         if(playerPanel.open()||category==SettingsPage.CATEGORY_PLAYERS)return companion.hit(x,y);
         if(adaptiveSurface)return companion.hit(x,y);
         if (phoneHubOpen || srcQrOpen || srcAddOpen) return hitSrcPopup(x, y);
@@ -1109,6 +1125,9 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
                 break;
             case SettingsPage.HOME_ROW_PHONE_PAD:
                 view.settingsTogglePhonePad();
+                break;
+            case SettingsPage.HOME_ROW_BACKUP:
+                backupPanel.show();
                 break;
             case SettingsPage.HOME_ROW_STORAGE:
                 openStoragePopup();
@@ -1702,6 +1721,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
      * 2026-12-29：全部不画滚动条，超界只靠焦点跟随 + 底部自然露头提示。
      */
     public boolean scrollBy(float dy) {
+        if(backupPanel.open()){companion.scroll(dy);view.invalidate();return true;}
         if(adaptiveSurface){companion.scroll(dy);view.invalidate();return true;}
         if (screen == SettingsPage.SCREEN_HOME && !anyPopupOpen()) {
             if (category == SettingsPage.CATEGORY_SOURCES) {
@@ -1795,6 +1815,7 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
     /* ---------------- 绘制 ---------------- */
 
     public void draw(Canvas c) {
+        if(backupPanel.open()){backupPanel.draw(c,companion,adaptiveSurface?companionW:1280,adaptiveSurface?companionH:720,adaptiveSurface?companionTv:true,companionFocus);return;}
         if(adaptiveSurface||category==SettingsPage.CATEGORY_PLAYERS||playerPanel.open()){drawCompanion(c);return;}
         c.drawColor(UiTokens.Colors.BG_BASE);
         refreshSourceList();

@@ -5,7 +5,7 @@ import tv.wanban.service.market.ContentInfo;
 
 /** One snapshot determines labels and ordered semantic actions for drawing and input. */
 final class DetailPresentation {
-    static final int MORE = 9, RESTART = 10, CURRENT_NOTES = 11, GALLERY = 20;
+    static final int MORE = 9, RESTART = 10, CURRENT_NOTES = 11, SAVE_BACKUP = 12, GALLERY = 20;
     final ContentInfo info, installedInfo;
     final String title, currentVersion, targetVersion, error;
     final boolean installed, update, downloading, resumable, removable, help, intro;
@@ -40,6 +40,7 @@ final class DetailPresentation {
         ids.add(DetailPage.CELL_FAVORITE);
         if (help) ids.add(DetailPage.CELL_HELP);
         if (more) {
+            if (!web && ("DEX".equals(info.kind) || "EMU".equals(info.kind))) ids.add(SAVE_BACKUP);
             if (resumable) ids.add(RESTART);
             if (resumable && update && !downloading) ids.add(DetailPage.CELL_OPEN);
             if (intro) ids.add(DetailPage.CELL_INFO);
@@ -52,7 +53,7 @@ final class DetailPresentation {
         for (int i = 0; i < result.length; i++) result[i] = ids.get(i);
         return result;
     }
-    boolean hasMore() { return resumable || intro || !info.releaseNotes.isEmpty() || downloading || removable; }
+    boolean hasMore() { return !web && ("DEX".equals(info.kind) || "EMU".equals(info.kind)) || resumable || intro || !info.releaseNotes.isEmpty() || downloading || removable; }
     String label(int action, boolean favorite) {
         switch (action) {
             case DetailPage.CELL_PRIMARY:
@@ -70,6 +71,7 @@ final class DetailPresentation {
             case DetailPage.CELL_INFO: return "完整简介";
             case DetailPage.CELL_NOTES: return "更新说明";
             case CURRENT_NOTES: return "已装版本说明";
+            case SAVE_BACKUP: return "存档与备份";
             case DetailPage.CELL_REMOVE: return web?"从我的移除":"卸载";
             case DetailPage.CELL_CANCEL_DOWNLOAD: return "取消下载";
             case RESTART: return "重新开始";

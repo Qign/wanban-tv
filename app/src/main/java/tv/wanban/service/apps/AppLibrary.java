@@ -372,11 +372,13 @@ public final class AppLibrary {
         return true;
     }
 
-    /** 移除小应用：删包目录、所有版本、存档与数据目录（卸载才清存档，更新不走这里）。 */
+    /** 移除应用包，默认保留存档；显式清档在设置的存档管理页执行。 */
     public boolean remove(String id) {
         if (id == null) return false;
         Job job = jobs.get(id);
         if (job != null) return false;
+        try { new tv.wanban.service.backup.BackupManager(context).rememberInstalled(id); }
+        catch (java.io.IOException bad) { errors.put(id,"存档保护失败："+bad.getMessage()); return false; }
         errors.remove(id);
         records.remove(id);
         localItems.remove(id);
@@ -384,7 +386,6 @@ public final class AppLibrary {
         else GameRegistry.get().remove(id);
         GameCatalog.invalidate();
         boolean deleted = DexInstaller.deleteApp(filesDir, id);
-        AppDataStore.clear(context, id);
         ContentTasks.shared.forget(id);
         refresh();
         return deleted;
@@ -785,6 +786,8 @@ public final class AppLibrary {
             addImageUrl(imageUrls, item.iconUrlFallback);
             addImageUrl(imageUrls, item.coverUrl);
             addImageUrl(imageUrls, item.coverUrlFallback);
+            imageUrls.addAll(item.screenshots.urls);
+            imageUrls.addAll(item.screenshots.fallbacks);
         }
         artwork.prune(imageUrls);
         GameCatalog.invalidate();

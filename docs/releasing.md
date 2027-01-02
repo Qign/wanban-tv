@@ -56,6 +56,8 @@ prepare 恢复要求源码、工具、变更文案和待测列表一致，跳过
 
 ## 工具验证
 
+prepare 对最终 APK 的 assets 执行通用资源白名单检查：仅允许 market/sources.json、release-notes/current-version.txt、www/handheld.html、www/hub.html 与 www/host-game-audio.js。小应用图标、封面、截图及运行资源应归应用分发；新增宿主通用资源时需审阅并同步白名单与工具测试。原迁出文件保留在 .dev-trash 与正式游戏设计目录。
+
     python -m unittest discover -s tools/tests -v
 
 覆盖丢失创建／上传／发布响应后的恢复、版本与 versionCode、资产冲突、凭据复用和重定向、文档幂等和历史保留；生产 Java 更新解析器用真实源码编译执行。GitHub 写入与推送使用测试替身，不创建线上测试 Release。

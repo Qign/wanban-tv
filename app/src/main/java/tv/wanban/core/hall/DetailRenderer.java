@@ -21,16 +21,6 @@ final class DetailRenderer {
         Bitmap art = images.image(id, data.currentVersion, -1, false);
         if (art != null) {
             images.bitmap(c, art, new Box(0, 0, w, h));
-            Bitmap troops = images.image(id, data.currentVersion, -2, false);
-            if (troops != null) {
-                int tileW = troops.getWidth() / 4, tileH = troops.getHeight() / 2;
-                for (int i = 0; i < 3; i++) {
-                    float size = (tv ? 250 : 148) * (i == 2 ? 1.12f : 1);
-                    float x = w * .53f + i * size * .52f, y = h * .37f - i * size * .05f;
-                    c.drawBitmap(troops, new Rect(i * tileW, 0, (i+1)*tileW, tileH),
-                            new RectF(x, y, x+size, y+size*.7f), ui.p);
-                }
-            }
             ui.p.setShader(new LinearGradient(w * .38f, 0, w * .85f, 0, 0xe3202b33, 0x14202b33, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, w, h, ui.p); ui.p.setShader(null);
             ui.p.setShader(new LinearGradient(0, h * .38f, 0, h * .85f, 0x00101820, 0xf5101820, Shader.TileMode.CLAMP));

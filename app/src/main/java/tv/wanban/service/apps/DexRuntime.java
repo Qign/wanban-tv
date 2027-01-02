@@ -370,6 +370,7 @@ public final class DexRuntime {
                 error[0] = "小应用「" + item.name + "」入口无效";
                 return null;
             }
+            new tv.wanban.service.backup.BackupManager(context).beforeLaunch(item);
             appContext = new DexAppContext(context, item, dir, toastSink, soundEnabled);
             appContext.bindDevices(devices,()->releaseInputs(slot));
             appContext.bind(uiSink, failure -> fail(slot, "service callback", failure));

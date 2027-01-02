@@ -13,7 +13,7 @@ import java.util.Set;
  * 小应用存档（SharedPreferences 键值：{@code save} / {@code bestscore}）与数据目录的归属规则。
  *
  * <p>存档按 app id 命名，与版本目录解耦：更新只换 {@code files/apps/<id>/<version>/}，
- * 从不碰这里，所以历史分数和存档天然保留；只有用户显式移除（{@link AppLibrary#remove}）才清空。
+ * 从不碰这里，所以历史分数和存档天然保留；移除包仍保留，只有设置中明确删除存档才清空。
  *
  * <p>命名修正：旧实现把 id 里的 {@code .} 和 {@code -} 都替换成 {@code _}，导致
  * {@code a.b} 与 {@code a-b} 共用同一份存档；新命名保留原字符（id 只含 a-z0-9.-，是合法文件名），
@@ -54,7 +54,7 @@ public final class AppDataStore {
         prefs(context, id).edit().commit();
     }
 
-    /** 移除小应用时清掉它的全部存档与数据目录（仅卸载走这里，更新不走）。 */
+    /** 内部彻底清理辅助方法；普通卸载保留存档，设置清档通过可回退事务执行。 */
     public static void clear(Context context, String id) {
         Context app = context.getApplicationContext();
         if (app == null) app = context;

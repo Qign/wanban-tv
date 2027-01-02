@@ -53,6 +53,7 @@ public final class SourceIndex {
         public final String cover;
         /** 解析后的图片下载地址（加速地址优先）与直连回退；空串表示无图。 */
         public final String iconUrl, iconUrlFallback, coverUrl, coverUrlFallback;
+        public final ScreenshotSet screenshots;
         public final String publisher;
         public final List<String> capabilities;
         public final InputSpec input;
@@ -92,6 +93,18 @@ public final class SourceIndex {
              String file, long size, String sha256, String url, String urlFallback,
              String cover, String iconUrl, String iconUrlFallback, String coverUrl, String coverUrlFallback,
              ContentInfo content) {
+            this(sourceId, id, name, desc, type, tags, kind, version, apiVersion, entry, icon, publisher,
+                    capabilities, input, backPolicy, layout, file, size, sha256, url, urlFallback,
+                    cover, iconUrl, iconUrlFallback, coverUrl, coverUrlFallback, content, ScreenshotSet.EMPTY);
+        }
+
+        Item(String sourceId, String id, String name, String desc, String type, List<String> tags,
+             String kind, String version, int apiVersion, String entry, String icon, String publisher,
+             List<String> capabilities, InputSpec input, String backPolicy, String layout,
+             String file, long size, String sha256, String url, String urlFallback,
+             String cover, String iconUrl, String iconUrlFallback, String coverUrl, String coverUrlFallback,
+             ContentInfo content, ScreenshotSet screenshots) {
+            this.screenshots = screenshots;
             this.content = content == null ? ContentInfo.EMPTY : content;
             this.sourceId = sourceId == null ? "" : sourceId;
             this.id = id;
@@ -254,14 +267,15 @@ public final class SourceIndex {
         return new Item(sourceId, id, name, MiniJson.str(row, "desc", ""), type, tags, kind, version,
                 apiVersion, entry, iconPath, MiniJson.str(row, "publisher", ""),
                 capabilities, input, backPolicy, layout, file, size, sha256, url, urlFallback,
-                coverPath, iconUrls[0], iconUrls[1], coverUrls[0], coverUrls[1], content);
+                coverPath, iconUrls[0], iconUrls[1], coverUrls[0], coverUrls[1], content,
+                ScreenshotSet.parse(row.get("screenshots"), repo, proxy, requireFile, warnings));
     }
 
     /**
      * 图片字段解析：支持 {@code https://} 绝对地址，或相对源根目录 {@code repo} 的安全相对路径
      * （如 {@code icons/xx.png}、{@code covers/xx.png}）。非法或缺失时返回空 URL，不影响条目本身。
      */
-    private static String[] imageUrls(String path, String repo, String proxy, boolean requireFile) {
+    static String[] imageUrls(String path, String repo, String proxy, boolean requireFile) {
         String direct = null;
         if (path != null && path.startsWith("https://")) {
             direct = path;

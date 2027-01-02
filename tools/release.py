@@ -55,6 +55,16 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def validate_host_assets(names):
+    """Only shared host assets belong in the APK; application artwork is distributed separately."""
+    allowed = {'assets/market/sources.json', 'assets/release-notes/current-version.txt',
+               'assets/www/handheld.html', 'assets/www/hub.html', 'assets/www/host-game-audio.js'}
+    unexpected = sorted(name for name in names if name.startswith('assets/') and
+                        not name.endswith('/') and name not in allowed)
+    require(not unexpected, 'Unexpected host assets (application content must be distributed separately): '
+            + ', '.join(unexpected))
+
+
 def read_version(text):
     names, codes = VERSION_NAME.findall(text), VERSION_CODE.findall(text)
     require(len(names) == len(codes) == 1, 'Expected one appVersionName and appVersionCode')
@@ -469,6 +479,7 @@ def prepare(config, args):
                         for scheme in ('v1', 'v2')), 'APK must verify with v1 and v2 signing')
             blob = apk.read_bytes()
             with zipfile.ZipFile(apk) as package:
+                validate_host_assets(package.namelist())
                 require(package.read('assets/release-notes/current-version.txt') ==
                         (ROOT / 'app/src/main/assets/release-notes/current-version.txt').read_bytes(),
                         'APK offline release notes differ from the prepared source')

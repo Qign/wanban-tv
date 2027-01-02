@@ -23,6 +23,11 @@ public final class MainActivity extends Activity implements InputManager.InputDe
         NesLog.init(this);
         NesLog.installCrashHandler(this);
         NesLog.i("app", "MainActivity onCreate sdk=" + android.os.Build.VERSION.SDK_INT);
+        try { new tv.wanban.service.backup.BackupManager(this).recover(); }
+        catch (java.io.IOException failure) {
+            new android.app.AlertDialog.Builder(this).setTitle("存档恢复保护").setMessage("上次恢复中断，原档仍受保护。请释放存储空间后重新启动玩伴。\n"+failure.getMessage()).setCancelable(false).setPositiveButton("退出",(dialog,which)->finish()).show();
+            return;
+        }
         inputManager = (InputManager) getSystemService(INPUT_SERVICE);
         /*
          * v0.5.2.3：不再设置窗口常亮标志。应用只在用户操作时才需要亮屏，

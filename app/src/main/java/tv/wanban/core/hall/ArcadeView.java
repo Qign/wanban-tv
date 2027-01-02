@@ -822,9 +822,7 @@ public final class ArcadeView extends View {
     private final HomeRenderer home = new HomeRenderer(new HomeRenderer.Content() {
         public String name(String id) { return entryDisplayName(id); }
         public android.graphics.Bitmap icon(String id) {
-            android.graphics.Bitmap supplied = marketIconBitmap(id);
-            if (supplied != null || !id.startsWith("tv.wanban.") || id.contains("/")) return supplied;
-            return coverBitmap("hall-icons/" + id + ".png");
+            return marketIconBitmap(id);
         }
         public boolean fc(String id) { return RomLibrary.isFc(id); }
         public boolean resumable(String id) { return nes.hasSavedSession(id); }
@@ -3192,7 +3190,8 @@ public final class ArcadeView extends View {
                 && !phonePadDialog.visible() && !hallExit.isVisible();
     }
     private DetailArtwork detailArtwork() {
-        if (detailArtwork == null) detailArtwork = new DetailArtwork(getContext(), this::invalidate);
+        if (detailArtwork == null) detailArtwork = new DetailArtwork(
+                id -> { SourceIndex.Item item = appLibrary.item(id); return item != null ? item : appLibrary.localItem(id); }, art());
         return detailArtwork;
     }
     private boolean installedPackage(String id) {
@@ -3292,7 +3291,6 @@ public final class ArcadeView extends View {
             searchOpen = true; searchResultsMode = true; detailFromSearch = false;
         }
         detailGameId = null;
-        if (detailArtwork != null) detailArtwork.select(null, "");
         detailRemoveConfirm = false;
         hallRefresh();
         if (detailPosition != null && hall.grid() != null && detailPosition.tab == hall.tab()
@@ -3556,6 +3554,9 @@ public final class ArcadeView extends View {
             if (detailCell >= DetailPresentation.GALLERY) { detailPicture = detailCell - DetailPresentation.GALLERY; detailCell = DetailPage.CELL_CLOSE; invalidate(); return; }
             if (detailCell == DetailPage.CELL_CLOSE) { detailBack(); return; }
             if (detailCell == DetailPresentation.CURRENT_NOTES) { showContentText(id, detailCell); return; }
+            if (detailCell == DetailPresentation.SAVE_BACKUP) {
+                closeDetailPage(); selectHallTab(HallModel.TAB_SETTINGS); settingsScreen().openGameBackup(id); return;
+            }
             if (detailCell == DetailPresentation.RESTART) {
                 final String owner = id;
                 appDialog.open(screen, 1, "重新开始", "将结束保留的这一局，是否继续？", null, 0,
@@ -3565,7 +3566,7 @@ public final class ArcadeView extends View {
                 invalidate(); return;
             }
             if (detailCell == DetailPage.CELL_REMOVE) {
-                String impact=isWebEntry(id)?"从我的移除该网页应用，并取消收藏。是否继续？":dexRuntime.isApp(id)?"将删除安装包、该应用的存档和本地数据。收藏保留，是否继续？"
+                String impact=isWebEntry(id)?"从我的移除该网页应用，并取消收藏。是否继续？":dexRuntime.isApp(id)?"将删除安装包，保留存档、本地数据和收藏。存档可在设置中管理。是否继续？"
                         :"仅移除下载的 ROM 与临时文件，存档、分数和收藏保留。是否继续？";
                 appDialog.open(screen, 1, isWebEntry(id)?"从我的移除":"卸载", impact, null, 0,
                     (result, error) -> { if (result != null && result == 1 && detailOpen && id.equals(detailGameId)) { removeGame(id); closeDetailPage(false); }});
@@ -3715,7 +3716,6 @@ public final class ArcadeView extends View {
         public android.graphics.Bitmap icon(String id) { return homeIcon(id); }
         public int count(String id) { return detailArtwork().count(id); }
         public android.graphics.Bitmap image(String id, String version, int index, boolean full) {
-            if (index == -1 && detailArtwork().count(id) == 0) return marketCoverBitmap(id, 1024);
             return detailArtwork().image(id, version, index, full);
         }
         public void bitmap(Canvas c, android.graphics.Bitmap image, HostLayout.Box box) {
@@ -3723,13 +3723,11 @@ public final class ArcadeView extends View {
         }
     };
     private android.graphics.Bitmap homeIcon(String id) {
-        android.graphics.Bitmap supplied = marketIconBitmap(id);
-        return supplied != null ? supplied : coverBitmap("hall-icons/" + id + ".png");
+        return marketIconBitmap(id);
     }
     private void drawAdaptiveDetail(Canvas c) {
         if (detailGameId == null) return;
         DetailPresentation data = detailPresentation();
-        detailArtwork().select(detailGameId, data.currentVersion);
         DetailLayout layout = detailLayout(data);
         if (!layout.boxes.containsKey(detailCell)) detailCell = data.unavailable?DetailPage.CELL_FAVORITE:DetailPage.CELL_PRIMARY;
         GameMetadata detailMeta=metaOf(detailGameId);
@@ -4298,6 +4296,10 @@ public final class ArcadeView extends View {
 
     /** 手机点 Tab：切过去、清焦点、回到顶部并重画；同 Tab 重复点不重置滚动。 */
     private void selectHallTab(int tab) {
+        if(settingsScreen!=null&&hall.tab()==HallModel.TAB_SETTINGS&&tab!=HallModel.TAB_SETTINGS){
+            if(settingsScreen.backupBusy()){showToast("正在处理存档，请稍候");return;}
+            settingsScreen.leaveSettings();
+        }
         musicPanel.close();
         boolean changed = hall.tab() != tab;
         hall.setTab(tab);
@@ -5356,7 +5358,7 @@ public final class ArcadeView extends View {
         soundOn=settingsSoundCategoryOn(0);nes.setSound(soundOn);
         dexRuntime.setSoundEnabled(settingsSoundCategoryOn(1));
         pauseDialog.setSound(currentSoundOn());
-        pauseDialog.setSoundLabel(tv.wanban.core.settings.AppSounds.TITLES[currentSoundCategory()]);invalidate();
+        invalidate();
     }
     public void trimAudioMemory() { dexRuntime.trimAudioMemory(); }
 
@@ -5406,6 +5408,7 @@ public final class ArcadeView extends View {
     }
 
     private void startGame(String id) {
+        if(settingsScreen!=null&&settingsScreen.backupBusy()){showToast("正在处理存档，请稍候");return;}
         if(!isInstalledEntry(id)){openDetailPage(id);return;}
         searchOpen = false; detailFromSearch = false;
         contentPanel.close();filters.close();detailFromTasks=false;detailFromNews=false;
@@ -6141,9 +6144,12 @@ public final class ArcadeView extends View {
         return true;
     }
 
-    public void releaseAppSessions() { dexRuntime.close(); dexFrame = null; dexFrameOwner = ""; }
+    public void settingsBackupChanged() { dexRuntime.close(); dexFrame=null; dexFrameOwner=""; nes.invalidateSavedSession(); invalidate(); }
+
+    public void releaseAppSessions() { if(settingsScreen!=null)settingsScreen.pauseTransfers(); dexRuntime.close(); dexFrame = null; dexFrameOwner = ""; }
 
     public void pauseForBackground() {
+        if(settingsScreen!=null)settingsScreen.pauseTransfers();
         if(!inMenu()&&!paused)openPause();
         resetController();invalidate();
     }
@@ -6286,7 +6292,6 @@ public final class ArcadeView extends View {
         long now=SystemClock.uptimeMillis();
         syncPadState();
         pauseDialog.setSound(currentSoundOn());
-        pauseDialog.setSoundLabel(tv.wanban.core.settings.AppSounds.TITLES[currentSoundCategory()]);
         pauseDialog.open();
         pauseDialog.setTitle(entryDisplayName(screen));
         if(phonePadServer!=null)phonePadServer.sendControl("pause");
@@ -6365,7 +6370,6 @@ public final class ArcadeView extends View {
             case PauseDialog.RESULT_TOGGLE_SOUND:
                 setGameSound(!currentSoundOn());
                 pauseDialog.setSound(currentSoundOn());
-        pauseDialog.setSoundLabel(tv.wanban.core.settings.AppSounds.TITLES[currentSoundCategory()]);
                 break;
             case PauseDialog.RESULT_TOGGLE_PAD:
                 /* v0.2.5.2: 这一格就是一个显隐开关，同时管电视浮层与手机虚拟键。 */

@@ -10,7 +10,7 @@ import tv.wanban.sdk.AppTask;
 
 /** Two version-independent namespaces, serialized with uninstall and atomic writes. */
 final class AppFileStore implements AppFiles {
-    static final Object LOCK = new Object();
+    static final Object LOCK = tv.wanban.service.backup.BackupManager.LOCK;
     static final long QUOTA = 16L * 1024 * 1024;
     private final File root;
     private final AppSession session;

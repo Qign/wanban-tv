@@ -25,8 +25,8 @@ public class V0558SettingsLayoutTest {
     private static final float SAFE_BOTTOM = 1080f - 54f;
 
     @Test public void generalRowsNowFiveWithPhoneMovedToPlayers() {
-        assertEquals(4, SettingsPage.HOME_ROW_COUNT);
-        assertEquals(4, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
+        assertEquals(5, SettingsPage.HOME_ROW_COUNT);
+        assertEquals(5, SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
         assertTrue(SettingsPage.HOME_ROW_SOUND >= SettingsPage.HOME_ROW_COUNT);
         assertEquals(0, SettingsPage.HOME_ROW_KEY_DEBUG);
         assertEquals(1, SettingsPage.HOME_ROW_APP_ENTRY);
@@ -34,7 +34,7 @@ public class V0558SettingsLayoutTest {
         assertEquals(2, SettingsPage.HOME_ROW_STORAGE);
         assertEquals(3, SettingsPage.HOME_ROW_THEME);
         assertEquals("主题仍排最后一行", 3, SettingsPage.HOME_ROW_THEME);
-        assertEquals("焦点总数 = 4 分类 + 6 行", 10, SettingsPage.HOME_FOCUS_COUNT);
+        assertEquals("焦点总数 = 4 分类 + 6 行", 11, SettingsPage.HOME_FOCUS_COUNT);
 
         /* 手机方向键行已删除：任何一行都不再出现该入口（键位布局归手机端配置）。 */
         for (int row = 0; row < SettingsPage.HOME_ROW_COUNT; row++) {

@@ -65,6 +65,9 @@ public final class NesGameModule implements GameModule {
     private File external;
     private String externalName;
     private File stateFile;
+    private tv.wanban.service.backup.BackupManager backups;
+    private tv.wanban.service.backup.BackupManager backups(){if(backups==null)backups=new tv.wanban.service.backup.BackupManager(context);return backups;}
+    public void invalidateSavedSession(){sessionSaved=false;}
 
     /** Title shown in-game: built-in ROM name, or the whitelist title. */
     private String displayName() {
@@ -469,6 +472,7 @@ public final class NesGameModule implements GameModule {
                 return false;
             }
             stateFile = new File(new File(base, "state"), romHash(romFile) + ".sav");
+            backups().checkNes(stateFile);
         } catch (Throwable error) {
             message = "ROM 准备失败";
             return false;
@@ -558,9 +562,14 @@ public final class NesGameModule implements GameModule {
             if (written <= 0) return;
             File parent = stateFile.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
-            FileOutputStream out = new FileOutputStream(stateFile);
-            out.write(buffer, 0, written);
-            out.close();
+            backups().remember(new tv.wanban.service.backup.BackupArchive.Entry("nes",sessionId,
+                    externalName==null?(rom==null?sessionId:rom.name):externalName,"0","",
+                    stateFile.getName().substring(0,40),backups().coreHash(),false,java.util.Collections.emptyMap()));
+            File pending=File.createTempFile("state-",".pending",parent);
+            try {
+                try(FileOutputStream out=new FileOutputStream(pending)){out.write(buffer,0,written);out.getFD().sync();}
+                if(!tv.wanban.service.market.AtomicText.replace(pending,stateFile))return;
+            } finally { pending.delete(); }
             sessionSaved = true;
             sessionRomFile = external;
             sessionRomLength = external == null ? 0 : external.length();

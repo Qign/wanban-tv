@@ -140,7 +140,8 @@ public final class AppArtwork {
 
     private void enqueue(final String url, final String fallbackUrl, final File file,
                          final String memKey, final int maxDim) {
-        final String flightKey = memKey;
+        // All decode sizes share one disk file; serialize its download/rename.
+        final String flightKey = file.getAbsolutePath();
         if (!inFlight.add(flightKey)) return;
         pool.execute(new Runnable() {
             @Override public void run() {
@@ -168,8 +169,8 @@ public final class AppArtwork {
                             failedAt.remove(flightKey);
                             bmp = decodeSampled(file, maxDim);
                         }
+                        if (bmp == null) failedAt.put(flightKey, System.currentTimeMillis());
                     }
-                    if (bmp == null) failedAt.put(flightKey, System.currentTimeMillis());
                 }
                 inFlight.remove(flightKey);
                 if (bmp != null) {

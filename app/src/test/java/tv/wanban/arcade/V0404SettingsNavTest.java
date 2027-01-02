@@ -76,7 +76,7 @@ public class V0404SettingsNavTest {
         assertEquals("中间正常上移", 1, SettingsPage.movedRow(2, -1, rows));
         assertEquals("版本与更新分类三行（当前版本 + 自动检查 + 下载代理）", 3,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_UPDATE));
-        assertEquals("通用与操作分类五行，手机入口迁出", 4,
+        assertEquals("通用与操作分类五行，手机入口迁出", 5,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_GENERAL));
         assertEquals("市场源管理行数 = 刷新全部 + 源个数", 4,
                 SettingsPage.homeRowCount(SettingsPage.CATEGORY_SOURCES, 3));

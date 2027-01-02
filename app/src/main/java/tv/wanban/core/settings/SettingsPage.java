@@ -75,7 +75,8 @@ public final class SettingsPage {
     public static final int HOME_ROW_PHONE_PAD = 100;
     public static final int HOME_ROW_STORAGE = 2;
     public static final int HOME_ROW_THEME = 3;
-    public static final int HOME_ROW_COUNT = 4;
+    public static final int HOME_ROW_BACKUP = 4;
+    public static final int HOME_ROW_COUNT = 5;
 
     /* ---------------- 通用与操作 · 主题（2026-12-29 多色主题） ---------------- */
 
@@ -197,6 +198,7 @@ public final class SettingsPage {
             case HOME_ROW_PHONE_PAD: return "手机手柄";
             case HOME_ROW_STORAGE: return STORAGE_TITLE;
             case HOME_ROW_THEME: return THEME_TITLE;
+            case HOME_ROW_BACKUP: return "存档与备份";
             default: return "";
         }
     }
@@ -209,6 +211,7 @@ public final class SettingsPage {
             case HOME_ROW_PHONE_PAD: return "扫码连接手机作为手柄";
             case HOME_ROW_STORAGE: return STORAGE_DESC;
             case HOME_ROW_THEME: return THEME_ROW_DESC;
+            case HOME_ROW_BACKUP: return "手机扫码导出、导入与换设备恢复";
             default: return "";
         }
     }
@@ -216,7 +219,7 @@ public final class SettingsPage {
     /** 除「应用详情入口」「存储与缓存」「主题」为弹窗行外，其余三行都是开关行（兼容 homeRowToggle 调用方）。 */
     public static boolean homeRowToggle(int row) {
         return row >= 0 && row < HOME_ROW_COUNT && row != HOME_ROW_APP_ENTRY
-                && row != HOME_ROW_STORAGE && row != HOME_ROW_THEME;
+                && row != HOME_ROW_STORAGE && row != HOME_ROW_THEME && row != HOME_ROW_BACKUP;
     }
 
     public static String homeValue(int row, boolean soundOn, boolean keyDebug, boolean stick,

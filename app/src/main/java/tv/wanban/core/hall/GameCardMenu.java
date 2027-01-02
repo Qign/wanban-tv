@@ -230,7 +230,7 @@ public final class GameCardMenu {
         text(c, status == null ? "" : status, 640f, 214f,
                 UiTokens.SP_BODY, UiTokens.TEXT_SECONDARY, false);
         if (confirming) {
-            text(c, "移除后本机存档与 ROM 一并删除，之后可在市场重新下载", 640f, 300f,
+            text(c, "移除安装内容，保留游戏存档；可在设置中管理存档", 640f, 300f,
                     UiTokens.SP_BODY, UiTokens.ERROR, false);
             text(c, "确定要移除这个游戏吗？", 640f, 350f,
                     UiTokens.SP_TITLE, UiTokens.TEXT_PRIMARY, true);
