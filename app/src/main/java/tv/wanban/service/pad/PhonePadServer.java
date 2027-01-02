@@ -75,6 +75,8 @@ public final class PhonePadServer {
          * 默认空实现，旧监听者无需改动。
          */
         default void onPhonePadHub(String json) { }
+        default void onPhonePadMouse(String action,String button,float dx,float dy) { }
+        default void onPhonePadMode(String mode) { }
     }
 
     /**
@@ -722,6 +724,22 @@ public final class PhonePadServer {
                 if (action == null || action.isEmpty()) return;
                 link.touch(now);
                 listener.onPhonePadControl(action);
+                return;
+            }
+            case "mode": {
+                if(link.connected())listener.onPhonePadMode(field(text,"mode"));
+                return;
+            }
+            case "mouse": {
+                if(!link.connected())return;
+                String action=field(text,"action"),button=field(text,"button");
+                if("move".equals(action)||"wheel".equals(action)){
+                    double dx=number(text,"dx"),dy=number(text,"dy");
+                    if(Double.isNaN(dx)||Double.isInfinite(dx)||Double.isNaN(dy)||Double.isInfinite(dy))return;
+                    listener.onPhonePadMouse(action,"",(float)Math.max(-1280,Math.min(1280,dx)),(float)Math.max(-720,Math.min(720,dy)));
+                }else if(("down".equals(action)||"up".equals(action))&&"left".equals(button)){
+                    listener.onPhonePadMouse(action,button,0,0);
+                }
                 return;
             }
             case "keyboard": {

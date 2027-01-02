@@ -3104,13 +3104,13 @@ public final class SettingsScreen implements UpdateCenter.Listener, PluginCenter
             companion.row(0,"清理缓存",StorageCache.format(StorageCache.total(storageSizes)));companion.row(1,"关闭","");
             for(int i=0;i<StorageCache.COUNT;i++)companionRow(-1,StorageCache.LABELS[i],StorageCache.DESCS[i],StorageCache.format(storageSizes[i]),false,false);
         }else if(notesPopupOpen){
-            title="玩伴 · 宿主更新说明";ReleaseInfo info=notesRelease();subtitle=info==null?"":info.versionLabel();
-            Box b=panelBox(940,580);companion.modal(b);
-            companion.bodyArea(b.x+28,b.y+88,b.w-56,b.y+b.h-88,companionTv?38:28);
-            companion.place(0,"关闭说明",false,new Box(b.x+b.w-170,b.y+b.h-68,142,48));
+            title="更新说明";ReleaseInfo info=notesRelease();subtitle=info==null?"":info.versionLabel();
+            Box b=panelBox(810.667f,560);companion.modal(b);companion.document();
+            companion.bodyArea(b.x+32,b.y+(companionTv?136:112),b.w-64,b.y+b.h-(companionTv?112:84),companionTv?32:27);
+            companion.place(0,"关闭",false,new Box(b.x+b.w-(companionTv?232:174),b.y+b.h-80,companionTv?200:142,48));
             if(info!=null){
-                if(!info.noteLines.isEmpty())for(ReleaseInfo.NoteLine line:info.noteLines)companion.paragraph(line.text);
-                else for(String note:info.notes)companion.paragraph(note);
+                if(!info.noteLines.isEmpty())for(ReleaseInfo.NoteLine line:info.noteLines)companion.documentParagraph(line.text,line.header);
+                else for(String note:info.notes)companion.documentParagraph(note,false);
             }
         }else if(pluginPopupRow>=0){
             title=SettingsPage.pluginRowTitle(pluginPopupRow);subtitle=pluginStatusLine(pluginPopupRow);

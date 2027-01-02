@@ -67,7 +67,7 @@ final class HomeRenderer {
             button(c, g.filter, filter, show && focus.discoveryFocused(), false);
             button(c, g.live, g.market ? content.sourceName() : "直播", show && (hall.liveButtonFocused() || hall.sourceButtonFocused()), false);
             if (g.market) {
-                String[] tools={content.downloadsLabel(),"更多 ···"};
+                String[] tools={content.downloadsLabel(),""};
                 for(int i=0;i<tools.length;i++) button(c,g.tool(i),tools[i],show&&hall.sourceTabFocused()&&hall.focusedSourceTab()==i,false);
 
             }
@@ -244,10 +244,15 @@ final class HomeRenderer {
     }
 
     private void button(Canvas c, Box b, String text, boolean focus, boolean primary) {
-        float h = g.tv ? b.h : b.h - 14;
+        float h = g.tv || g.market&&text.isEmpty() ? b.h : b.h - 14;
         float y = b.cy() - h / 2;
         fill(c, b.x, y, b.w, h, h / 2, primary ? WHITE : PANEL);
         if (focus) ring(c, b.x, y, b.w, h, h / 2);
+        if(g.market&&text.isEmpty()) {
+            p.setColor(WHITE);float step=h*.16f,r=h*.035f;
+            for(int i=-1;i<=1;i++)c.drawCircle(b.cx()+i*step,b.cy(),r,p);
+            return;
+        }
         boolean dropdown=g.market&&b==g.live;
         String title=dropdown&&text.endsWith("▾")?text.substring(0,text.length()-1).trim():text;
         label(c, title, b.cx()-(dropdown?(g.tv?12:7):0), b.cy() + (g.tv ? 9 : 5), g.tv ? 26 : 14,

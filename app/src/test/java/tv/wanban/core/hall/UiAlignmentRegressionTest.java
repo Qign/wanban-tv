@@ -41,13 +41,13 @@ public class UiAlignmentRegressionTest {
     @Test public void marketFailureActionsHaveDistinctReachableFocusOnBothDevices() {
         for(boolean tv:new boolean[]{true,false}){
             HallModel hall=new HallModel("");HostLayout g=new HostLayout(tv?1920:800,tv?1080:360,1,0,0,0,0,tv,1,true);
-            hall.setMarketLayout(g);hall.setTab(HallModel.TAB_MARKET);hall.setMarketTabs(new String[]{"检查","任务","新","更新","全部","报告"},0);
+            hall.setMarketLayout(g);hall.setTab(HallModel.TAB_MARKET);hall.setMarketTabs(new String[]{"下载与更新","更多"},0);
             hall.setMarketSections(new String[0],new String[0],new int[0],false);int[] outcomes={0,0};
             HallFocusModel focus=new HallFocusModel(hall,new AdaptiveHallTest.Host(hall){
-                public int sourceTabCount(){return 6;}public boolean emptySecondary(){return true;}
+                public int sourceTabCount(){return 2;}public boolean emptySecondary(){return true;}
                 public void activateEmpty(){outcomes[0]++;}public void activateEmptySecondary(){outcomes[1]++;}
             });
-            focus.focus(focus.hit(g.live.cx(),g.live.cy()));focus.move(0,1);if(!tv)focus.move(0,1);
+            focus.focus(focus.hit(g.live.cx(),g.live.cy()));focus.move(0,1);
             assertTrue(focus.marketFocused());assertFalse(hall.sourceButtonFocused());
             assertEquals(focus.focus(),focus.hit(g.emptyPrimary(true).cx(),g.emptyPrimary(true).cy()));
             focus.activate(focus.focus());focus.move(1,0);assertTrue(focus.emptyOtherFocused());

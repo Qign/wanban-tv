@@ -55,6 +55,7 @@ import tv.wanban.service.apps.DexRuntime;
 import tv.wanban.service.web.WebAppLibrary;
 import tv.wanban.service.web.WebGameModule;
 import tv.wanban.service.pad.PhonePadServer;
+import tv.wanban.service.pad.PhoneMouse;
 import tv.wanban.service.plugin.PluginCenter;
 import tv.wanban.service.pad.PhonePadLink;
 import tv.wanban.service.pad.PhonePadDialog;
@@ -191,6 +192,9 @@ public final class ArcadeView extends View {
      * {@code control:pause_closed} 让手机那张本地暂停卡片同步收起。
      */
     private boolean phonePadPauseHeld;
+    private final PhoneMouse phoneMouse=new PhoneMouse();
+    private long phoneMouseDownAt;
+    private boolean phoneMouseDispatching;
 
     /** 手机端事件一律投回 UI 线程，落到既有输入链上，串行且与遥控器同序。 */
     private final PhonePadServer.Listener phonePadListener = new PhonePadServer.Listener() {
@@ -215,6 +219,7 @@ public final class ArcadeView extends View {
                     /* v0.3.0.6：手机一连上就把二维码浮层收掉，不挡电视画面；
                      * 只收浮层，服务、token、连接全部保持。 */
                     if (linked && phonePadDialog.visible()) hidePhonePad();
+                    clearPhoneMouse();
                     hallDirty = true;
                     invalidate();
                     /* 设置页的扫码弹窗（添加源·扫码 / 通用手机入口）跟随连接状态刷新 */
@@ -229,6 +234,12 @@ public final class ArcadeView extends View {
             post(new Runnable() {
                 @Override public void run() { applyPhonePadKeyboard(keyCode, down, repeatCount); }
             });
+        }
+        @Override public void onPhonePadMouse(String action,String button,float dx,float dy) {
+            post(()->{if(phonePadServer!=null&&phonePadServer.link().connected()&&hasWindowFocus())applyPhoneMouse(action,dx,dy);});
+        }
+        @Override public void onPhonePadMode(String mode) {
+            post(()->{clearPhoneMouse();if("mouse".equals(mode)&&hasWindowFocus()&&phonePadServer!=null&&phonePadServer.link().connected()){phoneMouse.move(0,0);invalidate();}});
         }
         @Override public void onPhonePadHub(final String json) {
             post(new Runnable() {
@@ -935,7 +946,6 @@ public final class ArcadeView extends View {
             if (marketPickerOpen) drawMarketPicker(raw);
             if (discovery.visible()) discovery.draw(raw);
         }
-        if (!inMenu() && GameCatalog.mouse(screen)) drawMouseButtons(raw);
         if (!screen.equals(padScreen)) {
             padScreen = screen; virtualPad.configure(screen);
             gamepadPresent = hasPhysicalGamepad();
@@ -983,6 +993,7 @@ public final class ArcadeView extends View {
         tickDownloadWatch();
         tickMarketCheck();
         drawWeakToasts(raw);
+        drawPhoneMouse(raw);
         scheduleFrame(now);
     }
 
@@ -5566,6 +5577,7 @@ public final class ArcadeView extends View {
         return super.onHoverEvent(event);
     }
     private boolean pointerMove(MotionEvent event) {
+        if(!phoneMouseDispatching&&phoneMouse.visible()){clearPhoneMouse();invalidate();}
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_HOVER_EXIT){updatePointerIcon(false);return true;}
         viewport.resize(getWidth(),getHeight());
@@ -5737,7 +5749,10 @@ public final class ArcadeView extends View {
         return true;
     }
 
+    // Click helpers (routePointer, homeTouch and handleAppPointer) emit performClick after hit testing.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if(!phoneMouseDispatching&&phoneMouse.visible()){clearPhoneMouse();invalidate();}
         boolean mouse=event.isFromSource(InputDevice.SOURCE_MOUSE);
         boolean touch=event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN);
         if(!mouse&&!touch)return super.onTouchEvent(event);
@@ -5882,9 +5897,6 @@ public final class ArcadeView extends View {
                     routePointer(event,model,x,y);
                     return true;
                 }
-                if(GameCatalog.mouse(screen)){
-                    if(GameCatalog.inside(x,y,1112,662,128,40)){performClick();openPause();return true;}
-                }
                 return false;
             case MotionEvent.ACTION_CANCEL:
                 pointerDown=false;clearCardHold();
@@ -5901,15 +5913,13 @@ public final class ArcadeView extends View {
 
     private int appPointerId = -1;
     private String appPointerOwner = "";
-    private boolean appPointerMenu;
-    private float appPointerDownX, appPointerDownY;
 
     /** Pointer-enabled DEX apps receive direct touch; button-only apps retain the virtual pad. */
     private boolean handleAppPointer(MotionEvent event, boolean mouse) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_CANCEL) {
             dexRuntime.releaseInputs(screen);
-            appPointerId = -1; appPointerOwner = ""; appPointerMenu = false;
+            appPointerId = -1; appPointerOwner = "";
             return true;
         }
         if (action == MotionEvent.ACTION_DOWN) {
@@ -5917,8 +5927,6 @@ public final class ArcadeView extends View {
             appPointerOwner = screen;
             float x = viewport.x(event.getX()), y = viewport.y(event.getY());
             if (x < 0 || x > W || y < 0 || y > H) { appPointerId = -1; return true; }
-            appPointerDownX = x; appPointerDownY = y;
-            appPointerMenu = GameCatalog.inside(x, y, 1112, 662, 128, 40);
             requestFocus();
         }
         int index = appPointerId < 0 ? -1 : event.findPointerIndex(appPointerId);
@@ -5929,15 +5937,6 @@ public final class ArcadeView extends View {
         boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP;
         if (!down && !up && action != MotionEvent.ACTION_MOVE) return true;
         float x = viewport.x(event.getX(index)), y = viewport.y(event.getY(index));
-        if (appPointerMenu) {
-            if (up) {
-                boolean activate = GameCatalog.inside(x, y, 1112, 662, 128, 40)
-                        && Math.abs(x - appPointerDownX) < 16 && Math.abs(y - appPointerDownY) < 16;
-                appPointerId = -1; appPointerOwner = ""; appPointerMenu = false;
-                if (activate) { performClick(); openPause(); }
-            }
-            return true;
-        }
         String token = down ? InputActions.POINTER_DOWN : up ? InputActions.POINTER_UP : InputActions.POINTER_MOVE;
         dexRuntime.onPointer(screen, token, down ? InputEvent.DOWN : up ? InputEvent.UP : InputEvent.AXIS,
                 x, y, SystemClock.uptimeMillis(), event.getDeviceId(), mouse ? DeviceProfile.MOUSE : DeviceProfile.TOUCH);
@@ -5948,10 +5947,6 @@ public final class ArcadeView extends View {
     }
     private void handlePauseTouch(MotionEvent event,float x,float y) {
         routePointer(event,pauseFocus,x,y);
-    }
-    private void drawMouseButtons(Canvas c) {
-        card(c,1112,662,128,40,false);
-        text(c,"菜单",1154,689,18,PRIMARY,false);
     }
     private void drawDevices(Canvas c,int mask,float x,float y) {
         for(int kind:new int[]{GameCatalog.REMOTE,GameCatalog.KEYBOARD,GameCatalog.GAMEPAD,GameCatalog.MOUSE}){
@@ -6020,7 +6015,8 @@ public final class ArcadeView extends View {
         resetController();invalidate();
     }
     void resetController() {
-        appPointerId = -1; appPointerOwner = ""; appPointerMenu = false;
+        clearPhoneMouse();
+        appPointerId = -1; appPointerOwner = "";
         cancelHomeGesture();
         appAxisDirections.clear();
         gamepadInput.reset();input.clear();navigationDirection=-1;pointerDown=false;
@@ -6366,6 +6362,52 @@ public final class ArcadeView extends View {
         } finally {
             phonePadDispatching = false;
         }
+    }
+
+    private MotionEvent phoneMouseEvent(int action,float wheel) {
+        long now=SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties property=new MotionEvent.PointerProperties();
+        property.id=0;property.toolType=MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords coords=new MotionEvent.PointerCoords();
+        coords.x=phoneMouse.x(getWidth());coords.y=phoneMouse.y(getHeight());
+        coords.pressure=phoneMouse.down()?1:0;coords.setAxisValue(MotionEvent.AXIS_VSCROLL,wheel);
+        return MotionEvent.obtain(phoneMouseDownAt==0?now:phoneMouseDownAt,now,action,1,
+                new MotionEvent.PointerProperties[]{property},new MotionEvent.PointerCoords[]{coords},
+                0,phoneMouse.down()?MotionEvent.BUTTON_PRIMARY:0,1,1,PHONE_PAD_DEVICE_ID,0,InputDevice.SOURCE_MOUSE,0);
+    }
+    private void dispatchPhoneMouse(int action,float wheel) {
+        MotionEvent event=phoneMouseEvent(action,wheel);phoneMouseDispatching=true;
+        try {
+            if(action==MotionEvent.ACTION_SCROLL)onGenericMotionEvent(event);
+            else if(action==MotionEvent.ACTION_HOVER_MOVE)onHoverEvent(event);
+            else onTouchEvent(event);
+        } finally {phoneMouseDispatching=false;event.recycle();}
+    }
+    private void applyPhoneMouse(String action,float dx,float dy) {
+        if("move".equals(action)){
+            phoneMouse.move(dx,dy);dispatchPhoneMouse(phoneMouse.down()?MotionEvent.ACTION_MOVE:MotionEvent.ACTION_HOVER_MOVE,0);
+        }else if("wheel".equals(action)){
+            phoneMouse.move(0,0);dispatchPhoneMouse(MotionEvent.ACTION_SCROLL,-dy/48f);
+        }else if("down".equals(action)&&phoneMouse.press(true)){
+            phoneMouseDownAt=SystemClock.uptimeMillis();dispatchPhoneMouse(MotionEvent.ACTION_DOWN,0);
+        }else if("up".equals(action)&&phoneMouse.press(false)){
+            dispatchPhoneMouse(MotionEvent.ACTION_UP,0);phoneMouseDownAt=0;
+        }
+        invalidate();
+    }
+    private void clearPhoneMouse() {
+        boolean held=phoneMouse.down();
+        phoneMouse.reset();
+        if(held)dispatchPhoneMouse(MotionEvent.ACTION_CANCEL,0);
+        phoneMouseDownAt=0;updatePointerIcon(false);
+    }
+    private void drawPhoneMouse(Canvas c) {
+        if(!phoneMouse.visible())return;
+        float x=phoneMouse.x(getWidth()),y=phoneMouse.y(getHeight());
+        float r=(television?10:7)*getResources().getDisplayMetrics().density;
+        p.setStyle(Paint.Style.FILL);p.setColor(0x99202b39);c.drawCircle(x,y,r+3,p);
+        p.setColor(phoneMouse.down()?0xffbcebd6:0xfff5f8fc);c.drawCircle(x,y,r,p);
+        p.setColor(0xff314557);c.drawCircle(x,y,r*.30f,p);
     }
 
     private void applyPhonePadKey(int keyCode, boolean down) {

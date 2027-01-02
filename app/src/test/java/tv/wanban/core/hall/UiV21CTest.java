@@ -117,7 +117,9 @@ public class UiV21CTest {
                 assertEquals(focus.hit(boxes[i].cx(),boxes[i].cy()),focus.focus());
                 if(i>0)assertTrue(focus.move(-1,0));
             }
-            focus.focus(focus.hit(g.tool(1).cx(),g.tool(1).cy()));assertTrue(focus.move(0,1));assertFalse(hall.sourceTabFocused());assertEquals(hall.columns()-1,hall.cardIndex());
+            focus.focus(focus.hit(g.tool(1).cx(),g.tool(1).cy()));assertTrue(focus.move(0,1));assertFalse(hall.sourceTabFocused());
+            int nearest=Math.max(0,Math.min(hall.columns()-1,Math.round((g.tool(1).cx()-g.margin-g.icon/2)/g.pitch)));
+            assertEquals(nearest,hall.cardIndex());
             focus.move(0,-1);assertEquals(focus.hit(g.tool(1).cx(),g.tool(1).cy()),focus.focus());
         }
     }

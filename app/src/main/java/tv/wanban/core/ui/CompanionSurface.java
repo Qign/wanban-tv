@@ -49,7 +49,8 @@ public final class CompanionSurface {
             if(along<=1)continue;float score=along+cross*3;if(score<best){best=score;next=item.row.id;}}
         return next;
     }
-    private boolean sources;
+    private boolean sources,document;
+    private final java.util.Set<Row> headings=new java.util.HashSet<>();
     private float bodyX,bodyTop,bodyBottom,bodyWidth,bodyRow;
     private String sourceSummary="";
     private CompanionLayout.Box modal;
@@ -64,7 +65,7 @@ public final class CompanionSurface {
     private boolean settingsHome() { return !nav.isEmpty() && key.startsWith("settings-"); }
     public void begin(String next,float w,float h,boolean tv,boolean navigation) {
         if(!key.equals(next)){scroll=0;keyScroll=0;keyFocus=-1;previousFocus=-1;key=next;}
-        layout=new CompanionLayout(w,h,tv,navigation);nav.clear();rows.clear();keys.clear();placed.clear();plates.clear();sources=false;modal=null;
+        layout=new CompanionLayout(w,h,tv,navigation);nav.clear();rows.clear();keys.clear();placed.clear();plates.clear();sources=false;modal=null;document=false;headings.clear();
         bodyX=layout.rightX;bodyWidth=layout.rightWidth;bodyTop=layout.top;bodyBottom=layout.bottom;bodyRow=layout.row;
     }
     public void sourcePage(String summary, boolean removable) {
@@ -88,11 +89,14 @@ public final class CompanionSurface {
         placed.add(new Placed(new Row(id,title,"","",true,selected),box));
     }
     public void modal(CompanionLayout.Box box) { modal=box; }
-    private CompanionLayout.Box body(int index) { return new CompanionLayout.Box(bodyX,bodyTop+index*(bodyRow+layout.gap)-scroll,bodyWidth,bodyRow); }
-    private float bodyMax() {return Math.max(0,rows.size()*(bodyRow+layout.gap)-layout.gap-(bodyBottom-bodyTop));}
+    /** Continuous reading surface; only placed actions draw a plate. */
+    public void document() { document=true; }
+    private float bodyGap() { return document?0:layout.gap; }
+    private CompanionLayout.Box body(int index) { return new CompanionLayout.Box(bodyX,bodyTop+index*(bodyRow+bodyGap())-scroll,bodyWidth,bodyRow); }
+    private float bodyMax() {return Math.max(0,rows.size()*(bodyRow+bodyGap())-bodyGap()-(bodyBottom-bodyTop));}
     private float revealBody(int index) {
         if(index<0)return Math.max(0,Math.min(bodyMax(),scroll));
-        float y=index*(bodyRow+layout.gap);
+        float y=index*(bodyRow+bodyGap());
         return Math.max(0,Math.min(bodyMax(),Math.max(y+bodyRow-(bodyBottom-bodyTop),Math.min(y,scroll))));
     }
     public CompanionLayout.Box header(int index) {
@@ -136,6 +140,7 @@ public final class CompanionSurface {
             p.setColor(0xb30b1119);c.drawRect(0,0,layout.width,layout.height,p);
             fill(c,modal.x,modal.y,modal.w,modal.h,0xff263341);
             text(c,title,modal.x+32,modal.y+54,28,UiTokens.Colors.TEXT_PRIMARY,modal.w-64,true);
+            if(document)text(c,subtitle,modal.x+32,modal.y+94,layout.tv?20:16,UiTokens.Colors.TEXT_SECONDARY,modal.w-64,false);
         }else if(settingsHome()&&layout.tv){
             drawHeader(c,focus);text(c,"设置",layout.margin,170,34,UiTokens.Colors.TEXT_PRIMARY,layout.leftWidth,true);
         }else{
@@ -175,12 +180,20 @@ public final class CompanionSurface {
         float shown=Math.min(width,p.measureText(value));text(c,value,right-shown,baseline,size,color,shown,false);
     }
     private void drawRow(Canvas c,Row r,CompanionLayout.Box b,int focus) {
-        if(b.y+b.h<=layout.top-16 || b.y>=layout.bottom)return;
+        if(b.y+b.h<=(document&&rows.contains(r)?bodyTop:layout.top)-16 || b.y>=(document&&rows.contains(r)?bodyBottom:layout.bottom))return;
+        if(document&&rows.contains(r)) {
+            boolean heading=headings.contains(r);
+            text(c,r.title,b.x,b.y+b.h*.76f,layout.tv?(heading?22:18):(heading?18:16),
+                    heading?UiTokens.Colors.TEXT_PRIMARY:UiTokens.Colors.TEXT_SECONDARY,b.w,heading);
+            return;
+        }
         boolean navigation=nav.contains(r),focused=showFocus&&r.id==focus&&r.enabled;
         boolean light=focused||r.selected;
         int base=navigation?0xff394657:0xff2e3c4c;
+        if(document&&placed(r))base=0xffebf1f8;
         if(!navigation||light)fill(c,b.x,b.y,b.w,b.h,light?UiTokens.tintSurface(base,focused?.14f:.09f):base);
         int color=r.enabled?UiTokens.Colors.TEXT_PRIMARY:UiTokens.Colors.TEXT_SECONDARY;
+        if(document&&placed(r))color=0xff263341;
         float size=layout.tv?21:16,pad=layout.tv?24:16;
         boolean detail=r.detail!=null&&!r.detail.isEmpty()&&(!settingsHome()||!layout.tv||sources);
         float valueWidth=r.value==null||r.value.isEmpty()?0:Math.min(b.w*.42f,layout.tv?280:215);
@@ -227,6 +240,21 @@ public final class CompanionSurface {
         int n=code.size();float cell=size/(n+8);p.setColor(0xff0a0c11);p.setStyle(Paint.Style.FILL);
         for(int r=0;r<n;r++)for(int col=0;col<n;col++)if(code.get(col,r))
             c.drawRect(x+(col+4)*cell,y+(r+4)*cell,x+(col+5)*cell+.2f,y+(r+5)*cell+.2f,p);
+    }
+    public void documentParagraph(String value,boolean heading) {
+        if(value==null||value.isEmpty())return;
+        if(heading&&!rows.isEmpty())row(-1,"","","",false,false);
+        p.setTextSize(layout.tv?(heading?22:18):(heading?18:16));
+        p.setTypeface(Typeface.create("sans-serif",heading?Typeface.BOLD:Typeface.NORMAL));
+        for(String line:value.split("\n",-1)){
+            String rest=line;
+            while(!rest.isEmpty()){
+                int n=Math.max(1,p.breakText(rest,true,bodyWidth,null));
+                if(n<rest.length()&&Character.isHighSurrogate(rest.charAt(n-1)))n=n>1?n-1:Math.min(2,rest.length());
+                Row row=new Row(-1,rest.substring(0,n),"","",false,false);rows.add(row);
+                if(heading)headings.add(row);rest=rest.substring(n);
+            }
+        }
     }
     public void paragraph(String value) {
         if(value==null)return;

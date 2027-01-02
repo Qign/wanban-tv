@@ -71,9 +71,14 @@ final class HostLayout {
     private static Box box(tv.wanban.core.ui.CompanionLayout.Box b) { return new Box(b.x,b.y,b.w,b.h); }
 
     private Box marketSlot(int slot) {
-        float gap=tv?16:8;int cols=4;
-        float bw=(width-2*margin-gap*(cols-1))/cols;
-        return new Box(margin+(slot%cols)*(bw+gap),(tv?190:60)+(slot/cols)*(tv?80:56),bw,tv?64:48);
+        float gap=tv?16:8, h=tv?64:48;
+        // Content-sized pills and one circular overflow action. Keep spare space on the right.
+        float[] preferred={tv?320:180,tv?236:132,tv?286:176,h};
+        float available=width-2*margin-3*gap-h;
+        float factor=Math.min(1,available/(preferred[0]+preferred[1]+preferred[2]));
+        float x=margin;
+        for(int i=0;i<slot;i++)x+=(i==3?h:preferred[i]*factor)+gap;
+        return new Box(x,tv?190:60,slot==3?h:preferred[slot]*factor,h);
     }
     Box tool(int index) { return marketSlot(index+2); }
 
